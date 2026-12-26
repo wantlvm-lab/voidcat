@@ -1,10 +1,52 @@
+# macOS & OS files
 .DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+
+# Swift / Xcode build & artifacts
 .build/
 .swiftpm/
+DerivedData/
 dist/
+build/
+*.app/
 *.xcodeproj
 *.xcworkspace
-DerivedData/
+xcuserdata/
+*.xcuserstate
 
+# Archives, installers & temp files
+*.tar.gz
+*.zip
+*.dmg
+*.pkg
+*.log
+*.tmp
 voidcat-src.tar.gz
 VoidCat-macOS.zip
+snapshots/
+
+# Local user data (never commit personal items or settings)
+Storage/
+items.json
+settings.json
+
+# Secrets, certificates & environment files
+.env
+.env.*
+*.pem
+*.p12
+*.key
+*.cer
+*.mobileprovision
+secrets.*
+
+# Local AI agent notes & IDE configs
+AGENTS.md
+agent.md
+CLAUDE.md
+.cursor/
+.vscode/
+.idea/
