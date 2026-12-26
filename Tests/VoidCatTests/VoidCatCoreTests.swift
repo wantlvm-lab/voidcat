@@ -77,4 +77,55 @@ final class VoidCatCoreTests: XCTestCase {
         settings.edgeSide = .right
         XCTAssertNotEqual(persistence.loadSettings(), settings)
     }
+
+    func testVoidSettingsDefaults() {
+        let settings = VoidSettings()
+        XCTAssertEqual(settings.edgeSide, .left)
+        XCTAssertEqual(settings.autoCatchScreenshots, false)
+        XCTAssertEqual(settings.soundEnabled, true)
+        XCTAssertEqual(settings.verticalRatio, 0.52)
+        XCTAssertEqual(settings.autoCollapse, true)
+        XCTAssertEqual(settings.language, .system)
+    }
+
+    func testVoidSettingsLegacyJSONFallsBackToDefaults() throws {
+        let legacy = Data(#"{"edgeSide":"right","soundEnabled":false}"#.utf8)
+        let decoded = try JSONDecoder().decode(VoidSettings.self, from: legacy)
+        XCTAssertEqual(decoded.edgeSide, .right)
+        XCTAssertEqual(decoded.soundEnabled, false)
+        XCTAssertEqual(decoded.autoCatchScreenshots, false)
+        XCTAssertEqual(decoded.autoCollapse, true)
+        XCTAssertEqual(decoded.language, .system)
+
+        let unknown = Data(#"{"language":"xx-future"}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: unknown).language, .system)
+    }
+
+    func testVoidLanguageCodableRoundTrip() throws {
+        XCTAssertEqual(VoidLanguage.allCases.count, 13)
+        for language in VoidLanguage.allCases {
+            let data = try JSONEncoder().encode(language)
+            let decoded = try JSONDecoder().decode(VoidLanguage.self, from: data)
+            XCTAssertEqual(decoded, language)
+        }
+        var settings = VoidSettings()
+        settings.language = .ja
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: data).language, .ja)
+    }
+
+    func testSystemLanguageResolution() {
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-Hans-CN"]), .zhHans)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-CN"]), .zhHans)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-SG"]), .zhHans)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-Hant-TW"]), .zhHant)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-TW"]), .zhHant)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["zh-HK"]), .zhHant)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["ja-JP"]), .ja)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["pt-BR"]), .pt)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["ar-SA"]), .ar)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["nl-NL", "ko-KR"]), .ko)
+        XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["nl-NL"]), .en)
+        XCTAssertEqual(VoidLanguage.fr.resolved(preferredLanguages: ["ja-JP"]), .fr)
+    }
 }

@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import ServiceManagement
 import VoidCatCore
 
 @MainActor
@@ -28,7 +27,7 @@ final class MenuBarController: NSObject {
         guard let button = statusItem.button else { return }
         button.image = makeMenuBarCatIcon()
         button.imagePosition = .imageLeading
-        button.toolTip = "VoidCat 次元猫"
+        button.toolTip = L10n.brand(store.settings.language)
         updateBadgeTitle(count: store.items.count)
     }
 
@@ -50,15 +49,15 @@ final class MenuBarController: NSObject {
 
         store.$settings
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.rebuildMenu()
+            .sink { [weak self] settings in
+                self?.rebuildMenu(settings: settings)
             }
             .store(in: &cancellables)
 
         store.$isShelfOpen
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.rebuildMenu()
+            .sink { [weak self] open in
+                self?.rebuildMenu(shelfOpen: open)
             }
             .store(in: &cancellables)
     }
@@ -84,15 +83,19 @@ final class MenuBarController: NSObject {
         return item
     }
 
-    private func rebuildMenu(itemCount: Int? = nil) {
+    private func rebuildMenu(itemCount: Int? = nil, settings: VoidSettings? = nil, shelfOpen: Bool? = nil) {
         let count = itemCount ?? store.items.count
+        let settings = settings ?? store.settings
+        let shelfOpen = shelfOpen ?? store.isShelfOpen
+        let language = settings.language
+        func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
+
         let menu = NSMenu()
         menu.autoenablesItems = false
 
         // 1. Header
-        let statusSuffix = isCatHidden ? " · 已隐藏" : ""
         let header = NSMenuItem(
-            title: "VoidCat 次元猫（\(count) 项\(statusSuffix)）",
+            title: L10n.menuHeader(count: count, hidden: isCatHidden, language: language),
             action: nil,
             keyEquivalent: ""
         )
@@ -100,91 +103,44 @@ final class MenuBarController: NSObject {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        // 2. Primary Actions
+        // 2. Primary actions
         menu.addItem(makeItem(
-            title: store.isShelfOpen ? "收起次元袋" : "打开次元袋",
-            symbol: store.isShelfOpen ? "tray" : "tray.full",
+            title: shelfOpen ? t(.collapseShelf) : t(.openShelf),
+            symbol: shelfOpen ? "tray" : "tray.full",
             action: #selector(handleToggleShelf),
             enabled: !isCatHidden
         ))
-
         menu.addItem(makeItem(
-            title: "吞入剪贴板",
+            title: t(.swallowClipboard),
             symbol: "doc.on.clipboard",
             action: #selector(handleSwallowClipboard)
         ))
-
         menu.addItem(makeItem(
-            title: isCatHidden ? "显示桌面小猫" : "暂时隐藏桌面小猫",
+            title: isCatHidden ? t(.showCat) : t(.hideCat),
             symbol: isCatHidden ? "eye" : "eye.slash",
             action: #selector(handleToggleCatVisibility)
         ))
-
         menu.addItem(makeItem(
-            title: "在访达中打开存储目录",
+            title: t(.openStorage),
             symbol: "folder",
             action: #selector(handleOpenStorageFolder)
         ))
 
         menu.addItem(.separator())
 
-        // 3. Preferences
+        // 3. Settings window (preferences live there, not inline in the menu)
         menu.addItem(makeItem(
-            title: "自动吞入新截图（桌面 + 剪贴板）",
-            symbol: "camera.viewfinder",
-            action: #selector(handleToggleScreenshots),
-            checked: store.settings.autoCatchScreenshots
-        ))
-
-        menu.addItem(makeItem(
-            title: "点外部 / 拖走后自动收起",
-            symbol: "arrow.down.right.and.arrow.up.left",
-            action: #selector(handleToggleAutoCollapse),
-            checked: store.settings.autoCollapse
-        ))
-
-        menu.addItem(makeItem(
-            title: "吞吐音效",
-            symbol: store.settings.soundEnabled ? "speaker.wave.2" : "speaker.slash",
-            action: #selector(handleToggleSound),
-            checked: store.settings.soundEnabled
-        ))
-
-        // Edge side submenu
-        let edgeMenu = NSMenu()
-        edgeMenu.addItem(makeItem(
-            title: "屏幕左侧",
-            symbol: "sidebar.left",
-            action: #selector(handleEdgeLeft),
-            checked: store.settings.edgeSide == .left
-        ))
-        edgeMenu.addItem(makeItem(
-            title: "屏幕右侧",
-            symbol: "sidebar.right",
-            action: #selector(handleEdgeRight),
-            checked: store.settings.edgeSide == .right
-        ))
-
-        let edgeParent = makeItem(
-            title: "停靠边缘",
-            symbol: store.settings.edgeSide == .left ? "sidebar.left" : "sidebar.right",
-            action: nil
-        )
-        edgeParent.submenu = edgeMenu
-        menu.addItem(edgeParent)
-
-        menu.addItem(makeItem(
-            title: "开机自动启动",
-            symbol: "power",
-            action: #selector(handleToggleLaunchAtLogin),
-            checked: SMAppService.mainApp.status == .enabled
+            title: t(.settingsItem),
+            symbol: "gearshape",
+            action: #selector(handleOpenSettings),
+            keyEquivalent: ","
         ))
 
         menu.addItem(.separator())
 
         // 4. Data management
         menu.addItem(makeItem(
-            title: "清空次元袋",
+            title: t(.clearVoid),
             symbol: "trash",
             action: #selector(handleClearVoid),
             enabled: count > 0
@@ -192,15 +148,14 @@ final class MenuBarController: NSObject {
 
         menu.addItem(.separator())
 
-        // 5. About & Links
+        // 5. About & links
         menu.addItem(makeItem(
-            title: "关于 VoidCat",
+            title: t(.about),
             symbol: "info.circle",
             action: #selector(handleAbout)
         ))
-
         menu.addItem(makeItem(
-            title: "GitHub 项目主页",
+            title: t(.githubHome),
             symbol: "link",
             action: #selector(handleOpenGitHub)
         ))
@@ -209,13 +164,14 @@ final class MenuBarController: NSObject {
 
         // 6. Quit (always isolated at the very bottom per macOS HIG)
         menu.addItem(makeItem(
-            title: "退出 VoidCat",
+            title: t(.quit),
             symbol: "xmark.circle",
             action: #selector(handleQuit),
             keyEquivalent: "q"
         ))
 
         statusItem.menu = menu
+        statusItem.button?.toolTip = L10n.brand(language)
     }
 
     @objc private func handleToggleShelf() {
@@ -243,38 +199,8 @@ final class MenuBarController: NSObject {
         NSWorkspace.shared.open(dir)
     }
 
-    @objc private func handleToggleScreenshots() {
-        store.toggleAutoCatchScreenshots()
-    }
-
-    @objc private func handleToggleAutoCollapse() {
-        store.setAutoCollapse(!store.settings.autoCollapse)
-    }
-
-    @objc private func handleToggleSound() {
-        store.toggleSound()
-    }
-
-    @objc private func handleEdgeRight() {
-        store.setEdgeSide(.right)
-    }
-
-    @objc private func handleEdgeLeft() {
-        store.setEdgeSide(.left)
-    }
-
-    @objc private func handleToggleLaunchAtLogin() {
-        let service = SMAppService.mainApp
-        do {
-            if service.status == .enabled {
-                try service.unregister()
-            } else {
-                try service.register()
-            }
-        } catch {
-            store.showToast("需从 Applications 运行以启用自启")
-        }
-        rebuildMenu()
+    @objc private func handleOpenSettings() {
+        store.onOpenSettings?()
     }
 
     @objc private func handleClearVoid() {
@@ -286,14 +212,15 @@ final class MenuBarController: NSObject {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
         let alert = NSAlert()
-        alert.messageText = "VoidCat 次元猫"
-        alert.informativeText = "版本 \(version) (\(build))\n\n贴在屏幕边缘的黑猫临时中转站。\n拖进去即吞入，点开吐出缩略图，随取随拖。\n\n开源地址：github.com/wantlvm-lab/voidcat"
+        let language = store.settings.language
+        alert.messageText = L10n.brand(language)
+        alert.informativeText = "\(L10n.versionLine(version: version, build: build, language: language))\n\n\(L10n.t(.aboutBody, language: language))\n\ngithub.com/wantlvm-lab/voidcat"
         alert.alertStyle = .informational
         if let appIcon = NSApp.applicationIconImage {
             alert.icon = appIcon
         }
-        alert.addButton(withTitle: "好")
-        alert.addButton(withTitle: "打开 GitHub")
+        alert.addButton(withTitle: L10n.t(.ok, language: language))
+        alert.addButton(withTitle: L10n.t(.openGitHub, language: language))
         let response = alert.runModal()
         if response == .alertSecondButtonReturn {
             NSWorkspace.shared.open(Self.repoURL)

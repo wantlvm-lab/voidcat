@@ -67,6 +67,78 @@ public struct VoidItem: Identifiable, Codable, Sendable, Equatable {
     }
 }
 
+public enum VoidLanguage: String, Codable, CaseIterable, Equatable, Sendable {
+    case system
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case en = "en"
+    case ja = "ja"
+    case ko = "ko"
+    case es = "es"
+    case fr = "fr"
+    case de = "de"
+    case pt = "pt"
+    case ru = "ru"
+    case it = "it"
+    case ar = "ar"
+
+    /// Name shown in the language picker, written in that language itself.
+    public var nativeName: String {
+        switch self {
+        case .system: return "System"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .en: return "English"
+        case .ja: return "日本語"
+        case .ko: return "한국어"
+        case .es: return "Español"
+        case .fr: return "Français"
+        case .de: return "Deutsch"
+        case .pt: return "Português"
+        case .ru: return "Русский"
+        case .it: return "Italiano"
+        case .ar: return "العربية"
+        }
+    }
+
+    /// The concrete language to render. `.system` follows the first supported macOS preferred language.
+    public func resolved(preferredLanguages: [String] = Locale.preferredLanguages) -> VoidLanguage {
+        guard self == .system else { return self }
+        for identifier in preferredLanguages {
+            if let match = VoidLanguage.match(identifier: identifier) {
+                return match
+            }
+        }
+        return .en
+    }
+
+    static func match(identifier: String) -> VoidLanguage? {
+        let id = identifier.replacingOccurrences(of: "_", with: "-").lowercased()
+        let parts = id.split(separator: "-").map(String.init)
+        guard let primary = parts.first else { return nil }
+        if primary == "zh" {
+            let traditional = parts.contains("hant")
+                || parts.contains("tw")
+                || parts.contains("hk")
+                || parts.contains("mo")
+            return traditional ? .zhHant : .zhHans
+        }
+        switch primary {
+        case "en": return .en
+        case "ja": return .ja
+        case "ko": return .ko
+        case "es": return .es
+        case "fr": return .fr
+        case "de": return .de
+        case "pt": return .pt
+        case "ru": return .ru
+        case "it": return .it
+        case "ar": return .ar
+        default: return nil
+        }
+    }
+}
+
 public struct VoidSettings: Codable, Sendable, Equatable {
     public var edgeSide: VoidEdgeSide
     public var autoCatchScreenshots: Bool
@@ -75,19 +147,25 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     /// When true, the open shelf tucks back into VoidCat after a click outside the panel
     /// or after an item is dragged out. When false, the shelf stays open until closed manually.
     public var autoCollapse: Bool
+    /// UI language. `.system` follows macOS preferred languages.
+    public var language: VoidLanguage
+
+    public static let defaultVerticalRatio: Double = 0.52
 
     public init(
         edgeSide: VoidEdgeSide = .left,
         autoCatchScreenshots: Bool = false,
         soundEnabled: Bool = true,
-        verticalRatio: Double = 0.5,
-        autoCollapse: Bool = true
+        verticalRatio: Double = VoidSettings.defaultVerticalRatio,
+        autoCollapse: Bool = true,
+        language: VoidLanguage = .system
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
         self.soundEnabled = soundEnabled
         self.verticalRatio = verticalRatio
         self.autoCollapse = autoCollapse
+        self.language = language
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -96,6 +174,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case soundEnabled
         case verticalRatio
         case autoCollapse
+        case language
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -104,8 +183,15 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         edgeSide = try container.decodeIfPresent(VoidEdgeSide.self, forKey: .edgeSide) ?? .left
         autoCatchScreenshots = try container.decodeIfPresent(Bool.self, forKey: .autoCatchScreenshots) ?? false
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
-        verticalRatio = try container.decodeIfPresent(Double.self, forKey: .verticalRatio) ?? 0.5
+        verticalRatio = try container.decodeIfPresent(Double.self, forKey: .verticalRatio) ?? VoidSettings.defaultVerticalRatio
         autoCollapse = try container.decodeIfPresent(Bool.self, forKey: .autoCollapse) ?? true
+        // Unknown future language codes must not wipe the rest of the settings.
+        if let raw = try? container.decodeIfPresent(String.self, forKey: .language),
+           let parsed = VoidLanguage(rawValue: raw) {
+            language = parsed
+        } else {
+            language = .system
+        }
     }
 }
 

@@ -324,53 +324,53 @@ struct EdgeShelfRootView: View {
         .contextMenu {
             catContextMenu
         }
-        .help("点击吐出/收起 · 右键更多 · 按住可拖动，松手自动贴边")
+        .help(L10n.t(.catTooltip, language: store.settings.language))
     }
 
     @ViewBuilder
     private var catContextMenu: some View {
-        Button("吞入剪贴板") {
+        let language = store.settings.language
+        Button(L10n.t(.swallowClipboard, language: language)) {
             store.swallowClipboard()
         }
         if !store.items.isEmpty {
-            Button("清空次元袋") {
+            Button(L10n.t(.clearVoid, language: language)) {
                 store.clearVoid()
             }
         }
         Divider()
-        Toggle("点外部 / 拖走后自动收起", isOn: Binding(
+        Toggle(L10n.t(.autoCollapse, language: language), isOn: Binding(
             get: { store.settings.autoCollapse },
             set: { store.setAutoCollapse($0) }
         ))
-        Toggle("自动吞入新截图（桌面 + 剪贴板）", isOn: Binding(
+        Toggle(L10n.t(.autoCatch, language: language), isOn: Binding(
             get: { store.settings.autoCatchScreenshots },
-            set: { newValue in
-                if newValue != store.settings.autoCatchScreenshots {
-                    store.toggleAutoCatchScreenshots()
-                }
-            }
+            set: { store.setAutoCatchScreenshots($0) }
         ))
         Divider()
         Button {
             store.setEdgeSide(.left)
         } label: {
             if store.settings.edgeSide == .left {
-                Label("贴在左侧", systemImage: "checkmark")
+                Label(L10n.t(.dockLeft, language: language), systemImage: "checkmark")
             } else {
-                Text("贴在左侧")
+                Text(L10n.t(.dockLeft, language: language))
             }
         }
         Button {
             store.setEdgeSide(.right)
         } label: {
             if store.settings.edgeSide == .right {
-                Label("贴在右侧", systemImage: "checkmark")
+                Label(L10n.t(.dockRight, language: language), systemImage: "checkmark")
             } else {
-                Text("贴在右侧")
+                Text(L10n.t(.dockRight, language: language))
             }
         }
         Divider()
-        Button("收起") {
+        Button(L10n.t(.settingsItem, language: language)) {
+            store.onOpenSettings?()
+        }
+        Button(L10n.t(.collapse, language: language)) {
             store.setShelfOpen(false)
         }
         .disabled(!store.isShelfOpen)
@@ -469,7 +469,7 @@ struct EdgeShelfRootView: View {
         let labelY = catCenter.y - OrbitLayout.catSlotHeight / 2 - 4
         ZStack {
             if store.isShelfOpen && store.items.isEmpty && (emptyHint.visible || CatPointerTracker.headless) {
-                floatingText("空")
+                floatingText(L10n.t(.empty, language: store.settings.language))
                     .transition(.opacity.combined(with: .offset(y: 4)))
             } else if let toast = store.toastMessage {
                 floatingText(toast)
@@ -494,7 +494,7 @@ struct EdgeShelfRootView: View {
             HStack(spacing: 3.5) {
                 Image(systemName: "trash")
                     .font(.system(size: 11.5, weight: .semibold))
-                Text("清空")
+                Text(L10n.t(.clearShort, language: store.settings.language))
                     .font(.system(size: 11.5, weight: .semibold))
             }
             .foregroundColor(.white.opacity(0.92))
@@ -508,7 +508,7 @@ struct EdgeShelfRootView: View {
             .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
         }
         .buttonStyle(.plain)
-        .help("一键清空次元袋")
+        .help(L10n.t(.clearHelp, language: store.settings.language))
         .position(x: pillX, y: pillY)
         .zIndex(90)
         .transition(.scale(scale: 0.7).combined(with: .opacity))

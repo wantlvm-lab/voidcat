@@ -92,6 +92,27 @@ final class VoidStore: ObservableObject {
         onSettingsChanged?(settings)
     }
 
+    func setLanguage(_ language: VoidLanguage) {
+        guard settings.language != language else { return }
+        settings.language = language
+        persistSettings()
+    }
+
+    func setSoundEnabled(_ enabled: Bool) {
+        guard settings.soundEnabled != enabled else { return }
+        settings.soundEnabled = enabled
+        persistSettings()
+    }
+
+    func setAutoCatchScreenshots(_ enabled: Bool) {
+        guard settings.autoCatchScreenshots != enabled else { return }
+        settings.autoCatchScreenshots = enabled
+        persistSettings()
+    }
+
+    /// Opens the Settings window. Wired by AppDelegate.
+    var onOpenSettings: (() -> Void)?
+
     func setEdgeSide(_ side: VoidEdgeSide) {
         guard settings.edgeSide != side else { return }
         settings.edgeSide = side
@@ -237,7 +258,7 @@ final class VoidStore: ObservableObject {
 
     func swallowClipboard() {
         if !swallow(pasteboard: .general) {
-            showToast("剪贴板为空")
+            showToast(L10n.t(.clipboardEmpty, language: settings.language))
         }
     }
 

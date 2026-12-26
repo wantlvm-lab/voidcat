@@ -94,6 +94,12 @@ enum SnapshotRenderer {
         // 5. Distance poses comparison strip: Idle / Near / Far / Open
         try renderDistanceStrip(to: outputDir.appendingPathComponent("05_distance_poses.png"))
         try renderBellyAndBurpStrip(to: outputDir.appendingPathComponent("06_belly_and_burp.png"))
+
+        // 7. Settings window content in Simplified Chinese and English, to verify layout.
+        try renderSettings(language: .zhHans, to: outputDir.appendingPathComponent("07_settings_zh.png"))
+        try renderSettings(language: .en, to: outputDir.appendingPathComponent("08_settings_en.png"))
+        try renderSettings(language: .de, to: outputDir.appendingPathComponent("09_settings_de.png"))
+        try renderSettings(language: .ar, to: outputDir.appendingPathComponent("10_settings_ar.png"))
     }
 
     private static func renderBellyAndBurpStrip(to url: URL) throws {
@@ -194,6 +200,41 @@ enum SnapshotRenderer {
         try png.write(to: url)
     }
 
+
+
+    private static func renderSettings(language: VoidLanguage, to url: URL) throws {
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoidCatSettingsSnapshot-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+        let store = VoidStore(persistence: VoidPersistence(baseDirectory: tempBase))
+        store.settings.language = language
+        // Grouped Form is AppKit-backed, so ImageRenderer draws it blank. Host it in a real
+        // (offscreen) window and capture the view hierarchy instead.
+        let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: LaunchAtLoginModel()))
+        hosting.sizingOptions = []
+        let window = NSWindow(
+            contentRect: NSRect(x: -4000, y: -4000, width: 500, height: 640),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = hosting
+        window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        window.orderFrontRegardless()
+        hosting.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        hosting.layoutSubtreeIfNeeded()
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 7, userInfo: [NSLocalizedDescriptionKey: "Failed to render settings"])
+        }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        window.orderOut(nil)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 8, userInfo: [NSLocalizedDescriptionKey: "Failed to encode settings"])
+        }
+        try data.write(to: url)
+    }
 
     /// A small colourful sample "screenshot" so the image miniature shows real pixels.
     private static func sampleScreenshotPNG() -> Data? {

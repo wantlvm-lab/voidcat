@@ -49,7 +49,7 @@ struct OrbitMiniatureView: View {
                         .shadow(color: Color.black.opacity(0.32), radius: 3, y: 1)
                 }
                 .buttonStyle(.plain)
-                .help("删除")
+                .help(L10n.t(.delete, language: store.settings.language))
                 .offset(x: 5, y: -5)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -62,7 +62,7 @@ struct OrbitMiniatureView: View {
         switch item.kind {
         case .text:
             if CardActions.copyPlainText(for: item) {
-                store.showToast("已复制")
+                store.showToast(L10n.t(.copied, language: store.settings.language))
             }
         case .image, .file, .url:
             CardActions.openItem(item)
@@ -261,45 +261,54 @@ struct OrbitMiniatureView: View {
     private var miniatureContextMenu: some View {
         switch item.kind {
         case .image:
-            Button("打开") { CardActions.openItem(item) }
-            Button("拷贝图片") {
+            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
+            Button(L10n.t(.copyImage, language: store.settings.language)) {
                 if CardActions.copyImage(for: item) {
-                    store.showToast("已复制图片")
+                    store.showToast(L10n.t(.copiedImage, language: store.settings.language))
                 }
             }
-            Button("识别图片文字") {
+            Button(L10n.t(.recognizeText, language: store.settings.language)) {
                 CardActions.runOfflineOCR(for: item) { result in
                     switch result {
                     case .success(let text):
-                        store.showToast("已复制 \(text.count) 字")
+                        store.showToast(L10n.copiedCharacters(text.count, language: store.settings.language))
                     case .failure(let err):
-                        store.showToast(err.localizedDescription)
+                        if let cardError = err as? CardActionError {
+                            switch cardError {
+                            case .imageLoadFailed:
+                                store.showToast(L10n.t(.imageLoadFailed, language: store.settings.language))
+                            case .noTextRecognized:
+                                store.showToast(L10n.t(.noTextRecognized, language: store.settings.language))
+                            }
+                        } else {
+                            store.showToast(err.localizedDescription)
+                        }
                     }
                 }
             }
         case .text:
-            Button("拷贝文本") {
+            Button(L10n.t(.copyText, language: store.settings.language)) {
                 if CardActions.copyPlainText(for: item) {
-                    store.showToast("已复制")
+                    store.showToast(L10n.t(.copied, language: store.settings.language))
                 }
             }
         case .url:
-            Button("打开") { CardActions.openItem(item) }
-            Button("拷贝文本") {
+            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
+            Button(L10n.t(.copyText, language: store.settings.language)) {
                 if CardActions.copyPlainText(for: item) {
-                    store.showToast("已复制链接")
+                    store.showToast(L10n.t(.copiedLink, language: store.settings.language))
                 }
             }
         case .file:
-            Button("打开") { CardActions.openItem(item) }
+            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
         }
 
         Divider()
 
-        Button(item.isPinned ? "取消固定" : "固定（拖走时不删除）") {
+        Button(item.isPinned ? L10n.t(.unpin, language: store.settings.language) : L10n.t(.pin, language: store.settings.language)) {
             store.togglePin(id: item.id)
         }
-        Button("删除") {
+        Button(L10n.t(.delete, language: store.settings.language)) {
             withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                 store.removeItem(id: item.id)
             }
@@ -307,11 +316,11 @@ struct OrbitMiniatureView: View {
 
         Divider()
 
-        Button("吞入剪贴板") {
+        Button(L10n.t(.swallowClipboard, language: store.settings.language)) {
             store.swallowClipboard()
         }
         if !store.items.isEmpty {
-            Button("清空次元袋") {
+            Button(L10n.t(.clearVoid, language: store.settings.language)) {
                 store.clearVoid()
             }
         }

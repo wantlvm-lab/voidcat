@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: VoidStore!
     private var panelController: EdgePanelController!
     private var menuBarController: MenuBarController!
+    private var settingsWindowController: SettingsWindowController!
     private var screenshotWatcher: ScreenshotWatcher!
     private var clipboardImageWatcher: ClipboardImageWatcher!
 
@@ -21,6 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menuBarController = MenuBarController(store: store, panelController: panelController)
         self.menuBarController = menuBarController
 
+        let settingsWindowController = SettingsWindowController(store: store)
+        self.settingsWindowController = settingsWindowController
+        store.onOpenSettings = { [weak settingsWindowController] in
+            settingsWindowController?.show()
+        }
+
         let watcher = ScreenshotWatcher { [weak store] url in
             store?.swallowFiles([url], silentIfDuplicate: true)
         }
@@ -30,7 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let clipboardWatcher = ClipboardImageWatcher { [weak store] image in
             let formatter = DateFormatter()
             formatter.dateFormat = "HHmmss"
-            let title = "截图-\(formatter.string(from: Date())).png"
+            let prefix = L10n.t(.screenshotPrefix, language: store?.settings.language ?? .system)
+            let title = "\(prefix)-\(formatter.string(from: Date())).png"
             store?.swallowImage(image, preferredTitle: title)
         }
         self.clipboardImageWatcher = clipboardWatcher
