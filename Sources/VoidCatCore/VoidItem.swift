@@ -78,7 +78,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
 
     public init(
         edgeSide: VoidEdgeSide = .left,
-        autoCatchScreenshots: Bool = true,
+        autoCatchScreenshots: Bool = false,
         soundEnabled: Bool = true,
         verticalRatio: Double = 0.5,
         autoCollapse: Bool = true
@@ -102,7 +102,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         edgeSide = try container.decodeIfPresent(VoidEdgeSide.self, forKey: .edgeSide) ?? .left
-        autoCatchScreenshots = try container.decodeIfPresent(Bool.self, forKey: .autoCatchScreenshots) ?? true
+        autoCatchScreenshots = try container.decodeIfPresent(Bool.self, forKey: .autoCatchScreenshots) ?? false
         soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
         verticalRatio = try container.decodeIfPresent(Double.self, forKey: .verticalRatio) ?? 0.5
         autoCollapse = try container.decodeIfPresent(Bool.self, forKey: .autoCollapse) ?? true
