@@ -19,6 +19,9 @@ struct VoidCatMascotView: View {
     @State private var isBlinking = false
     @State private var earTwitch: Double = 0
 
+    static let slotWidth: CGFloat = 116
+    static let slotHeight: CGFloat = 138
+
     var body: some View {
         ZStack(alignment: edgeSide == .right ? .topLeading : .topTrailing) {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: state != .swallowing)) { timeline in
@@ -37,25 +40,33 @@ struct VoidCatMascotView: View {
                     }
                 }
                 .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
+                // Crisp subtle white rim halo so pitch-black VoidCat stays 100% visible on dark wallpapers/windows
+                .shadow(color: Color.white.opacity(0.82), radius: 1.4, x: 0, y: 0)
+                .shadow(color: Color.white.opacity(0.45), radius: 3.0, x: 0, y: 0)
+                .shadow(color: Color.black.opacity(0.18), radius: 4.0, x: 0, y: 2)
             }
-            .frame(width: mascotWidth, height: mascotHeight)
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: state)
+            .frame(width: Self.slotWidth, height: Self.slotHeight)
+            .animation(.spring(response: 0.30, dampingFraction: 0.74), value: state)
 
             if itemCount > 0 && state == .idle {
                 Text("\(itemCount)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 5.5)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         Capsule()
-                            .fill(Color.black.opacity(0.88))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1.2))
+                            .fill(Color.black.opacity(0.92))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
                     )
-                    .offset(x: edgeSide == .right ? 8 : -8, y: 10)
+                    .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
+                    .padding(.top, 10)
+                    .padding(edgeSide == .right ? .leading : .trailing, 10)
                     .transition(.scale.combined(with: .opacity))
             }
         }
+        .frame(width: Self.slotWidth, height: Self.slotHeight)
+        .fixedSize()
         .task {
             // Subtle idle blink & ear twitch loop
             while !Task.isCancelled {
@@ -75,23 +86,7 @@ struct VoidCatMascotView: View {
         }
     }
 
-    private var mascotWidth: CGFloat {
-        switch state {
-        case .idle: return 92
-        case .swallowing: return 118
-        case .spitting: return 104
-        }
-    }
-
-    private var mascotHeight: CGFloat {
-        switch state {
-        case .idle: return 126
-        case .swallowing: return 134
-        case .spitting: return 126
-        }
-    }
-
-    // MARK: - State 1: Idle Peeking Cat (anchored to right edge; mirrored for left edge)
+    // MARK: - State 1: Idle Peeking Cat (anchored flush to right edge; mirrored for left edge)
 
     private func drawPeekingCat(in ctx: inout GraphicsContext, size: CGSize, blink: Bool, earTwitch: Double) {
         let w = size.width
@@ -99,85 +94,84 @@ struct VoidCatMascotView: View {
 
         // Body & neck peeking from right edge
         var body = Path()
-        body.move(to: CGPoint(x: w, y: h * 0.96))
-        body.addLine(to: CGPoint(x: w * 0.86, y: h * 0.96))
+        body.move(to: CGPoint(x: w, y: h * 0.94))
+        body.addLine(to: CGPoint(x: w * 0.86, y: h * 0.94))
         body.addCurve(
-            to: CGPoint(x: w * 0.72, y: h * 0.55),
-            control1: CGPoint(x: w * 0.84, y: h * 0.78),
-            control2: CGPoint(x: w * 0.78, y: h * 0.66)
+            to: CGPoint(x: w * 0.74, y: h * 0.55),
+            control1: CGPoint(x: w * 0.84, y: h * 0.77),
+            control2: CGPoint(x: w * 0.79, y: h * 0.65)
         )
-        body.addLine(to: CGPoint(x: w, y: h * 0.42))
+        body.addLine(to: CGPoint(x: w, y: h * 0.43))
         body.closeSubpath()
         ctx.fill(body, with: .color(.black))
 
         // Curled tail peeking upward on lower left
         var tail = Path()
-        tail.move(to: CGPoint(x: w * 0.88, y: h * 0.90))
+        tail.move(to: CGPoint(x: w * 0.88, y: h * 0.88))
         tail.addCurve(
-            to: CGPoint(x: w * 0.56, y: h * 0.76),
-            control1: CGPoint(x: w * 0.66, y: h * 0.91),
-            control2: CGPoint(x: w * 0.54, y: h * 0.86)
+            to: CGPoint(x: w * 0.60, y: h * 0.75),
+            control1: CGPoint(x: w * 0.69, y: h * 0.89),
+            control2: CGPoint(x: w * 0.58, y: h * 0.84)
         )
         tail.addCurve(
-            to: CGPoint(x: w * 0.66, y: h * 0.68),
-            control1: CGPoint(x: w * 0.56, y: h * 0.70),
-            control2: CGPoint(x: w * 0.62, y: h * 0.67)
+            to: CGPoint(x: w * 0.69, y: h * 0.67),
+            control1: CGPoint(x: w * 0.60, y: h * 0.69),
+            control2: CGPoint(x: w * 0.65, y: h * 0.66)
         )
-        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.085, lineCap: .round))
+        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.072, lineCap: .round))
 
         // Head peeking out
-        let headRect = CGRect(x: w * 0.28, y: h * 0.26, width: w * 0.68, height: h * 0.34)
+        let headRect = CGRect(x: w * 0.36, y: h * 0.27, width: w * 0.60, height: h * 0.32)
         ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
 
         // Left pointed ear (with subtle twitch)
         var leftEar = Path()
-        leftEar.move(to: CGPoint(x: w * 0.36, y: h * 0.34))
-        leftEar.addLine(to: CGPoint(x: w * 0.30 + CGFloat(earTwitch), y: h * 0.12))
-        leftEar.addLine(to: CGPoint(x: w * 0.56, y: h * 0.28))
+        leftEar.move(to: CGPoint(x: w * 0.43, y: h * 0.34))
+        leftEar.addLine(to: CGPoint(x: w * 0.39 + CGFloat(earTwitch), y: h * 0.13))
+        leftEar.addLine(to: CGPoint(x: w * 0.61, y: h * 0.29))
         leftEar.closeSubpath()
         ctx.fill(leftEar, with: .color(.black))
 
         // Right pointed ear
         var rightEar = Path()
-        rightEar.move(to: CGPoint(x: w * 0.66, y: h * 0.27))
-        rightEar.addLine(to: CGPoint(x: w * 0.86, y: h * 0.10))
-        rightEar.addLine(to: CGPoint(x: w * 0.93, y: h * 0.34))
+        rightEar.move(to: CGPoint(x: w * 0.69, y: h * 0.28))
+        rightEar.addLine(to: CGPoint(x: w * 0.88, y: h * 0.11))
+        rightEar.addLine(to: CGPoint(x: w * 0.94, y: h * 0.35))
         rightEar.closeSubpath()
         ctx.fill(rightEar, with: .color(.black))
 
         // Deadpan half-closed white eyes
         if !blink {
-            let leftEye = CGRect(x: w * 0.37, y: h * 0.39, width: w * 0.20, height: h * 0.095)
-            let rightEye = CGRect(x: w * 0.63, y: h * 0.39, width: w * 0.20, height: h * 0.095)
+            let leftEye = CGRect(x: w * 0.44, y: h * 0.39, width: w * 0.18, height: h * 0.092)
+            let rightEye = CGRect(x: w * 0.67, y: h * 0.39, width: w * 0.18, height: h * 0.092)
             ctx.fill(Path(ellipseIn: leftEye), with: .color(.white))
             ctx.fill(Path(ellipseIn: rightEye), with: .color(.white))
 
             // Flat deadpan upper eyelids
-            ctx.fill(Path(CGRect(x: w * 0.35, y: h * 0.365, width: w * 0.24, height: h * 0.055)), with: .color(.black))
-            ctx.fill(Path(CGRect(x: w * 0.61, y: h * 0.365, width: w * 0.24, height: h * 0.055)), with: .color(.black))
+            ctx.fill(Path(CGRect(x: w * 0.42, y: h * 0.365, width: w * 0.22, height: h * 0.052)), with: .color(.black))
+            ctx.fill(Path(CGRect(x: w * 0.65, y: h * 0.365, width: w * 0.22, height: h * 0.052)), with: .color(.black))
 
             // Pupils looking slightly toward the screen
-            let pW = w * 0.065
-            let pH = h * 0.048
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.42, y: h * 0.42, width: pW, height: pH)), with: .color(.black))
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.68, y: h * 0.42, width: pW, height: pH)), with: .color(.black))
+            let pW = w * 0.058
+            let pH = h * 0.046
+            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.485, y: h * 0.418, width: pW, height: pH)), with: .color(.black))
+            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.715, y: h * 0.418, width: pW, height: pH)), with: .color(.black))
         } else {
-            // Closed blink lines
             var lLine = Path()
-            lLine.move(to: CGPoint(x: w * 0.39, y: h * 0.44))
-            lLine.addLine(to: CGPoint(x: w * 0.55, y: h * 0.44))
+            lLine.move(to: CGPoint(x: w * 0.46, y: h * 0.44))
+            lLine.addLine(to: CGPoint(x: w * 0.60, y: h * 0.44))
             var rLine = Path()
-            rLine.move(to: CGPoint(x: w * 0.65, y: h * 0.44))
-            rLine.addLine(to: CGPoint(x: w * 0.81, y: h * 0.44))
+            rLine.move(to: CGPoint(x: w * 0.69, y: h * 0.44))
+            rLine.addLine(to: CGPoint(x: w * 0.83, y: h * 0.44))
             ctx.stroke(lLine, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round))
             ctx.stroke(rLine, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         }
 
         // Fine left whiskers
         let whiskers: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: w * 0.30, y: h * 0.44), CGPoint(x: w * 0.09, y: h * 0.42)),
-            (CGPoint(x: w * 0.30, y: h * 0.48), CGPoint(x: w * 0.07, y: h * 0.49)),
-            (CGPoint(x: w * 0.31, y: h * 0.52), CGPoint(x: w * 0.11, y: h * 0.56)),
+            (CGPoint(x: w * 0.38, y: h * 0.44), CGPoint(x: w * 0.19, y: h * 0.42)),
+            (CGPoint(x: w * 0.38, y: h * 0.48), CGPoint(x: w * 0.17, y: h * 0.49)),
+            (CGPoint(x: w * 0.39, y: h * 0.52), CGPoint(x: w * 0.21, y: h * 0.56)),
         ]
         for (a, b) in whiskers {
             var p = Path()
@@ -195,55 +189,55 @@ struct VoidCatMascotView: View {
 
         // Tall black neck/body
         var body = Path()
-        body.move(to: CGPoint(x: w * 0.52, y: h * 0.96))
+        body.move(to: CGPoint(x: w * 0.52, y: h * 0.94))
         body.addCurve(
             to: CGPoint(x: w * 0.56, y: h * 0.48),
-            control1: CGPoint(x: w * 0.52, y: h * 0.78),
+            control1: CGPoint(x: w * 0.52, y: h * 0.77),
             control2: CGPoint(x: w * 0.54, y: h * 0.62)
         )
         body.addLine(to: CGPoint(x: w * 0.96, y: h * 0.48))
         body.addCurve(
-            to: CGPoint(x: w * 0.96, y: h * 0.96),
+            to: CGPoint(x: w * 0.96, y: h * 0.94),
             control1: CGPoint(x: w * 0.98, y: h * 0.66),
-            control2: CGPoint(x: w * 0.98, y: h * 0.82)
+            control2: CGPoint(x: w * 0.98, y: h * 0.80)
         )
         body.closeSubpath()
         ctx.fill(body, with: .color(.black))
 
         // Head
-        let headRect = CGRect(x: w * 0.44, y: h * 0.18, width: w * 0.50, height: h * 0.38)
+        let headRect = CGRect(x: w * 0.44, y: h * 0.18, width: w * 0.50, height: h * 0.36)
         ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
 
         // Pointed ears
         var leftEar = Path()
         leftEar.move(to: CGPoint(x: w * 0.49, y: h * 0.28))
-        leftEar.addLine(to: CGPoint(x: w * 0.49, y: h * 0.06))
+        leftEar.addLine(to: CGPoint(x: w * 0.49, y: h * 0.07))
         leftEar.addLine(to: CGPoint(x: w * 0.66, y: h * 0.21))
         leftEar.closeSubpath()
         ctx.fill(leftEar, with: .color(.black))
 
         var rightEar = Path()
         rightEar.move(to: CGPoint(x: w * 0.74, y: h * 0.21))
-        rightEar.addLine(to: CGPoint(x: w * 0.89, y: h * 0.05))
+        rightEar.addLine(to: CGPoint(x: w * 0.89, y: h * 0.06))
         rightEar.addLine(to: CGPoint(x: w * 0.92, y: h * 0.29))
         rightEar.closeSubpath()
         ctx.fill(rightEar, with: .color(.black))
 
         // Startled wide white circular eyes
-        let lEye = CGRect(x: w * 0.48, y: h * 0.28, width: w * 0.17, height: h * 0.13)
-        let rEye = CGRect(x: w * 0.68, y: h * 0.28, width: w * 0.17, height: h * 0.13)
+        let lEye = CGRect(x: w * 0.48, y: h * 0.28, width: w * 0.17, height: h * 0.125)
+        let rEye = CGRect(x: w * 0.68, y: h * 0.28, width: w * 0.17, height: h * 0.125)
         ctx.fill(Path(ellipseIn: lEye), with: .color(.white))
         ctx.fill(Path(ellipseIn: rEye), with: .color(.white))
 
         // Small startled pupils looking toward the vortex
         let pSize = w * 0.055
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.515, y: h * 0.325, width: pSize, height: pSize)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.715, y: h * 0.325, width: pSize, height: pSize)), with: .color(.black))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.515, y: h * 0.322, width: pSize, height: pSize)), with: .color(.black))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.715, y: h * 0.322, width: pSize, height: pSize)), with: .color(.black))
 
         // Right-side whiskers
         let rightWhiskers: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: w * 0.88, y: h * 0.38), CGPoint(x: w * 0.99, y: h * 0.35)),
-            (CGPoint(x: w * 0.89, y: h * 0.42), CGPoint(x: w * 0.99, y: h * 0.42)),
+            (CGPoint(x: w * 0.88, y: h * 0.38), CGPoint(x: w * 0.98, y: h * 0.35)),
+            (CGPoint(x: w * 0.89, y: h * 0.42), CGPoint(x: w * 0.98, y: h * 0.42)),
         ]
         for (a, b) in rightWhiskers {
             var p = Path()
@@ -254,14 +248,12 @@ struct VoidCatMascotView: View {
 
         // Rotating Spiral Void Vortex Mouth
         let center = CGPoint(x: w * 0.53, y: h * 0.55)
-        let outerR = w * 0.25
+        let outerR = w * 0.24
 
-        // Outer white glow ring
         let outerCircle = CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)
         ctx.fill(Path(ellipseIn: outerCircle), with: .color(.white))
         ctx.stroke(Path(ellipseIn: outerCircle), with: .color(.black.opacity(0.28)), style: StrokeStyle(lineWidth: 1.5))
 
-        // Concentric rotating spiral rings
         var rotatedCtx = ctx
         rotatedCtx.translateBy(x: center.x, y: center.y)
         rotatedCtx.rotate(by: Angle(degrees: vortexAngle))
@@ -284,7 +276,6 @@ struct VoidCatMascotView: View {
             )
         }
 
-        // Pitch-black center singularity
         let coreR = outerR * 0.42
         rotatedCtx.fill(
             Path(ellipseIn: CGRect(x: -coreR, y: -coreR, width: coreR * 2, height: coreR * 2)),
@@ -325,7 +316,7 @@ struct VoidCatMascotView: View {
             control1: CGPoint(x: w * 0.89, y: h * 0.52),
             control2: CGPoint(x: w * 0.84, y: h * 0.49)
         )
-        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.068, lineCap: .round))
+        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.065, lineCap: .round))
 
         // Sitting body silhouette
         var body = Path()
@@ -345,11 +336,11 @@ struct VoidCatMascotView: View {
         ctx.fill(body, with: .color(.black))
 
         // Cute front paws
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.34, y: h * 0.86, width: w * 0.14, height: h * 0.065)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.48, y: h * 0.86, width: w * 0.14, height: h * 0.065)), with: .color(.black))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.34, y: h * 0.86, width: w * 0.14, height: h * 0.062)), with: .color(.black))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.48, y: h * 0.86, width: w * 0.14, height: h * 0.062)), with: .color(.black))
 
         // Head
-        let headRect = CGRect(x: w * 0.28, y: h * 0.28, width: w * 0.46, height: h * 0.30)
+        let headRect = CGRect(x: w * 0.28, y: h * 0.28, width: w * 0.46, height: h * 0.29)
         ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
 
         // Pointed triangular ears
@@ -368,19 +359,19 @@ struct VoidCatMascotView: View {
         ctx.fill(rightEar, with: .color(.black))
 
         // Wide innocent oval white eyes
-        let lEye = CGRect(x: w * 0.33, y: h * 0.37, width: w * 0.13, height: h * 0.11)
-        let rEye = CGRect(x: w * 0.51, y: h * 0.37, width: w * 0.13, height: h * 0.11)
+        let lEye = CGRect(x: w * 0.33, y: h * 0.37, width: w * 0.13, height: h * 0.105)
+        let rEye = CGRect(x: w * 0.51, y: h * 0.37, width: w * 0.13, height: h * 0.105)
         ctx.fill(Path(ellipseIn: lEye), with: .color(.white))
         ctx.fill(Path(ellipseIn: rEye), with: .color(.white))
 
         // Pupils looking toward the cards on the left
         let pW = w * 0.052
-        let pH = h * 0.055
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.355, y: h * 0.40, width: pW, height: pH)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.535, y: h * 0.40, width: pW, height: pH)), with: .color(.black))
+        let pH = h * 0.052
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.355, y: h * 0.398, width: pW, height: pH)), with: .color(.black))
+        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.535, y: h * 0.398, width: pW, height: pH)), with: .color(.black))
 
         // Tiny round 'o' mouth
-        let mouthRect = CGRect(x: w * 0.40, y: h * 0.495, width: w * 0.075, height: h * 0.055)
+        let mouthRect = CGRect(x: w * 0.40, y: h * 0.49, width: w * 0.075, height: h * 0.052)
         ctx.fill(Path(ellipseIn: mouthRect), with: .color(.white))
         ctx.fill(Path(ellipseIn: mouthRect.insetBy(dx: 2.0, dy: 2.0)), with: .color(.black))
 

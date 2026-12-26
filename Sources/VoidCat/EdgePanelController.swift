@@ -63,12 +63,13 @@ final class EdgePanelController {
     private let store: VoidStore
     private let panel: NonActivatingEdgePanel
     private let dropContainer: EdgeDropContainerView
+    private let hostingView: NSHostingView<EdgeShelfRootView>
     private var cancellables: Set<AnyCancellable> = []
 
-    private let compactWidth: CGFloat = 124
-    private let expandedWidth: CGFloat = 574
-    private let compactHeight: CGFloat = 152
-    private let expandedHeight: CGFloat = 212
+    private let compactWidth: CGFloat = EdgeShelfRootView.compactPanelWidth
+    private let expandedWidth: CGFloat = EdgeShelfRootView.expandedPanelWidth
+    private let compactHeight: CGFloat = EdgeShelfRootView.compactPanelHeight
+    private let expandedHeight: CGFloat = EdgeShelfRootView.expandedPanelHeight
 
     init(store: VoidStore) {
         self.store = store
@@ -105,14 +106,13 @@ final class EdgePanelController {
         )
 
         let hostingView = NSHostingView(rootView: rootView)
-        hostingView.translatesAutoresizingMaskIntoConstraints = false
+        // CRITICAL: Prevent NSHostingView from fighting or overriding NSPanel.setFrame
+        // (which previously pushed the cat off the right edge of the screen when content resized).
+        hostingView.sizingOptions = []
+        hostingView.frame = container.bounds
+        hostingView.autoresizingMask = [.width, .height]
         container.addSubview(hostingView)
-        NSLayoutConstraint.activate([
-            hostingView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            hostingView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            hostingView.topAnchor.constraint(equalTo: container.topAnchor),
-            hostingView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-        ])
+        self.hostingView = hostingView
 
         container.onDragEntered = { [weak store] in
             Task { @MainActor in
@@ -130,49 +130,48 @@ final class EdgePanelController {
 
         panel.contentView = container
         observeStore()
-        layoutPanel(animated: false)
+        layoutPanel(isShelfOpen: store.isShelfOpen, edgeSide: store.settings.edgeSide)
     }
 
     func show() {
-        layoutPanel(animated: false)
+        layoutPanel(isShelfOpen: store.isShelfOpen, edgeSide: store.settings.edgeSide)
         panel.orderFrontRegardless()
     }
 
     private func observeStore() {
-        store.$isShelfOpen
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.layoutPanel(animated: true)
-            }
-            .store(in: &cancellables)
-
-        store.$settings
-            .map(\.edgeSide)
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                self?.layoutPanel(animated: true)
-            }
-            .store(in: &cancellables)
+        // CRITICAL: @Published emits during willSet; always use the emitted values
+        // rather than re-reading store.isShelfOpen / store.settings.edgeSide inside sink.
+        Publishers.CombineLatest(
+            store.$isShelfOpen.removeDuplicates(),
+            store.$settings.map(\.edgeSide).removeDuplicates()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] isOpen, edgeSide in
+            self?.layoutPanel(isShelfOpen: isOpen, edgeSide: edgeSide)
+        }
+        .store(in: &cancellables)
 
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.layoutPanel(animated: false)
+                guard let self else { return }
+                self.layoutPanel(isShelfOpen: self.store.isShelfOpen, edgeSide: self.store.settings.edgeSide)
             }
             .store(in: &cancellables)
     }
 
     private var activeScreen: NSScreen? {
-        NSScreen.main ?? NSScreen.screens.first
+        panel.screen ?? NSScreen.main ?? NSScreen.screens.first
     }
 
-    private func layoutPanel(animated: Bool) {
+    private func layoutPanel(isShelfOpen: Bool, edgeSide: VoidEdgeSide) {
         guard let screen = activeScreen else { return }
         let visible = screen.visibleFrame
-        let targetWidth = store.isShelfOpen ? expandedWidth : compactWidth
-        let targetHeight = store.isShelfOpen ? expandedHeight : compactHeight
+        let targetWidth = isShelfOpen ? expandedWidth : compactWidth
+        let targetHeight = isShelfOpen ? expandedHeight : compactHeight
 
         let x: CGFloat
-        switch store.settings.edgeSide {
+        switch edgeSide {
         case .right:
             x = visible.maxX - targetWidth
         case .left:
@@ -186,22 +185,14 @@ final class EdgePanelController {
         )
 
         let targetFrame = NSRect(x: x, y: clampedY, width: targetWidth, height: targetHeight)
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().setFrame(targetFrame, display: true)
-            }
-        } else {
-            panel.setFrame(targetFrame, display: true)
-        }
+        panel.setFrame(targetFrame, display: true)
+        hostingView.frame = dropContainer.bounds
     }
 
     private func moveVertically(deltaY: CGFloat) {
         guard let screen = activeScreen else { return }
         let visible = screen.visibleFrame
         var frame = panel.frame
-        // SwiftUI global DragGesture Y grows downward; AppKit screen Y grows upward
         let newY = min(
             max(frame.origin.y - deltaY, visible.minY + 12),
             visible.maxY - frame.height - 12

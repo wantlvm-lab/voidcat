@@ -118,6 +118,10 @@ final class VoidStore: ObservableObject {
             try? FileManager.default.removeItem(atPath: path)
         }
         persistItems()
+        // Never leave an empty floating box behind when the last item is deleted
+        if items.isEmpty {
+            isShelfOpen = false
+        }
     }
 
     func clearVoid() {
@@ -128,19 +132,14 @@ final class VoidStore: ObservableObject {
         }
         items.removeAll()
         persistItems()
-        showToast("次元袋已清空")
+        isShelfOpen = false
     }
 
     func handleDraggedOut(itemIDs: [UUID]) {
-        var removedAny = false
         for id in itemIDs {
             if let item = items.first(where: { $0.id == id }), !item.isPinned {
                 removeItem(id: id)
-                removedAny = true
             }
-        }
-        if removedAny && items.isEmpty {
-            isShelfOpen = false
         }
     }
 
@@ -148,7 +147,6 @@ final class VoidStore: ObservableObject {
 
     @discardableResult
     func swallow(pasteboard: NSPasteboard) -> Bool {
-        // 1. File URLs first
         let options: [NSPasteboard.ReadingOptionKey: Any] = [
             .urlReadingFileURLsOnly: true
         ]
@@ -158,7 +156,6 @@ final class VoidStore: ObservableObject {
             return true
         }
 
-        // 2. Direct image data (screenshots / browser image copy / drag)
         if let pngData = pasteboard.data(forType: .png), let image = NSImage(data: pngData) {
             swallowImage(image, preferredTitle: nil)
             return true
@@ -173,14 +170,12 @@ final class VoidStore: ObservableObject {
             return true
         }
 
-        // 3. Web URLs
         if let urlString = pasteboard.string(forType: .URL),
            let url = TextCleaner.parseWebURL(urlString) {
             swallowURL(url)
             return true
         }
 
-        // 4. Plain strings (auto-detect URLs inside text)
         if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {

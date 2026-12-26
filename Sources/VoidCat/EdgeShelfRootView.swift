@@ -8,27 +8,42 @@ struct EdgeShelfRootView: View {
 
     @State private var lastDragY: CGFloat? = nil
 
+    static let shelfWidth: CGFloat = 446
+    static let compactPanelWidth: CGFloat = 128
+    static let compactPanelHeight: CGFloat = 152
+    static let expandedPanelWidth: CGFloat = 584
+    static let expandedPanelHeight: CGFloat = 216
+
     var body: some View {
-        ZStack(alignment: store.settings.edgeSide == .right ? .trailing : .leading) {
-            HStack(alignment: .center, spacing: 8) {
-                if store.settings.edgeSide == .right {
-                    if store.isShelfOpen {
-                        shelfTray
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                    mascotInteractiveZone
-                } else {
-                    mascotInteractiveZone
-                    if store.isShelfOpen {
-                        shelfTray
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
+        HStack(alignment: .center, spacing: 8) {
+            if store.settings.edgeSide == .right {
+                Spacer(minLength: 0)
+                if store.isShelfOpen {
+                    shelfTray
+                        .layoutPriority(1)
+                        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
                 }
+                mascotInteractiveZone
+                    .layoutPriority(2)
+            } else {
+                mascotInteractiveZone
+                    .layoutPriority(2)
+                if store.isShelfOpen {
+                    shelfTray
+                        .layoutPriority(1)
+                        .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .leading)))
+                }
+                Spacer(minLength: 0)
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: store.isShelfOpen)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: store.settings.edgeSide == .right ? .trailing : .leading)
+        .padding(.horizontal, 4)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: store.settings.edgeSide == .right ? .trailing : .leading
+        )
         .background(Color.clear)
+        .animation(.spring(response: 0.30, dampingFraction: 0.80), value: store.isShelfOpen)
     }
 
     private var mascotInteractiveZone: some View {
@@ -37,6 +52,8 @@ struct EdgeShelfRootView: View {
             edgeSide: store.settings.edgeSide,
             itemCount: store.items.count
         )
+        .frame(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight)
+        .fixedSize()
         .contentShape(Rectangle())
         .onTapGesture {
             store.toggleShelf()
@@ -164,7 +181,7 @@ struct EdgeShelfRootView: View {
                 .frame(height: 152)
             }
         }
-        .frame(width: 446)
+        .frame(width: Self.shelfWidth)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.ultraThinMaterial)
