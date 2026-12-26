@@ -6,11 +6,16 @@ import VoidCatCore
 @MainActor
 final class MenuBarController: NSObject {
     private let store: VoidStore
+    private weak var panelController: EdgePanelController?
     private let statusItem: NSStatusItem
     private var cancellables: Set<AnyCancellable> = []
+    private var isCatHidden: Bool = false
 
-    init(store: VoidStore) {
+    private static let repoURL = URL(string: "https://github.com/wantlvm-lab/voidcat")!
+
+    init(store: VoidStore, panelController: EdgePanelController? = nil) {
         self.store = store
+        self.panelController = panelController
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -23,6 +28,7 @@ final class MenuBarController: NSObject {
         guard let button = statusItem.button else { return }
         button.image = makeMenuBarCatIcon()
         button.imagePosition = .imageLeading
+        button.toolTip = "VoidCat 次元猫"
         updateBadgeTitle(count: store.items.count)
     }
 
@@ -57,12 +63,36 @@ final class MenuBarController: NSObject {
             .store(in: &cancellables)
     }
 
+    private func makeItem(
+        title: String,
+        symbol: String,
+        action: Selector?,
+        keyEquivalent: String = "",
+        checked: Bool? = nil,
+        enabled: Bool = true
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
+        item.target = action == nil ? nil : self
+        item.isEnabled = enabled
+        if let checked {
+            item.state = checked ? .on : .off
+        }
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            item.image = img.withSymbolConfiguration(config)
+        }
+        return item
+    }
+
     private func rebuildMenu(itemCount: Int? = nil) {
         let count = itemCount ?? store.items.count
         let menu = NSMenu()
+        menu.autoenablesItems = false
 
+        // 1. Header
+        let statusSuffix = isCatHidden ? " · 已隐藏" : ""
         let header = NSMenuItem(
-            title: "VoidCat 次元猫（\(count) 项）",
+            title: "VoidCat 次元猫（\(count) 项\(statusSuffix)）",
             action: nil,
             keyEquivalent: ""
         )
@@ -70,104 +100,147 @@ final class MenuBarController: NSObject {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        let toggleShelf = NSMenuItem(
+        // 2. Primary Actions
+        menu.addItem(makeItem(
             title: store.isShelfOpen ? "收起次元袋" : "打开次元袋",
+            symbol: store.isShelfOpen ? "tray" : "tray.full",
             action: #selector(handleToggleShelf),
-            keyEquivalent: "o"
-        )
-        toggleShelf.target = self
-        menu.addItem(toggleShelf)
+            enabled: !isCatHidden
+        ))
 
-        let pasteItem = NSMenuItem(
+        menu.addItem(makeItem(
             title: "吞入剪贴板",
-            action: #selector(handleSwallowClipboard),
-            keyEquivalent: "v"
-        )
-        pasteItem.target = self
-        menu.addItem(pasteItem)
+            symbol: "doc.on.clipboard",
+            action: #selector(handleSwallowClipboard)
+        ))
+
+        menu.addItem(makeItem(
+            title: isCatHidden ? "显示桌面小猫" : "暂时隐藏桌面小猫",
+            symbol: isCatHidden ? "eye" : "eye.slash",
+            action: #selector(handleToggleCatVisibility)
+        ))
+
+        menu.addItem(makeItem(
+            title: "在访达中打开存储目录",
+            symbol: "folder",
+            action: #selector(handleOpenStorageFolder)
+        ))
 
         menu.addItem(.separator())
 
-        let screenshotItem = NSMenuItem(
+        // 3. Preferences
+        menu.addItem(makeItem(
             title: "自动吞入新截图（桌面 + 剪贴板）",
+            symbol: "camera.viewfinder",
             action: #selector(handleToggleScreenshots),
-            keyEquivalent: ""
-        )
-        screenshotItem.target = self
-        screenshotItem.state = store.settings.autoCatchScreenshots ? .on : .off
-        menu.addItem(screenshotItem)
+            checked: store.settings.autoCatchScreenshots
+        ))
 
-        let autoCollapseItem = NSMenuItem(
+        menu.addItem(makeItem(
             title: "点外部 / 拖走后自动收起",
+            symbol: "arrow.down.right.and.arrow.up.left",
             action: #selector(handleToggleAutoCollapse),
-            keyEquivalent: ""
-        )
-        autoCollapseItem.target = self
-        autoCollapseItem.state = store.settings.autoCollapse ? .on : .off
-        menu.addItem(autoCollapseItem)
+            checked: store.settings.autoCollapse
+        ))
 
-        let soundItem = NSMenuItem(
+        menu.addItem(makeItem(
             title: "吞吐音效",
+            symbol: store.settings.soundEnabled ? "speaker.wave.2" : "speaker.slash",
             action: #selector(handleToggleSound),
-            keyEquivalent: ""
-        )
-        soundItem.target = self
-        soundItem.state = store.settings.soundEnabled ? .on : .off
-        menu.addItem(soundItem)
+            checked: store.settings.soundEnabled
+        ))
 
         // Edge side submenu
         let edgeMenu = NSMenu()
-        let rightEdge = NSMenuItem(title: "屏幕右侧", action: #selector(handleEdgeRight), keyEquivalent: "")
-        rightEdge.target = self
-        rightEdge.state = store.settings.edgeSide == .right ? .on : .off
-        edgeMenu.addItem(rightEdge)
+        edgeMenu.addItem(makeItem(
+            title: "屏幕左侧",
+            symbol: "sidebar.left",
+            action: #selector(handleEdgeLeft),
+            checked: store.settings.edgeSide == .left
+        ))
+        edgeMenu.addItem(makeItem(
+            title: "屏幕右侧",
+            symbol: "sidebar.right",
+            action: #selector(handleEdgeRight),
+            checked: store.settings.edgeSide == .right
+        ))
 
-        let leftEdge = NSMenuItem(title: "屏幕左侧", action: #selector(handleEdgeLeft), keyEquivalent: "")
-        leftEdge.target = self
-        leftEdge.state = store.settings.edgeSide == .left ? .on : .off
-        edgeMenu.addItem(leftEdge)
-
-        let edgeParent = NSMenuItem(title: "停靠边缘", action: nil, keyEquivalent: "")
+        let edgeParent = makeItem(
+            title: "停靠边缘",
+            symbol: store.settings.edgeSide == .left ? "sidebar.left" : "sidebar.right",
+            action: nil
+        )
         edgeParent.submenu = edgeMenu
         menu.addItem(edgeParent)
 
-        let launchAtLogin = NSMenuItem(
+        menu.addItem(makeItem(
             title: "开机自动启动",
+            symbol: "power",
             action: #selector(handleToggleLaunchAtLogin),
-            keyEquivalent: ""
-        )
-        launchAtLogin.target = self
-        launchAtLogin.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(launchAtLogin)
+            checked: SMAppService.mainApp.status == .enabled
+        ))
 
         menu.addItem(.separator())
 
-        let clearItem = NSMenuItem(
+        // 4. Data management
+        menu.addItem(makeItem(
             title: "清空次元袋",
+            symbol: "trash",
             action: #selector(handleClearVoid),
-            keyEquivalent: ""
-        )
-        clearItem.target = self
-        clearItem.isEnabled = count > 0
-        menu.addItem(clearItem)
+            enabled: count > 0
+        ))
 
-        let quitItem = NSMenuItem(
+        menu.addItem(.separator())
+
+        // 5. About & Links
+        menu.addItem(makeItem(
+            title: "关于 VoidCat",
+            symbol: "info.circle",
+            action: #selector(handleAbout)
+        ))
+
+        menu.addItem(makeItem(
+            title: "GitHub 项目主页",
+            symbol: "link",
+            action: #selector(handleOpenGitHub)
+        ))
+
+        menu.addItem(.separator())
+
+        // 6. Quit (always isolated at the very bottom per macOS HIG)
+        menu.addItem(makeItem(
             title: "退出 VoidCat",
+            symbol: "xmark.circle",
             action: #selector(handleQuit),
             keyEquivalent: "q"
-        )
-        quitItem.target = self
-        menu.addItem(quitItem)
+        ))
 
         statusItem.menu = menu
     }
 
     @objc private func handleToggleShelf() {
+        guard !isCatHidden else { return }
         store.toggleShelf()
     }
 
     @objc private func handleSwallowClipboard() {
         store.swallowClipboard()
+    }
+
+    @objc private func handleToggleCatVisibility() {
+        isCatHidden.toggle()
+        if isCatHidden {
+            panelController?.hide()
+        } else {
+            panelController?.show()
+        }
+        rebuildMenu()
+    }
+
+    @objc private func handleOpenStorageFolder() {
+        let dir = store.persistence.storageDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
     }
 
     @objc private func handleToggleScreenshots() {
@@ -206,6 +279,29 @@ final class MenuBarController: NSObject {
 
     @objc private func handleClearVoid() {
         store.clearVoid()
+    }
+
+    @objc private func handleAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+        let alert = NSAlert()
+        alert.messageText = "VoidCat 次元猫"
+        alert.informativeText = "版本 \(version) (\(build))\n\n贴在屏幕边缘的黑猫临时中转站。\n拖进去即吞入，点开吐出缩略图，随取随拖。\n\n开源地址：github.com/wantlvm-lab/voidcat"
+        alert.alertStyle = .informational
+        if let appIcon = NSApp.applicationIconImage {
+            alert.icon = appIcon
+        }
+        alert.addButton(withTitle: "好")
+        alert.addButton(withTitle: "打开 GitHub")
+        let response = alert.runModal()
+        if response == .alertSecondButtonReturn {
+            NSWorkspace.shared.open(Self.repoURL)
+        }
+    }
+
+    @objc private func handleOpenGitHub() {
+        NSWorkspace.shared.open(Self.repoURL)
     }
 
     @objc private func handleQuit() {

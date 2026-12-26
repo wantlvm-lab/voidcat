@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panelController = EdgePanelController(store: store)
         self.panelController = panelController
 
-        let menuBarController = MenuBarController(store: store)
+        let menuBarController = MenuBarController(store: store, panelController: panelController)
         self.menuBarController = menuBarController
 
         let watcher = ScreenshotWatcher { [weak store] url in

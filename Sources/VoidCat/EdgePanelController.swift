@@ -245,9 +245,20 @@ final class EdgePanelController {
         )
     }
 
+    var isHidden: Bool {
+        !panel.isVisible
+    }
+
     func show() {
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        if store.isShelfOpen {
+            store.setShelfOpen(false)
+        }
+        panel.orderOut(nil)
     }
 
     private func observeStore() {
