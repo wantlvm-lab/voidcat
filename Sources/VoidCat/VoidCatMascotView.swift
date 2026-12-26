@@ -262,20 +262,21 @@ final class VoidCatRigController: ObservableObject {
         let sinceBurp = clock - burpAt
         let isSuckingBack = !headless && !shelfOpen && sinceSuck >= 0 && sinceSuck < 0.34
         let isSpittingOut = !headless && shelfOpen && sinceSpit >= 0 && sinceSpit < 0.38
-        let burpDuration = 0.88
+        let burpDuration = 2.20
         let burpT: Double = (!headless && sinceBurp >= 0 && sinceBurp < burpDuration) ? (sinceBurp / burpDuration) : 0.0
         let isBurping = burpT > 0.0
 
         // Targets ---------------------------------------------------------
         let basePeek = 0.24
         var emergeTarget: Double
-        if shelfOpen {
+        if isBurping {
+            // Uninterruptible full-belly burp: stay comfortably leaned out so the whole burp plays cleanly!
+            emergeTarget = shelfOpen ? 1.0 : 0.62
+        } else if shelfOpen {
             emergeTarget = 1.0
         } else if isSuckingBack {
             // Stay leaned out while sucking orbiting miniatures back into the mouth!
             emergeTarget = 0.86
-        } else if isBurping {
-            emergeTarget = max(0.46, basePeek + 0.52 * farPeek)
         } else if swallowing {
             emergeTarget = 0.62
         } else {
@@ -283,10 +284,12 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = basePeek + 0.52 * farPeek
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek)
+        pawReach.target = isBurping ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
         effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurping) ? oppositeEdgeEffort : 0.0
 
-        if swallowing || isSuckingBack || isSpittingOut {
+        if isBurping {
+            eyeWide.target = 0.65
+        } else if swallowing || isSuckingBack || isSpittingOut {
             eyeWide.target = 1.0
         } else if shelfOpen {
             eyeWide.target = 1.0
@@ -295,42 +298,48 @@ final class VoidCatRigController: ObservableObject {
         } else {
             eyeWide.target = max(0.35 * proximity.target, 0.55 * farPeek)
         }
-        earPerk.target = min(
-            1.2,
-            (hovered ? 0.8 : 0)
-                + proximity.target * 0.5
-                + farPeek * 0.75
-                + ((swallowing || isSuckingBack) ? 1.0 : 0)
-                + (shelfOpen ? 0.35 : 0)
-                + (isBurping ? 0.45 : 0)
-        )
+        earPerk.target = isBurping
+            ? 0.55
+            : min(
+                1.2,
+                (hovered ? 0.8 : 0)
+                    + proximity.target * 0.5
+                    + farPeek * 0.75
+                    + ((swallowing || isSuckingBack) ? 1.0 : 0)
+                    + (shelfOpen ? 0.35 : 0)
+            )
 
         var mouthTarget = 0.0
-        if isSpittingOut {
-            // Open mouth wide to spit miniatures onto the orbit, then close smoothly
-            let p = sinceSpit / 0.38
-            mouthTarget = max(mouthTarget, 0.92 * sin(min(1.0, p) * .pi))
+        if isBurping {
+            // Uninterruptible 2.2s satisfied burp: gentle round 'o' mouth with soft two-beat puff
+            if burpT < 0.78 {
+                let env = sin((burpT / 0.78) * .pi)
+                let pulse = 0.82 + 0.18 * sin(burpT * 10.5)
+                mouthTarget = 0.46 * env * pulse
+            }
+        } else {
+            if isSpittingOut {
+                // Open mouth wide to spit miniatures onto the orbit, then close smoothly
+                let p = sinceSpit / 0.38
+                mouthTarget = max(mouthTarget, 0.92 * sin(min(1.0, p) * .pi))
+            }
+            if isSuckingBack {
+                // Wide suction mouth while pulling miniatures back in
+                mouthTarget = max(mouthTarget, 0.96)
+            }
+            if approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
+            if dragTargeted || swallowPulse { mouthTarget = 1.0 }
+            if sinceGulp >= 0 && sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
         }
-        if isSuckingBack {
-            // Wide suction mouth while pulling miniatures back in
-            mouthTarget = max(mouthTarget, 0.96)
-        }
-        if isBurping && burpT < 0.58 {
-            // Cute little round 'o' burp mouth
-            mouthTarget = max(mouthTarget, 0.44 * sin((burpT / 0.58) * .pi))
-        }
-        if approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
-        if dragTargeted || swallowPulse { mouthTarget = 1.0 }
-        if sinceGulp >= 0 && sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
         mouth.target = mouthTarget
 
-        purr.target = (clock < purrUntil || (isBurping && burpT < 0.72)) ? 1 : 0
+        purr.target = (clock < purrUntil || (isBurping && burpT < 0.88)) ? 1 : 0
 
         // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
         var tilt = 0.0
         if hovered { tilt += -6 }
         tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1)
-        tilt += -9.0 * farPeek // crane curiously toward distant mouse
+        if !isBurping { tilt += -9.0 * farPeek } // crane curiously toward distant mouse
         if swallowing { tilt += 5 }
         if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
         if purr.value > 0.1 { tilt += 4 * purr.value }
@@ -366,7 +375,7 @@ final class VoidCatRigController: ObservableObject {
         let fullness = min(Double(itemCount), 6.0) / 6.0
         let restingFullness = (shelfOpen && sinceSpit > 0.14) ? (fullness * 0.35) : fullness
         let gulpBoost = (sinceGulp >= 0 && sinceGulp < 0.28) ? 0.32 : 0.0
-        let burpBoost = isBurping ? (0.28 * sin(min(1.0, burpT / 0.55) * .pi)) : 0.0
+        let burpBoost = isBurping ? (0.26 * sin(min(1.0, burpT / 0.78) * .pi) * (0.85 + 0.15 * sin(burpT * 10.5))) : 0.0
         belly.target = restingFullness + gulpBoost + burpBoost
 
         // Integrate -------------------------------------------------------
