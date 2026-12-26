@@ -509,33 +509,39 @@ struct VoidCatMascotView: View {
                     rig.itemCount = itemCount
                     return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger)
                 }()
-                Canvas { context, size in
-                    VoidCatArtist.draw(pose: pose, in: &context, size: size)
+                ZStack {
+                    Canvas { context, size in
+                        VoidCatArtist.draw(pose: pose, in: &context, size: size)
+                    }
+                    .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
+                    // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
+                    .shadow(color: Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
+                    .shadow(color: Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
+                    .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
+
+                    if itemCount > 0 && !shelfOpen {
+                        let badgePos = VoidCatArtist.headTopBadgePosition(
+                            pose: pose,
+                            size: CGSize(width: Self.slotWidth, height: Self.slotHeight),
+                            edgeSide: edgeSide
+                        )
+                        Text("\(itemCount)")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule()
+                                    .fill(Color.black.opacity(0.92))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
+                            )
+                            .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
+                            .position(x: badgePos.x, y: badgePos.y)
+                            .allowsHitTesting(false)
+                    }
                 }
-                .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
-                // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
-                .shadow(color: Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
-                .shadow(color: Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
-                .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
             }
             .frame(width: Self.slotWidth, height: Self.slotHeight)
-
-            if itemCount > 0 && !shelfOpen {
-                Text("\(itemCount)")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.92))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
-                    )
-                    .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
-                    .padding(.top, 8)
-                    .padding(edgeSide == .right ? .leading : .trailing, 6)
-                    .transition(.scale.combined(with: .opacity))
-            }
         }
         .frame(width: Self.slotWidth, height: Self.slotHeight)
         .fixedSize()
@@ -573,6 +579,25 @@ struct VoidCatMascotView: View {
 /// Pure drawing of the approved VoidCat identity from continuous rig parameters.
 /// Drawn in right-edge coordinates (x = w is the screen edge); mirrored horizontally for left-edge docking.
 enum VoidCatArtist {
+    /// Live screen-local coordinate right above VoidCat's head so the item-count badge moves in lockstep with the cat.
+    static func headTopBadgePosition(pose: VoidCatPose, size: CGSize, edgeSide: VoidEdgeSide) -> CGPoint {
+        let refW = min(size.width, 132.0)
+        let extraFront = max(0, size.width - refW)
+        let w = refW
+        let h = size.height
+        let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
+        let lean = smoothstep(0.04, 0.96, e)
+        let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let baseHeadX = lerp(w * 0.56, w * 0.42, lean)
+        let baseHeadY = lerp(h * 0.41, h * 0.37, lean)
+        let hx = extraFront + shiftX + baseHeadX + CGFloat(pose.headShiftX) * 0.85
+        let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
+        // Float cleanly right above the ears (clamped inside the top margin)
+        let canonicalX = hx - w * 0.01
+        let canonicalY = max(12, hy - h * 0.29)
+        let finalX = edgeSide == .left ? (size.width - canonicalX) : canonicalX
+        return CGPoint(x: min(max(16, finalX), size.width - 16), y: canonicalY)
+    }
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
         // Keep the cat's body scale consistent (132pt reference width) anchored flush to the bezel at x = size.width,
         // leaving extra unclipped open-side margin when size.width > 132 so the outstretched grabbing paw never clips.
