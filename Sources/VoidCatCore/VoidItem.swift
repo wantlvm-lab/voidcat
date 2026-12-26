@@ -72,17 +72,40 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public var autoCatchScreenshots: Bool
     public var soundEnabled: Bool
     public var verticalRatio: Double
+    /// When true, the open shelf tucks back into VoidCat after a click outside the panel
+    /// or after an item is dragged out. When false, the shelf stays open until closed manually.
+    public var autoCollapse: Bool
 
     public init(
-        edgeSide: VoidEdgeSide = .right,
+        edgeSide: VoidEdgeSide = .left,
         autoCatchScreenshots: Bool = true,
         soundEnabled: Bool = true,
-        verticalRatio: Double = 0.5
+        verticalRatio: Double = 0.5,
+        autoCollapse: Bool = true
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
         self.soundEnabled = soundEnabled
         self.verticalRatio = verticalRatio
+        self.autoCollapse = autoCollapse
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case edgeSide
+        case autoCatchScreenshots
+        case soundEnabled
+        case verticalRatio
+        case autoCollapse
+    }
+
+    /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        edgeSide = try container.decodeIfPresent(VoidEdgeSide.self, forKey: .edgeSide) ?? .left
+        autoCatchScreenshots = try container.decodeIfPresent(Bool.self, forKey: .autoCatchScreenshots) ?? true
+        soundEnabled = try container.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+        verticalRatio = try container.decodeIfPresent(Double.self, forKey: .verticalRatio) ?? 0.5
+        autoCollapse = try container.decodeIfPresent(Bool.self, forKey: .autoCollapse) ?? true
     }
 }
 

@@ -1,179 +1,487 @@
+import AppKit
 import SwiftUI
 import VoidCatCore
+
+extension Notification.Name {
+    /// Posted by EdgePanelController when the mouse wheel scrolls over the open orbit panel.
+    static let voidCatOrbitScroll = Notification.Name("VoidCatOrbitScroll")
+}
+
+/// UI-only state for the orbiting miniatures (macro-free: plain ObservableObject).
+final class OrbitUIState: ObservableObject {
+    @Published var hoveredID: UUID? = nil
+    /// Index (into store.items) of the first visible miniature when there are more than 6 items.
+    @Published var orbitOffset: Int = 0
+    /// Bumped on every swallowed item so the newest miniature pops in from the mouth.
+    @Published var swallowPop: Int = 0
+
+    func rotate(by delta: Int, count: Int) {
+        guard count > OrbitLayout.maxVisible else {
+            orbitOffset = 0
+            return
+        }
+        orbitOffset = ((orbitOffset + delta) % count + count) % count
+    }
+
+    func clamp(count: Int) {
+        if count <= OrbitLayout.maxVisible {
+            orbitOffset = 0
+        } else {
+            orbitOffset = ((orbitOffset % count) + count) % count
+        }
+    }
+}
+
+/// Drives the staggered "spit out of the mouth" entrance and the suck-back on close.
+@MainActor
+final class OrbitRevealState: ObservableObject {
+    /// Headless snapshots (ImageRenderer) never run onAppear, so start fully revealed there.
+    @Published var revealed: Bool = CatPointerTracker.headless
+    /// True while the miniatures fly back into the mouth after closing (live app only).
+    @Published var suckingBack: Bool = false
+    var suckBackTask: Task<Void, Never>? = nil
+}
+
+/// Geometry of the zero-UI orbit (all values in points, SwiftUI coordinates: y grows downward).
+enum OrbitLayout {
+    static let maxVisible = 6
+    static let orbitPanelWidth: CGFloat = 320
+    static let orbitPanelHeight: CGFloat = 360
+    static let emptyOpenWidth: CGFloat = 136
+    static let emptyOpenHeight: CGFloat = 184
+    static let catSlotWidth: CGFloat = 136
+    static let catSlotHeight: CGFloat = 158
+    static let catInset: CGFloat = 68
+
+    /// Angles in degrees, negative = above the cat, 0 = straight toward the open side.
+    static func angles(for visibleCount: Int) -> [Double] {
+        switch visibleCount {
+        case ..<1: return []
+        case 1: return [0]
+        case 2: return [-26, 26]
+        case 3: return [-48, 0, 48]
+        case 4: return [-60, -20, 20, 60]
+        case 5: return [-68, -34, 0, 34, 68]
+        default: return [-72, -43, -14, 14, 43, 72]
+        }
+    }
+
+    static func radius(for visibleCount: Int) -> CGFloat {
+        switch visibleCount {
+        case ..<1: return 112
+        case 1: return 112
+        case 2: return 118
+        case 3: return 124
+        case 4: return 128
+        case 5: return 132
+        default: return 134
+        }
+    }
+
+    /// Playful resting tilt per slot.
+    static let tilts: [Double] = [-5, 4, -3, 5, -4, 3]
+
+    static func tilt(slot: Int) -> Double {
+        tilts[((slot % tilts.count) + tilts.count) % tilts.count]
+    }
+
+    static func catCenter(panelSize: CGSize, isRight: Bool) -> CGPoint {
+        CGPoint(
+            x: isRight ? panelSize.width - catInset : catInset,
+            y: panelSize.height / 2
+        )
+    }
+
+    static func point(slot: Int, visibleCount: Int, catCenter: CGPoint, isRight: Bool) -> CGPoint {
+        let list = angles(for: visibleCount)
+        guard slot < list.count else { return catCenter }
+        let radians = list[slot] * .pi / 180
+        let r = radius(for: visibleCount)
+        let dx = CGFloat(cos(radians)) * r
+        let dy = CGFloat(sin(radians)) * r
+        return CGPoint(x: catCenter.x + (isRight ? -dx : dx), y: catCenter.y + dy)
+    }
+}
 
 struct EdgeShelfRootView: View {
     @ObservedObject var store: VoidStore
     let onVerticalDrag: (CGFloat) -> Void
+    var onFreeDrag: ((CGSize) -> Void)? = nil
     let onVerticalDragEnded: () -> Void
 
-    @State private var lastDragY: CGFloat? = nil
+    private final class DragState {
+        var startMouse: NSPoint? = nil
+        var lastMouse: NSPoint? = nil
+        var didDrag = false
+    }
+    private let dragState = DragState()
+    @StateObject private var orbit = OrbitUIState()
+    @StateObject private var reveal = OrbitRevealState()
+    @StateObject private var emptyHint = EmptyHintState()
+
+    static let compactPanelWidth: CGFloat = 136
+    static let compactPanelHeight: CGFloat = 158
+    /// Upper bound of the expanded panel (orbit with items).
+    static let expandedPanelWidth: CGFloat = OrbitLayout.orbitPanelWidth
+    static let expandedPanelHeight: CGFloat = OrbitLayout.orbitPanelHeight
+
+    /// Expanded panel size: 320×360 orbit when there are items, 136×184 (cat + floating "空") when empty.
+    static func expandedPanelSize(for itemCount: Int) -> CGSize {
+        if itemCount < 1 {
+            return CGSize(width: OrbitLayout.emptyOpenWidth, height: OrbitLayout.emptyOpenHeight)
+        }
+        return CGSize(width: OrbitLayout.orbitPanelWidth, height: OrbitLayout.orbitPanelHeight)
+    }
+
+    static func expandedPanelWidth(for itemCount: Int, stacked: Bool = true) -> CGFloat {
+        expandedPanelSize(for: itemCount).width
+    }
+
+    static func expandedPanelHeight(for itemCount: Int) -> CGFloat {
+        expandedPanelSize(for: itemCount).height
+    }
+
+    private var isRight: Bool { store.settings.edgeSide == .right }
 
     var body: some View {
-        ZStack(alignment: store.settings.edgeSide == .right ? .trailing : .leading) {
-            HStack(alignment: .center, spacing: 8) {
-                if store.settings.edgeSide == .right {
-                    if store.isShelfOpen {
-                        shelfTray
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                    mascotInteractiveZone
-                } else {
-                    mascotInteractiveZone
-                    if store.isShelfOpen {
-                        shelfTray
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
+        GeometryReader { geo in
+            let size = geo.size
+            let catCenter = OrbitLayout.catCenter(panelSize: size, isRight: isRight)
+            ZStack(alignment: .topLeading) {
+                Color.clear
+
+                if !store.items.isEmpty && (store.isShelfOpen || reveal.suckingBack) {
+                    orbitLayer(catCenter: catCenter)
+                }
+
+                mascotInteractiveZone
+                    .frame(width: OrbitLayout.catSlotWidth, height: OrbitLayout.catSlotHeight)
+                    .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - catCenter.x }
+                    .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
+
+                floatingLabels(catCenter: catCenter)
+            }
+            .frame(width: size.width, height: size.height)
+        }
+        .background(Color.clear)
+        .onAppear {
+            reveal.revealed = store.isShelfOpen
+            if store.isShelfOpen && store.items.isEmpty {
+                scheduleEmptyHint()
+            }
+        }
+        .onChange(of: store.isShelfOpen) { open in
+            handleShelfOpenChange(open)
+        }
+        .onChange(of: store.items.count) { count in
+            orbit.clamp(count: count)
+            if count > 0 {
+                emptyHint.cancel()
+            }
+        }
+        .onChange(of: store.swallowTrigger) { _ in
+            // Newest item is inserted at index 0: show it and pop it out of the mouth.
+            orbit.orbitOffset = 0
+            orbit.swallowPop += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .voidCatOrbitScroll)) { note in
+            guard store.isShelfOpen, let delta = note.userInfo?["delta"] as? Int else { return }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.80)) {
+                orbit.rotate(by: delta, count: store.items.count)
+            }
+        }
+    }
+
+    // MARK: - Open / close choreography
+
+    private func handleShelfOpenChange(_ open: Bool) {
+        if open {
+            reveal.suckBackTask?.cancel()
+            reveal.suckingBack = false
+            orbit.orbitOffset = 0
+            if store.items.isEmpty {
+                scheduleEmptyHint()
+            }
+            guard !CatPointerTracker.headless else {
+                reveal.revealed = true
+                return
+            }
+            reveal.revealed = false
+            DispatchQueue.main.async {
+                withAnimation(.spring(response: 0.40, dampingFraction: 0.70)) {
+                    reveal.revealed = true
                 }
             }
-            .animation(.spring(response: 0.34, dampingFraction: 0.78), value: store.isShelfOpen)
+        } else {
+            emptyHint.cancel()
+            reveal.suckBackTask?.cancel()
+            if !CatPointerTracker.headless && !store.items.isEmpty {
+                reveal.suckingBack = true
+            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                reveal.revealed = false
+            }
+            reveal.suckBackTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 340_000_000)
+                guard !Task.isCancelled else { return }
+                reveal.suckingBack = false
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: store.settings.edgeSide == .right ? .trailing : .leading)
-        .background(Color.clear)
     }
+
+    /// Empty bag: float a delicate "空" above the ears for ~1.1s, then tuck everything away.
+    private func scheduleEmptyHint() {
+        emptyHint.show()
+        guard !CatPointerTracker.headless else { return }
+        emptyHint.dismissTask?.cancel()
+        emptyHint.dismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            guard !Task.isCancelled else { return }
+            guard store.isShelfOpen, store.items.isEmpty else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                emptyHint.visible = false
+            }
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            if store.isShelfOpen && store.items.isEmpty {
+                store.setShelfOpen(false)
+            }
+        }
+    }
+
+    // MARK: - Cat (click toggles, drag moves, right-click opens the native menu)
 
     private var mascotInteractiveZone: some View {
         VoidCatMascotView(
             state: store.mascotState,
             edgeSide: store.settings.edgeSide,
-            itemCount: store.items.count
+            itemCount: store.items.count,
+            shelfOpen: store.isShelfOpen,
+            dragTargeted: store.isDragTargeted,
+            swallowPulse: store.isSwallowingPulse,
+            swallowTrigger: store.swallowTrigger
         )
+        .frame(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight)
+        .fixedSize()
         .contentShape(Rectangle())
-        .onTapGesture {
-            store.toggleShelf()
-        }
         .gesture(
-            DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                .onChanged { value in
-                    let currentY = value.location.y
-                    if let prev = lastDragY {
-                        let delta = currentY - prev
-                        onVerticalDrag(delta)
+            DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .onChanged { _ in
+                    let mouse = NSEvent.mouseLocation
+                    if dragState.startMouse == nil {
+                        dragState.startMouse = mouse
+                        dragState.lastMouse = mouse
+                        dragState.didDrag = false
                     }
-                    lastDragY = currentY
+                    if let start = dragState.startMouse,
+                       hypot(mouse.x - start.x, mouse.y - start.y) > 6 {
+                        dragState.didDrag = true
+                    }
+                    if dragState.didDrag, let prev = dragState.lastMouse {
+                        let dx = mouse.x - prev.x
+                        let dy = mouse.y - prev.y
+                        if let free = onFreeDrag {
+                            free(CGSize(width: dx, height: dy))
+                        } else {
+                            onVerticalDrag(-dy)
+                        }
+                    }
+                    dragState.lastMouse = mouse
                 }
                 .onEnded { _ in
-                    lastDragY = nil
-                    onVerticalDragEnded()
+                    let wasDrag = dragState.didDrag
+                    dragState.startMouse = nil
+                    dragState.lastMouse = nil
+                    dragState.didDrag = false
+                    if wasDrag {
+                        onVerticalDragEnded()
+                    } else {
+                        store.toggleShelf()
+                    }
                 }
         )
-        .help("点击吐出/收起次元袋 · 上下拖动可调整停靠位置")
+        .contextMenu {
+            catContextMenu
+        }
+        .help("点击吐出/收起 · 右键更多 · 按住可拖动，松手自动贴边")
     }
 
-    private var shelfTray: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Top bar: count, Drag All, Paste, Clear, Toast
-            HStack(spacing: 8) {
-                Text("VoidCat · \(store.items.count)")
-                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    .foregroundColor(.primary)
-
-                if let toast = store.toastMessage {
-                    Text(toast)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
-                        .background(Capsule().fill(Color.black.opacity(0.85)))
-                        .transition(.opacity.combined(with: .scale))
-                }
-
-                Spacer(minLength: 4)
-
-                if store.items.count >= 2 {
-                    NativeDragSource(
-                        items: store.items,
-                        onDragCompleted: {
-                            store.handleDraggedOut(itemIDs: store.items.map(\.id))
-                        }
-                    ) {
-                        Label("整包拖走", systemImage: "square.stack.3d.up")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.primary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.08))
-                            )
-                    }
-                    .frame(width: 78, height: 22)
-                    .help("按住直接把全部文件整包拖进其他应用")
-                }
-
-                Button {
-                    store.swallowClipboard()
-                } label: {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 11, weight: .medium))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
-                .help("吞入剪贴板")
-
-                if !store.items.isEmpty {
-                    Button {
-                        store.clearVoid()
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 22, height: 22)
-                    }
-                    .buttonStyle(.plain)
-                    .help("清空次元袋")
-                }
-
-                Button {
-                    store.setShelfOpen(false)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("收起")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-
-            // Cards row or empty hint
-            if store.items.isEmpty {
-                VStack(spacing: 6) {
-                    Text("肚子里空空的")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.primary)
-                    Text("把文件、图片、链接或文字甩到屏幕边缘，我帮你先吞着")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, minHeight: 134)
-                .padding(.horizontal, 16)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(store.items) { item in
-                            ShelfCardView(item: item, store: store)
-                                .transition(.scale(scale: 0.85).combined(with: .opacity))
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
-                    .padding(.top, 2)
-                }
-                .frame(height: 152)
+    @ViewBuilder
+    private var catContextMenu: some View {
+        Button("吞入剪贴板") {
+            store.swallowClipboard()
+        }
+        if !store.items.isEmpty {
+            Button("清空次元袋") {
+                store.clearVoid()
             }
         }
-        .frame(width: 446)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+        Divider()
+        Toggle("点外部 / 拖走后自动收起", isOn: Binding(
+            get: { store.settings.autoCollapse },
+            set: { store.setAutoCollapse($0) }
+        ))
+        Toggle("自动吞入新截图（桌面 + 剪贴板）", isOn: Binding(
+            get: { store.settings.autoCatchScreenshots },
+            set: { newValue in
+                if newValue != store.settings.autoCatchScreenshots {
+                    store.toggleAutoCatchScreenshots()
+                }
+            }
+        ))
+        Divider()
+        Button {
+            store.setEdgeSide(.left)
+        } label: {
+            if store.settings.edgeSide == .left {
+                Label("贴在左侧", systemImage: "checkmark")
+            } else {
+                Text("贴在左侧")
+            }
+        }
+        Button {
+            store.setEdgeSide(.right)
+        } label: {
+            if store.settings.edgeSide == .right {
+                Label("贴在右侧", systemImage: "checkmark")
+            } else {
+                Text("贴在右侧")
+            }
+        }
+        Divider()
+        Button("收起") {
+            store.setShelfOpen(false)
+        }
+        .disabled(!store.isShelfOpen)
+    }
+
+    // MARK: - Orbit
+
+    private struct OrbitEntry: Identifiable {
+        let slot: Int
+        let item: VoidItem
+        var id: UUID { item.id }
+    }
+
+    private func visibleEntries() -> [OrbitEntry] {
+        let items = store.items
+        let count = items.count
+        guard count > 0 else { return [] }
+        let visible = min(OrbitLayout.maxVisible, count)
+        let start = count > OrbitLayout.maxVisible ? ((orbit.orbitOffset % count) + count) % count : 0
+        return (0..<visible).map { slot in
+            OrbitEntry(slot: slot, item: items[(start + slot) % count])
+        }
+    }
+
+    private func orbitLayer(catCenter: CGPoint) -> some View {
+        let entries = visibleEntries()
+        let visibleCount = entries.count
+        let revealed = reveal.revealed && store.isShelfOpen
+        return ZStack(alignment: .topLeading) {
+            // Invisible full-size anchor so the alignment guides are measured from the panel origin.
+            Color.clear
+            ForEach(entries) { entry in
+                orbitItem(
+                    entry: entry,
+                    visibleCount: visibleCount,
+                    catCenter: catCenter,
+                    revealed: revealed
                 )
-        )
-        .shadow(color: Color.black.opacity(0.18), radius: 16, y: 6)
-        .padding(.vertical, 8)
+            }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.80), value: store.items.map(\.id))
+        .animation(.spring(response: 0.32, dampingFraction: 0.80), value: orbit.orbitOffset)
+        .allowsHitTesting(revealed)
+    }
+
+    private func orbitItem(
+        entry: OrbitEntry,
+        visibleCount: Int,
+        catCenter: CGPoint,
+        revealed: Bool
+    ) -> some View {
+        let target = OrbitLayout.point(slot: entry.slot, visibleCount: visibleCount, catCenter: catCenter, isRight: isRight)
+        let hovered = orbit.hoveredID == entry.item.id && revealed
+        let position = revealed ? target : catCenter
+        let scale: CGFloat = revealed ? (hovered ? 1.32 : 1.0) : 0.15
+        let tilt: Double = revealed && !hovered ? OrbitLayout.tilt(slot: entry.slot) : 0
+        let delay = Double(entry.slot) * 0.035
+
+        return OrbitMiniatureView(item: entry.item, store: store, hovered: hovered)
+            .rotationEffect(.degrees(tilt))
+            .scaleEffect(scale)
+            .opacity(revealed ? 1 : 0)
+            .shadow(
+                color: Color.black.opacity(hovered ? 0.30 : 0),
+                radius: hovered ? 16 : 0,
+                y: hovered ? 8 : 0
+            )
+            .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - position.x }
+            .alignmentGuide(.top) { d in d[VerticalAlignment.center] - position.y }
+            .zIndex(hovered ? 100 : Double(OrbitLayout.maxVisible - entry.slot))
+            .onHover { inside in
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
+                    if inside {
+                        orbit.hoveredID = entry.item.id
+                    } else if orbit.hoveredID == entry.item.id {
+                        orbit.hoveredID = nil
+                    }
+                }
+            }
+            .animation(
+                .spring(response: revealed ? 0.40 : 0.28, dampingFraction: revealed ? 0.70 : 0.86)
+                    .delay(revealed ? delay : Double(OrbitLayout.maxVisible - entry.slot) * 0.015),
+                value: revealed
+            )
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: hovered)
+            .transition(.scale(scale: 0.15).combined(with: .opacity))
+    }
+
+    // MARK: - Frameless floating labels ("空" and toasts) above the cat's ears
+
+    @ViewBuilder
+    private func floatingLabels(catCenter: CGPoint) -> some View {
+        let labelY = catCenter.y - OrbitLayout.catSlotHeight / 2 - 4
+        ZStack {
+            if store.isShelfOpen && store.items.isEmpty && (emptyHint.visible || CatPointerTracker.headless) {
+                floatingText("空")
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            } else if let toast = store.toastMessage {
+                floatingText(toast)
+                    .transition(.opacity.combined(with: .offset(y: 4)))
+            }
+        }
+        .position(x: catCenter.x, y: max(10, labelY))
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: store.toastMessage)
+        .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
+    }
+
+    private func floatingText(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.95))
+            .lineLimit(1)
+            .fixedSize()
+            .shadow(color: Color.black.opacity(0.55), radius: 1.5, y: 0.5)
+            .shadow(color: Color.black.opacity(0.35), radius: 4, y: 1)
+    }
+}
+
+/// Visibility of the frameless "空" hint (macro-free).
+@MainActor
+final class EmptyHintState: ObservableObject {
+    @Published var visible: Bool = false
+    var dismissTask: Task<Void, Never>? = nil
+
+    func show() {
+        visible = true
+    }
+
+    func cancel() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        visible = false
     }
 }

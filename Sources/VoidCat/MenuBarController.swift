@@ -23,40 +23,46 @@ final class MenuBarController: NSObject {
         guard let button = statusItem.button else { return }
         button.image = makeMenuBarCatIcon()
         button.imagePosition = .imageLeading
-        updateBadgeTitle()
+        updateBadgeTitle(count: store.items.count)
     }
 
-    private func updateBadgeTitle() {
-        let count = store.items.count
+    private func updateBadgeTitle(count: Int) {
         statusItem.button?.title = count > 0 ? " \(count)" : ""
     }
 
     private func observeStore() {
+        // @Published emits on willSet, so reading store.items.count inside the sink
+        // would see the previous value. Deliver on the next main-queue turn and use
+        // the emitted array so the badge and menu header match the live count.
         store.$items
-            .sink { [weak self] _ in
-                self?.updateBadgeTitle()
-                self?.rebuildMenu()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] items in
+                self?.updateBadgeTitle(count: items.count)
+                self?.rebuildMenu(itemCount: items.count)
             }
             .store(in: &cancellables)
 
         store.$settings
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.rebuildMenu()
             }
             .store(in: &cancellables)
 
         store.$isShelfOpen
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.rebuildMenu()
             }
             .store(in: &cancellables)
     }
 
-    private func rebuildMenu() {
+    private func rebuildMenu(itemCount: Int? = nil) {
+        let count = itemCount ?? store.items.count
         let menu = NSMenu()
 
         let header = NSMenuItem(
-            title: "VoidCat 次元猫（\(store.items.count) 项）",
+            title: "VoidCat 次元猫（\(count) 项）",
             action: nil,
             keyEquivalent: ""
         )
@@ -83,13 +89,22 @@ final class MenuBarController: NSObject {
         menu.addItem(.separator())
 
         let screenshotItem = NSMenuItem(
-            title: "自动吞入新截图",
+            title: "自动吞入新截图（桌面 + 剪贴板）",
             action: #selector(handleToggleScreenshots),
             keyEquivalent: ""
         )
         screenshotItem.target = self
         screenshotItem.state = store.settings.autoCatchScreenshots ? .on : .off
         menu.addItem(screenshotItem)
+
+        let autoCollapseItem = NSMenuItem(
+            title: "点外部 / 拖走后自动收起",
+            action: #selector(handleToggleAutoCollapse),
+            keyEquivalent: ""
+        )
+        autoCollapseItem.target = self
+        autoCollapseItem.state = store.settings.autoCollapse ? .on : .off
+        menu.addItem(autoCollapseItem)
 
         let soundItem = NSMenuItem(
             title: "吞吐音效",
@@ -133,7 +148,7 @@ final class MenuBarController: NSObject {
             keyEquivalent: ""
         )
         clearItem.target = self
-        clearItem.isEnabled = !store.items.isEmpty
+        clearItem.isEnabled = count > 0
         menu.addItem(clearItem)
 
         let quitItem = NSMenuItem(
@@ -157,6 +172,10 @@ final class MenuBarController: NSObject {
 
     @objc private func handleToggleScreenshots() {
         store.toggleAutoCatchScreenshots()
+    }
+
+    @objc private func handleToggleAutoCollapse() {
+        store.setAutoCollapse(!store.settings.autoCollapse)
     }
 
     @objc private func handleToggleSound() {

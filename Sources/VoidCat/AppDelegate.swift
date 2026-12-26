@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelController: EdgePanelController!
     private var menuBarController: MenuBarController!
     private var screenshotWatcher: ScreenshotWatcher!
+    private var clipboardImageWatcher: ClipboardImageWatcher!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -26,8 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.screenshotWatcher = watcher
         watcher.updateEnabled(store.settings.autoCatchScreenshots)
 
-        store.onSettingsChanged = { [weak watcher] newSettings in
+        let clipboardWatcher = ClipboardImageWatcher { [weak store] image in
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HHmmss"
+            let title = "截图-\(formatter.string(from: Date())).png"
+            store?.swallowImage(image, preferredTitle: title)
+        }
+        self.clipboardImageWatcher = clipboardWatcher
+        clipboardWatcher.updateEnabled(store.settings.autoCatchScreenshots)
+
+        store.onSettingsChanged = { [weak watcher, weak clipboardWatcher] newSettings in
             watcher?.updateEnabled(newSettings.autoCatchScreenshots)
+            clipboardWatcher?.updateEnabled(newSettings.autoCatchScreenshots)
         }
 
         panelController.show()
@@ -35,5 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         screenshotWatcher?.stop()
+        clipboardImageWatcher?.stop()
     }
 }

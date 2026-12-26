@@ -8,23 +8,74 @@ enum VoidDragCoordinator {
     static var isInternalDrag = false
 }
 
-/// Wraps a SwiftUI view in an AppKit NSDraggingSource so Finder, X, WeChat, Slack, Cursor,
-/// and web browsers receive genuine file URLs, images, URLs, or text when dragged out.
-struct NativeDragSource<Content: View>: NSViewRepresentable {
+/// Drag source wrapper. In headless snapshot mode (ImageRenderer cannot draw NSViewRepresentable and
+/// would show a yellow placeholder), the SwiftUI content is rendered directly so snapshots show the
+/// real miniature images, paper notes and file icons.
+struct NativeDragSource<Content: View>: View {
     let items: [VoidItem]
     let onDragCompleted: () -> Void
+    let onClick: (() -> Void)?
     let onDoubleClick: (() -> Void)?
+    let passesThroughTopTrailingActions: Bool
+    let content: () -> Content
+
+    init(
+        items: [VoidItem],
+        onDragCompleted: @escaping () -> Void,
+        onClick: (() -> Void)? = nil,
+        onDoubleClick: (() -> Void)? = nil,
+        passesThroughTopTrailingActions: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.items = items
+        self.onDragCompleted = onDragCompleted
+        self.onClick = onClick
+        self.onDoubleClick = onDoubleClick
+        self.passesThroughTopTrailingActions = passesThroughTopTrailingActions
+        self.content = content
+    }
+
+    var body: some View {
+        if CatPointerTracker.headless {
+            content()
+        } else {
+            NativeDragSourceRepresentable(
+                items: items,
+                onDragCompleted: onDragCompleted,
+                onClick: onClick,
+                onDoubleClick: onDoubleClick,
+                passesThroughTopTrailingActions: passesThroughTopTrailingActions,
+                content: content
+            )
+        }
+    }
+}
+
+/// Wraps a SwiftUI view in an AppKit NSDraggingSource so Finder, X, WeChat, Slack, Cursor,
+/// and web browsers receive genuine file URLs, images, URLs, or text when dragged out.
+struct NativeDragSourceRepresentable<Content: View>: NSViewRepresentable {
+    let items: [VoidItem]
+    let onDragCompleted: () -> Void
+    let onClick: (() -> Void)?
+    let onDoubleClick: (() -> Void)?
+    /// When true, the top-trailing action zone lets clicks pass through to SwiftUI overlay buttons
+    /// while the pointer is over the card (the hover action pill lives there).
+    let passesThroughTopTrailingActions: Bool
     @ViewBuilder let content: () -> Content
 
     init(
         items: [VoidItem],
         onDragCompleted: @escaping () -> Void,
+        onClick: (() -> Void)? = nil,
         onDoubleClick: (() -> Void)? = nil,
+        passesThroughTopTrailingActions: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.items = items
         self.onDragCompleted = onDragCompleted
+        self.onClick = onClick
         self.onDoubleClick = onDoubleClick
+        self.passesThroughTopTrailingActions = passesThroughTopTrailingActions
         self.content = content
     }
 
@@ -32,7 +83,9 @@ struct NativeDragSource<Content: View>: NSViewRepresentable {
         let view = DraggableHostingContainer(rootView: content())
         view.items = items
         view.onDragCompleted = onDragCompleted
+        view.onClick = onClick
         view.onDoubleClick = onDoubleClick
+        view.passesThroughTopTrailingActions = passesThroughTopTrailingActions
         return view
     }
 
@@ -40,14 +93,26 @@ struct NativeDragSource<Content: View>: NSViewRepresentable {
         nsView.update(rootView: content())
         nsView.items = items
         nsView.onDragCompleted = onDragCompleted
+        nsView.onClick = onClick
         nsView.onDoubleClick = onDoubleClick
+        nsView.passesThroughTopTrailingActions = passesThroughTopTrailingActions
     }
 }
 
 final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     var items: [VoidItem] = []
     var onDragCompleted: (() -> Void)?
+    var onClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
+    var passesThroughTopTrailingActions = false
+
+    /// Top-trailing zone (in points) reserved for the hover action pill.
+    /// Matches ShelfCardView's hover action capsule: image cards show 4 buttons (22pt each,
+    /// 2pt spacing, 3pt padding) inset 6pt from the top-trailing corner, plus a little slack.
+    /// Width 4*22 + 3*2 + 2*3 + 6 + 8 = 110, height 22 + 2*3 + 6 + 8 = 42.
+    static var actionZoneSize: NSSize { NSSize(width: 24, height: 24) }
+    private var pointerInside = false
+    private var hoverTrackingArea: NSTrackingArea?
 
     private let hostingView: NSHostingView<Content>
     private var mouseDownLocation: NSPoint?
@@ -56,6 +121,14 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     init(rootView: Content) {
         self.hostingView = NSHostingView(rootView: rootView)
         super.init(frame: .zero)
+        // Keep the AppKit container fully transparent so the Liquid Glass background drawn by the
+        // SwiftUI parent (behind this representable) and the card content stay crisp and unobscured.
+        wantsLayer = true
+        layer?.isOpaque = false
+        layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.wantsLayer = true
+        hostingView.layer?.isOpaque = false
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hostingView)
         NSLayoutConstraint.activate([
@@ -73,6 +146,49 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
 
     func update(rootView: Content) {
         hostingView.rootView = rootView
+    }
+
+    override var isOpaque: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        pointerInside = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        pointerInside = false
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard passesThroughTopTrailingActions, pointerInside, !hasStartedDrag else {
+            return super.hitTest(point)
+        }
+        let local = convert(point, from: superview)
+        let zone = NSRect(
+            x: bounds.maxX - Self.actionZoneSize.width,
+            y: isFlipped ? bounds.minY : bounds.maxY - Self.actionZoneSize.height,
+            width: Self.actionZoneSize.width,
+            height: Self.actionZoneSize.height
+        )
+        if zone.contains(local) {
+            // Let the SwiftUI hover action buttons (drawn by the parent hosting view) receive the click.
+            return nil
+        }
+        return super.hitTest(point)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -95,8 +211,12 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
+        let wasClick = !hasStartedDrag && mouseDownLocation != nil
         mouseDownLocation = nil
         hasStartedDrag = false
+        if wasClick && event.clickCount == 1 {
+            onClick?()
+        }
     }
 
     private func startDragSession(with event: NSEvent) {

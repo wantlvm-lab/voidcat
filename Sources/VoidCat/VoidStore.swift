@@ -7,9 +7,14 @@ final class VoidStore: ObservableObject {
     @Published var items: [VoidItem] = []
     @Published var settings: VoidSettings
     @Published var isShelfOpen: Bool = false
+    /// Expanded shelf layout: true = stacked card deck (default), false = horizontal spread row.
+    @Published var isShelfStacked: Bool = true
     @Published var isDragTargeted: Bool = false
     @Published var isSwallowingPulse: Bool = false
     @Published var toastMessage: String? = nil
+    /// Monotonic counter bumped whenever something is swallowed (drives the rig's gulp).
+    @Published var swallowTrigger: Int = 0
+    @Published var lastSwallowDate: Date? = nil
 
     let persistence: VoidPersistence
     private let sound = SoundSynthesizer()
@@ -61,6 +66,8 @@ final class VoidStore: ObservableObject {
     }
 
     private func triggerSwallowFeedback() {
+        swallowTrigger += 1
+        lastSwallowDate = Date()
         pulseTask?.cancel()
         isSwallowingPulse = true
         if settings.soundEnabled {
@@ -100,6 +107,25 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
+    func setAutoCollapse(_ enabled: Bool) {
+        guard settings.autoCollapse != enabled else { return }
+        settings.autoCollapse = enabled
+        persistSettings()
+    }
+
+    func setShelfStacked(_ stacked: Bool) {
+        guard isShelfStacked != stacked else { return }
+        isShelfStacked = stacked
+    }
+
+    func toggleShelfStacked() {
+        isShelfStacked.toggle()
+    }
+
+    func toggleAutoCollapse() {
+        setAutoCollapse(!settings.autoCollapse)
+    }
+
     func toggleSound() {
         settings.soundEnabled.toggle()
         persistSettings()
@@ -118,6 +144,10 @@ final class VoidStore: ObservableObject {
             try? FileManager.default.removeItem(atPath: path)
         }
         persistItems()
+        // Never leave an empty floating box behind when the last item is deleted
+        if items.isEmpty {
+            isShelfOpen = false
+        }
     }
 
     func clearVoid() {
@@ -128,19 +158,26 @@ final class VoidStore: ObservableObject {
         }
         items.removeAll()
         persistItems()
-        showToast("次元袋已清空")
+        isShelfOpen = false
     }
 
+    private var dragOutCollapseTask: Task<Void, Never>?
+
     func handleDraggedOut(itemIDs: [UUID]) {
-        var removedAny = false
         for id in itemIDs {
             if let item = items.first(where: { $0.id == id }), !item.isPinned {
                 removeItem(id: id)
-                removedAny = true
             }
         }
-        if removedAny && items.isEmpty {
-            isShelfOpen = false
+        // Dragging an item out cleanly tucks the shelf back into VoidCat (when auto-collapse is on).
+        guard settings.autoCollapse, isShelfOpen else { return }
+        dragOutCollapseTask?.cancel()
+        dragOutCollapseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.dragOutCollapseTask = nil
+            guard self.settings.autoCollapse else { return }
+            self.setShelfOpen(false)
         }
     }
 
@@ -148,7 +185,6 @@ final class VoidStore: ObservableObject {
 
     @discardableResult
     func swallow(pasteboard: NSPasteboard) -> Bool {
-        // 1. File URLs first
         let options: [NSPasteboard.ReadingOptionKey: Any] = [
             .urlReadingFileURLsOnly: true
         ]
@@ -158,7 +194,6 @@ final class VoidStore: ObservableObject {
             return true
         }
 
-        // 2. Direct image data (screenshots / browser image copy / drag)
         if let pngData = pasteboard.data(forType: .png), let image = NSImage(data: pngData) {
             swallowImage(image, preferredTitle: nil)
             return true
@@ -173,14 +208,12 @@ final class VoidStore: ObservableObject {
             return true
         }
 
-        // 3. Web URLs
         if let urlString = pasteboard.string(forType: .URL),
            let url = TextCleaner.parseWebURL(urlString) {
             swallowURL(url)
             return true
         }
 
-        // 4. Plain strings (auto-detect URLs inside text)
         if let text = pasteboard.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {

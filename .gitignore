@@ -5,3 +5,6 @@ dist/
 *.xcodeproj
 *.xcworkspace
 DerivedData/
+
+voidcat-src.tar.gz
+VoidCat-macOS.zip

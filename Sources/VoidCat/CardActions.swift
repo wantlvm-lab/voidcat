@@ -25,7 +25,9 @@ enum CardActions {
         }
         let pb = NSPasteboard.general
         pb.clearContents()
-        return pb.writeObjects([image])
+        let wrote = pb.writeObjects([image])
+        ClipboardImageWatcher.markInternalPasteboardChange()
+        return wrote
     }
 
     @MainActor
@@ -42,7 +44,9 @@ enum CardActions {
         let cleaned = TextCleaner.cleanPlainText(raw)
         let pb = NSPasteboard.general
         pb.clearContents()
-        return pb.setString(cleaned, forType: .string)
+        let wrote = pb.setString(cleaned, forType: .string)
+        ClipboardImageWatcher.markInternalPasteboardChange()
+        return wrote
     }
 
     @MainActor
@@ -96,6 +100,7 @@ enum CardActions {
                         let pb = NSPasteboard.general
                         pb.clearContents()
                         pb.setString(joined, forType: .string)
+                        ClipboardImageWatcher.markInternalPasteboardChange()
                         completion(.success(joined))
                     }
                 }
@@ -128,6 +133,7 @@ enum CardActions {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([outURL as NSURL])
+        ClipboardImageWatcher.markInternalPasteboardChange()
         return (outURL, srcData.count, jpegData.count)
     }
 

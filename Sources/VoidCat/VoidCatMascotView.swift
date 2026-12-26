@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import VoidCatCore
 
 enum VoidCatMascotState: Equatable {
@@ -7,394 +8,1035 @@ enum VoidCatMascotState: Equatable {
     case spitting
 }
 
-/// Pure SwiftUI vector mascot faithfully rendering the 3 approved VoidCat states:
-/// 1. Idle / Peeking: pitch-black cat peeking from edge with deadpan half-closed white eyes, whiskers & curled tail.
-/// 2. Swallowing: startled wide eyes + rotating white-and-black spiral void vortex + kinetic suction lines.
-/// 3. Spitting / Shelf Open: sitting silhouette with pointed ears, curled tail, innocent wide eyes & tiny 'o' mouth.
+/// Shared lightweight bridge between AppKit (panel geometry, vertical drags) and the SwiftUI cat rig.
+@MainActor
+enum CatPointerTracker {
+    /// Current edge panel frame in AppKit screen coordinates (origin bottom-left).
+    static var panelFrame: NSRect = .zero
+    static var edgeSide: VoidEdgeSide = .right
+    /// True in --render-snapshots headless mode: no live mouse reads, deterministic poses.
+    static var headless: Bool = false
+    /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
+    static var verticalDragVelocity: CGFloat = 0
+    static var isVerticalDragging: Bool = false
+
+    static let slotWidth: CGFloat = 132
+    static let slotHeight: CGFloat = 150
+
+    static func noteVerticalDrag(deltaY: CGFloat) {
+        isVerticalDragging = true
+        verticalDragVelocity = verticalDragVelocity * 0.6 + deltaY * 0.4
+    }
+
+    static func endVerticalDrag() {
+        isVerticalDragging = false
+    }
+}
+
+/// One damped spring channel (value + velocity), integrated with real dt.
+struct RigSpring {
+    var value: Double
+    var velocity: Double = 0
+    var target: Double
+
+    init(_ v: Double) {
+        value = v
+        target = v
+    }
+
+    mutating func step(dt: Double, omega: Double, zeta: Double) {
+        let steps = max(1, Int((dt / (1.0 / 120.0)).rounded(.up)))
+        let h = dt / Double(steps)
+        for _ in 0..<steps {
+            let accel = -2.0 * zeta * omega * velocity - omega * omega * (value - target)
+            velocity += accel * h
+            value += velocity * h
+        }
+    }
+
+    mutating func snap() {
+        value = target
+        velocity = 0
+    }
+}
+
+/// Snapshot of all rig parameters handed to the Canvas each frame.
+struct VoidCatPose {
+    var emerge: Double = 0
+    var pawReach: Double = 0
+    var squashX: Double = 1
+    var squashY: Double = 1
+    var belly: Double = 0
+    var headTilt: Double = 0
+    var headShiftX: Double = 0
+    var headShiftY: Double = 0
+    var eyeWide: Double = 0
+    var blink: Double = 0
+    var purr: Double = 0
+    var earPerk: Double = 0
+    var earTwitch: Double = 0
+    var mouthOpen: Double = 0
+    var tailSway: Double = 0
+    var dragTilt: Double = 0
+    var breath: Double = 0
+    var pupilX: Double = 0
+    var pupilY: Double = 0
+    var vortexAngle: Double = 0
+    var suctionPhase: Double = 0
+    var puffPhase: Double = 0
+}
+
+/// 60fps physics controller for the single unified VoidCat rig.
+@MainActor
+final class VoidCatRigController: ObservableObject {
+    // Inputs (plain values written by the view; no publishing needed because TimelineView redraws every frame)
+    var shelfOpen = false
+    var dragTargeted = false
+    var swallowPulse = false
+    var hovered = false
+    var edgeSide: VoidEdgeSide = .right
+
+    private var emerge = RigSpring(0)
+    private var pawReach = RigSpring(0)
+    private var squash = RigSpring(0)      // + = squashed wide, - = stretched tall
+    private var belly = RigSpring(0)
+    private var headTilt = RigSpring(0)
+    private var eyeWide = RigSpring(0)
+    private var earPerk = RigSpring(0)
+    private var mouth = RigSpring(0)
+    private var purr = RigSpring(0)
+    private var pupilX = RigSpring(0)
+    private var pupilY = RigSpring(0)
+    private var proximity = RigSpring(0)
+    private var dragTilt = RigSpring(0)
+
+    private var lastDate: Date?
+    private var clock: Double = 0
+    private var tailPhase: Double = 0
+    private var vortexAngle: Double = 0
+    private var nextBlinkAt: Double = 2.4
+    private var blinkStart: Double = -10
+    private var nextTwitchAt: Double = 4.5
+    private var twitchStart: Double = -10
+
+    private var lastSwallowTrigger: Int?
+    private var lastShelfOpen: Bool?
+    private var gulpAt: Double = -10
+    private var spitAt: Double = -10
+
+    // Petting detection
+    private var lastHoverPoint: CGPoint?
+    private var lastHoverDir: Double = 0
+    private var reversals: [Double] = []
+    private var purrUntil: Double = -10
+
+    /// Called on click/poke: immediate squash-and-stretch impulse.
+    func poke() {
+        squash.velocity += 7.5
+        earPerk.velocity += 6
+    }
+
+    /// Called when the pointer moves over the cat; detects gentle back-and-forth petting.
+    func hoverMoved(to point: CGPoint) {
+        defer { lastHoverPoint = point }
+        guard let last = lastHoverPoint else { return }
+        let dx = Double(point.x - last.x)
+        guard abs(dx) > 1.2 else { return }
+        let dir: Double = dx > 0 ? 1.0 : -1.0
+        if lastHoverDir != 0 && dir != lastHoverDir {
+            reversals.append(clock)
+        }
+        lastHoverDir = dir
+        reversals.removeAll { clock - $0 > 1.3 }
+        if reversals.count >= 2 {
+            purrUntil = clock + 1.4
+            reversals.removeAll()
+        }
+    }
+
+    func hoverEnded() {
+        lastHoverPoint = nil
+        lastHoverDir = 0
+    }
+
+    private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
+        min(max(v, lo), hi)
+    }
+
+    /// Advances the simulation to `date` and returns the pose to draw.
+    func advance(to date: Date, swallowTrigger: Int) -> VoidCatPose {
+        let headless = CatPointerTracker.headless
+        var dt: Double = 0
+        if let last = lastDate {
+            dt = date.timeIntervalSince(last)
+        }
+        lastDate = date
+        dt = min(max(dt, 0), 1.0 / 30.0)
+        if headless { dt = 0 }
+        clock += dt
+
+        // Event detection -------------------------------------------------
+        if let prev = lastSwallowTrigger, swallowTrigger != prev {
+            gulpAt = clock
+            squash.velocity += 5.0
+            belly.velocity += 9.0
+        }
+        lastSwallowTrigger = swallowTrigger
+
+        if let prev = lastShelfOpen, shelfOpen != prev {
+            if shelfOpen {
+                spitAt = clock
+                squash.velocity -= 4.0
+            } else {
+                squash.velocity += 3.0
+            }
+        }
+        lastShelfOpen = shelfOpen
+
+        // Live pointer ----------------------------------------------------
+        var dist: Double = 10_000
+        var toMouseX: Double = 0   // interior-space, + = toward screen interior
+        var toMouseY: Double = 0   // canvas-space, + = down
+        var buttonsDown = false
+        if !headless && CatPointerTracker.panelFrame != .zero {
+            let mouse = NSEvent.mouseLocation
+            let head = headScreenPoint()
+            let dxScreen = Double(mouse.x - head.x)
+            let dyScreen = Double(mouse.y - head.y)
+            dist = (dxScreen * dxScreen + dyScreen * dyScreen).squareRoot()
+            let interiorSign: Double = edgeSide == .right ? -1 : 1
+            toMouseX = dxScreen * interiorSign
+            toMouseY = -dyScreen
+            buttonsDown = NSEvent.pressedMouseButtons != 0
+        }
+
+        let prox = max(0, min(1, 1 - dist / 260.0))
+        proximity.target = hovered ? max(prox, 0.6) : prox
+
+        // Curious far-away peek: when the mouse wanders far across the screen, VoidCat stretches out to watch!
+        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 420)
+            ? Self.clamp((dist - 420.0) / 480.0, 0.0, 1.0)
+            : 0.0
+
+        // Drag approach: a file being dragged FROM OUTSIDE toward the cat.
+        // `!hovered` is essential: pressing the cat itself (click to open/close, or grabbing it to move)
+        // also sets buttonsDown while the pointer is over the cat, which used to flash the open mouth.
+        let approachActive = !hovered && buttonsDown && dist < 240 && !CatPointerTracker.isVerticalDragging
+        var approach = 0.0
+        if dragTargeted {
+            approach = 1.0
+        } else if approachActive {
+            approach = max(0, min(1, 1 - dist / 240.0))
+        }
+        let swallowing = swallowPulse || dragTargeted || approach > 0.05
+
+        // Targets ---------------------------------------------------------
+        var emergeTarget: Double
+        if shelfOpen {
+            emergeTarget = 1.0
+        } else if swallowing {
+            emergeTarget = 0.58
+        } else {
+            let nearPeek = 0.16 * proximity.target + (hovered ? 0.08 : 0)
+            let curiousFar = 0.30 * farPeek
+            emergeTarget = max(nearPeek, curiousFar)
+        }
+        emerge.target = min(1, emergeTarget)
+        pawReach.target = shelfOpen ? 1.0 : 0.0
+
+        let sinceGulp = clock - gulpAt
+        let sinceSpit = clock - spitAt
+
+        if swallowing {
+            eyeWide.target = 1.0
+        } else if shelfOpen {
+            eyeWide.target = 1.0
+        } else if hovered {
+            eyeWide.target = 0.58
+        } else {
+            eyeWide.target = max(0.35 * proximity.target, 0.55 * farPeek)
+        }
+        earPerk.target = min(
+            1.2,
+            (hovered ? 0.8 : 0)
+                + proximity.target * 0.5
+                + farPeek * 0.75
+                + (swallowing ? 1.0 : 0)
+                + (shelfOpen ? 0.35 : 0)
+        )
+
+        var mouthTarget = 0.0
+        if shelfOpen && sinceSpit < 0.28 { mouthTarget = 0.28 * (1 - sinceSpit / 0.28) }
+        if approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
+        if dragTargeted || swallowPulse { mouthTarget = 1.0 }
+        if sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
+        mouth.target = mouthTarget
+
+        purr.target = clock < purrUntil ? 1 : 0
+
+        // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
+        var tilt = 0.0
+        if hovered { tilt += -6 }
+        tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1)
+        tilt += -9.0 * farPeek // crane curiously toward distant mouse
+        if swallowing { tilt += 5 }
+        if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
+        if purr.value > 0.1 { tilt += 4 * purr.value }
+        headTilt.target = tilt
+
+        // Pupils follow the real cursor BOTH horizontally & vertically!
+        // Note: in canonical canvas coords, the cat faces -x (interior). When edgeSide == .left,
+        // .scaleEffect(x: -1) mirrors -x to screen +x (right). So toward interior is ALWAYS -x in canonical coords!
+        if headless {
+            pupilX.target = shelfOpen || swallowing ? -0.7 : -0.2
+            pupilY.target = 0.1
+        } else {
+            // Map horizontal position smoothly across the screen so moving left <-> right sweeps pupils clearly:
+            // toMouseX <= 0 (near/behind edge) -> +0.85 (look toward edge)
+            // toMouseX ~ 180 (front close) -> 0.0 (center)
+            // toMouseX >= 900 (far across screen) -> -1.0 (look far out into screen)
+            let horizNorm = Self.clamp((toMouseX - 160.0) / 420.0, -0.85, 1.0)
+            let vertNorm = Self.clamp(toMouseY / 260.0, -1.0, 1.0)
+            pupilX.target = -horizNorm
+            pupilY.target = vertNorm
+        }
+        if swallowing && !headless { pupilX.target = -1 } // look toward the incoming file / vortex
+
+        // Drag tilt with physical weight
+        if !headless {
+            if !CatPointerTracker.isVerticalDragging {
+                CatPointerTracker.verticalDragVelocity *= CGFloat(max(0, 1 - dt * 8))
+            }
+            dragTilt.target = Self.clamp(Double(CatPointerTracker.verticalDragVelocity) / 2.2, -9, 9)
+        }
+
+        belly.target = sinceGulp < 0.28 ? 1 : 0
+
+        // Integrate -------------------------------------------------------
+        if headless {
+            proximity.snap()
+            emerge.snap(); pawReach.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
+            earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
+            if swallowing { vortexAngle = 35 }
+        } else {
+            proximity.step(dt: dt, omega: 9, zeta: 0.9)
+            let emergeOmega = shelfOpen ? 13.5 : 14.5
+            let emergeZeta = shelfOpen ? 0.96 : 0.98
+            emerge.step(dt: dt, omega: emergeOmega, zeta: emergeZeta)
+            pawReach.step(dt: dt, omega: shelfOpen ? 12.5 : 15.0, zeta: 0.94)
+            squash.step(dt: dt, omega: 14, zeta: 0.88)
+            belly.step(dt: dt, omega: 16, zeta: 0.45)
+            headTilt.step(dt: dt, omega: 11, zeta: 0.7)
+            eyeWide.step(dt: dt, omega: 14, zeta: 0.8)
+            earPerk.step(dt: dt, omega: 18, zeta: 0.55)
+            mouth.step(dt: dt, omega: 15, zeta: 0.75)
+            purr.step(dt: dt, omega: 8, zeta: 0.9)
+            pupilX.step(dt: dt, omega: 16, zeta: 0.85)
+            pupilY.step(dt: dt, omega: 16, zeta: 0.85)
+            dragTilt.step(dt: dt, omega: 10, zeta: 0.6)
+        }
+
+        // Idle rhythms ----------------------------------------------------
+        if clock >= nextBlinkAt {
+            blinkStart = clock
+            nextBlinkAt = clock + 3.5 + Double.random(in: -0.6...0.9)
+        }
+        let blinkT = clock - blinkStart
+        var blink = 0.0
+        if blinkT >= 0 && blinkT < 0.16 {
+            blink = blinkT < 0.07 ? blinkT / 0.07 : 1 - (blinkT - 0.07) / 0.09
+        }
+
+        if clock >= nextTwitchAt {
+            twitchStart = clock
+            nextTwitchAt = clock + 5.0 + Double.random(in: 0...3)
+        }
+        let twT = clock - twitchStart
+        let twitch = (twT >= 0 && twT < 0.3) ? sin(twT / 0.3 * .pi) : 0
+
+        let excitement = max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(proximity.value * 0.5, farPeek * 0.45)))
+        tailPhase += dt * (2.6 + 4.8 * excitement)
+        let tailSway = (sin(tailPhase) + 0.35 * sin(tailPhase * 1.7 + 0.8)) * (10.0 + 10.0 * excitement)
+
+        vortexAngle += dt * 380 * max(0.15, mouth.value)
+        if vortexAngle > 3600 { vortexAngle -= 3600 }
+
+        var pose = VoidCatPose()
+        pose.emerge = emerge.value
+        pose.pawReach = Self.clamp(pawReach.value, 0, 1)
+        let s = Self.clamp(squash.value, -0.25, 0.3)
+        pose.squashX = 1 + s * 0.8 - purr.value * 0.02
+        pose.squashY = 1 - s + purr.value * 0.03
+        pose.belly = max(0, belly.value)
+        pose.headTilt = headTilt.value
+        let horizHead = Self.clamp((toMouseX - 160.0) / 420.0, -0.6, 1.0)
+        pose.headShiftX = -4.5 * horizHead - 5.5 * farPeek
+        pose.headShiftY = 2.5 * Self.clamp(toMouseY / 300.0, -1, 1)
+        pose.eyeWide = Self.clamp(eyeWide.value, 0, 1)
+        pose.blink = headless ? 0 : blink
+        pose.purr = purr.value
+        pose.earPerk = Self.clamp(earPerk.value, 0, 1.3)
+        pose.earTwitch = headless ? 0 : twitch
+        pose.mouthOpen = Self.clamp(mouth.value, 0, 1)
+        pose.tailSway = headless ? 0 : tailSway
+        pose.dragTilt = dragTilt.value
+        pose.breath = headless ? 0 : sin(clock * 1.9)
+        pose.pupilX = pupilX.value
+        pose.pupilY = pupilY.value
+        pose.vortexAngle = vortexAngle
+        pose.suctionPhase = headless ? 0.3 : (clock * 1.6).truncatingRemainder(dividingBy: 1)
+        pose.puffPhase = headless ? 0.4 : (clock * 0.8).truncatingRemainder(dividingBy: 1)
+        return pose
+    }
+
+    /// Approximate head center in AppKit screen coordinates.
+    private func headScreenPoint() -> NSPoint {
+        let frame = CatPointerTracker.panelFrame
+        let slotW = CatPointerTracker.slotWidth
+        // Slot sits flush against the docked screen edge.
+        let slotLeft: CGFloat = edgeSide == .right ? frame.maxX - slotW : frame.minX
+        // Head center in canvas coordinates (right-edge orientation), including the emerge shift.
+        let shift = CGFloat((1 - max(0, min(1, emerge.value))) * 40)
+        var hx = slotW * 0.52 + shift
+        if edgeSide == .left { hx = slotW - hx }
+        let hy = CatPointerTracker.slotHeight * 0.40
+        let slotTop = frame.midY + CatPointerTracker.slotHeight / 2
+        return NSPoint(x: slotLeft + hx, y: slotTop - hy)
+    }
+}
+
+/// Unified continuous VoidCat character: one Canvas, driven by the parametric rig at 60fps.
 struct VoidCatMascotView: View {
     let state: VoidCatMascotState
     let edgeSide: VoidEdgeSide
     let itemCount: Int
+    var shelfOpen: Bool = false
+    var dragTargeted: Bool = false
+    var swallowPulse: Bool = false
+    var swallowTrigger: Int = 0
 
-    @State private var isBlinking = false
-    @State private var earTwitch: Double = 0
+    @StateObject private var rig = VoidCatRigController()
+    private final class HoverFlag { var inside = false }
+    private let hoverBox = HoverFlag()
+
+    static let slotWidth: CGFloat = CatPointerTracker.slotWidth
+    static let slotHeight: CGFloat = CatPointerTracker.slotHeight
 
     var body: some View {
         ZStack(alignment: edgeSide == .right ? .topLeading : .topTrailing) {
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: state != .swallowing)) { timeline in
-                let angle = state == .swallowing
-                    ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10.0) * 380.0
-                    : 0.0
-
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                let pose: VoidCatPose = {
+                    rig.shelfOpen = shelfOpen
+                    rig.dragTargeted = dragTargeted
+                    rig.swallowPulse = swallowPulse
+                    rig.edgeSide = edgeSide
+                    return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger)
+                }()
                 Canvas { context, size in
-                    switch state {
-                    case .idle:
-                        drawPeekingCat(in: &context, size: size, blink: isBlinking, earTwitch: earTwitch)
-                    case .swallowing:
-                        drawSwallowingCat(in: &context, size: size, vortexAngle: angle)
-                    case .spitting:
-                        drawSittingSpittingCat(in: &context, size: size)
-                    }
+                    VoidCatArtist.draw(pose: pose, in: &context, size: size)
                 }
                 .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
+                // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
+                .shadow(color: Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
+                .shadow(color: Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
+                .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
             }
-            .frame(width: mascotWidth, height: mascotHeight)
-            .animation(.spring(response: 0.32, dampingFraction: 0.72), value: state)
+            .frame(width: Self.slotWidth, height: Self.slotHeight)
 
-            if itemCount > 0 && state == .idle {
+            if itemCount > 0 && !shelfOpen {
                 Text("\(itemCount)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 5.5)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         Capsule()
-                            .fill(Color.black.opacity(0.88))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 1.2))
+                            .fill(Color.black.opacity(0.92))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
                     )
-                    .offset(x: edgeSide == .right ? 8 : -8, y: 10)
+                    .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
+                    .padding(.top, 8)
+                    .padding(edgeSide == .right ? .leading : .trailing, 6)
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .task {
-            // Subtle idle blink & ear twitch loop
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 3_800_000_000)
-                guard !Task.isCancelled else { break }
-                if state == .idle {
-                    withAnimation(.easeInOut(duration: 0.08)) { isBlinking = true }
-                    try? await Task.sleep(nanoseconds: 130_000_000)
-                    withAnimation(.easeInOut(duration: 0.08)) { isBlinking = false }
-
-                    try? await Task.sleep(nanoseconds: 900_000_000)
-                    withAnimation(.spring(response: 0.16, dampingFraction: 0.5)) { earTwitch = -3.0 }
-                    try? await Task.sleep(nanoseconds: 180_000_000)
-                    withAnimation(.spring(response: 0.18, dampingFraction: 0.6)) { earTwitch = 0.0 }
+        .frame(width: Self.slotWidth, height: Self.slotHeight)
+        .fixedSize()
+        .onAppear { syncInputs() }
+        .onChange(of: shelfOpen) { _ in syncInputs() }
+        .onChange(of: dragTargeted) { _ in syncInputs() }
+        .onChange(of: swallowPulse) { _ in syncInputs() }
+        .onChange(of: edgeSide) { _ in syncInputs() }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let location):
+                if !hoverBox.inside {
+                    hoverBox.inside = true
+                    rig.hovered = true
                 }
+                rig.hoverMoved(to: location)
+            case .ended:
+                hoverBox.inside = false
+                rig.hovered = false
+                rig.hoverEnded()
+            }
+        }
+
+    }
+
+    private func syncInputs() {
+        rig.shelfOpen = shelfOpen
+        rig.dragTargeted = dragTargeted
+        rig.swallowPulse = swallowPulse
+        rig.edgeSide = edgeSide
+    }
+}
+
+/// Pure drawing of the approved VoidCat identity from continuous rig parameters.
+/// Drawn in right-edge coordinates (x = w is the screen edge); mirrored horizontally for left-edge docking.
+enum VoidCatArtist {
+    static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
+        let w = size.width
+        let h = size.height
+        let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
+        // Smooth lean-out progress: 0 = shy edge peek, 1 = leaning far out while gripping the screen edge
+        let lean = smoothstep(0.04, 0.96, e)
+
+        // Silky level glide from behind the bezel — back stays rooted at x = w (never floats off the edge)
+        let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
+
+        var base = ctx
+        base.translateBy(x: shiftX, y: 0)
+        // Gentle body pivot anchored right at the screen bezel
+        base.translateBy(x: pivot.x, y: pivot.y)
+        let leanAngle = Double(-lean) * 2.4
+        base.rotate(by: .degrees(pose.dragTilt * 0.70 + leanAngle))
+        let breathY = 1 + 0.011 * CGFloat(pose.breath)
+        base.scaleBy(x: CGFloat(pose.squashX), y: CGFloat(pose.squashY) * breathY)
+        base.translateBy(x: -pivot.x, y: -pivot.y)
+
+        // Live head center: leans naturally outward from the bezel as lean goes 0 -> 1
+        let baseHeadX = lerp(w * 0.56, w * 0.42, lean)
+        let baseHeadY = lerp(h * 0.41, h * 0.37, lean)
+        let hx = baseHeadX + CGFloat(pose.headShiftX) * 0.85
+        let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
+        let headCenter = CGPoint(x: hx, y: hy)
+
+        drawTail(pose: pose, in: base, w: w, h: h, lean: lean)
+        drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
+
+        // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
+        let inhalePower = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen))
+        let trembleX = sin(CGFloat(pose.vortexAngle) * 0.35) * 1.15 * inhalePower
+        let trembleY = cos(CGFloat(pose.vortexAngle) * 0.52) * 0.85 * inhalePower
+        var head = base
+        let neckPivot = CGPoint(x: hx + w * 0.04, y: hy + h * 0.11)
+        head.translateBy(x: neckPivot.x + trembleX, y: neckPivot.y + trembleY)
+        head.rotate(by: .degrees(pose.headTilt * 0.85 + Double(-lean) * 3.0))
+        head.translateBy(x: -neckPivot.x, y: -neckPivot.y)
+        drawHead(pose: pose, in: head, w: w, h: h, headCenter: headCenter, sit: lean)
+
+        drawMouthAndSuctionVFX(pose: pose, in: base, headCtx: head, w: w, h: h, headCenter: headCenter)
+    }
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+
+    private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+
+    /// Single continuous tail with balanced, consistent length across idle, near/far peek, and open states.
+    private static func drawTail(pose: VoidCatPose, in ctx: GraphicsContext, w: CGFloat, h: CGFloat, lean: CGFloat) {
+        let sway = CGFloat(pose.tailSway) + CGFloat(pose.dragTilt) * 0.55
+
+        let baseX = w * 0.99
+        let baseY = lerp(h * 0.85, h * 0.84, lean)
+        let lowX = lerp(w * 0.70, w * 0.60, lean) + sway * 0.28
+        let lowY = lerp(h * 0.89, h * 0.90, lean) + sway * 0.09
+        let midX = lerp(w * 0.55, w * 0.45, lean) + sway * 0.52
+        let midY = lerp(h * 0.81, h * 0.82, lean) + sway * 0.18
+        let tipX = lerp(w * 0.60, w * 0.51, lean) + sway * 0.80
+        let tipY = lerp(h * 0.70, h * 0.70, lean) - abs(sway) * 0.14 + sway * 0.22
+
+        var tail = Path()
+        tail.move(to: CGPoint(x: baseX, y: baseY))
+        tail.addCurve(
+            to: CGPoint(x: midX, y: midY),
+            control1: CGPoint(x: lerp(w * 0.84, w * 0.76, lean), y: h * 0.91),
+            control2: CGPoint(x: lowX - w * 0.10, y: lowY)
+        )
+        tail.addCurve(
+            to: CGPoint(x: tipX, y: tipY),
+            control1: CGPoint(x: midX - w * 0.035, y: midY - h * 0.065),
+            control2: CGPoint(x: tipX - w * 0.06, y: tipY + h * 0.02)
+        )
+        ctx.stroke(
+            tail,
+            with: .color(.black),
+            style: StrokeStyle(lineWidth: w * 0.054, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    /// Grounded edge-clinging upper body + smooth rounded back/belly + cute paws gripping the bezel.
+    private static func drawSeamlessEdgeClingBody(
+        pose: VoidCatPose,
+        in ctx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        lean: CGFloat,
+        headCenter: CGPoint
+    ) {
+        let belly = CGFloat(pose.belly)
+        let bellyBulge = belly * w * 0.06
+
+        let throatTop = CGPoint(x: headCenter.x - w * 0.10, y: headCenter.y + h * 0.08)
+        let napeTop = CGPoint(x: headCenter.x + w * 0.15, y: headCenter.y + h * 0.03)
+        let offEdgeX = w + 38.0
+
+        // Smooth rounded chest & belly leaning outward from the bezel, sweeping back into the screen edge
+        let chestCtrl1 = CGPoint(
+            x: lerp(headCenter.x - w * 0.06, headCenter.x - w * 0.16, lean) - bellyBulge,
+            y: lerp(headCenter.y + h * 0.20, headCenter.y + h * 0.25, lean)
+        )
+        let chestCtrl2 = CGPoint(
+            x: lerp(w * 0.68, w * 0.36, lean) - bellyBulge * 1.4,
+            y: lerp(h * 0.74, h * 0.80, lean)
+        )
+        let bellyEdgeBottom = CGPoint(
+            x: offEdgeX,
+            y: lerp(h * 0.88, h * 0.90, lean)
+        )
+
+        // Smooth, natural convex back curve into the bezel (no upward fin/spike)
+        let backEdgeTop = CGPoint(
+            x: offEdgeX,
+            y: lerp(h * 0.45, h * 0.43, lean)
+        )
+        let backCtrl1 = CGPoint(
+            x: lerp(w * 0.86, w * 0.76, lean),
+            y: lerp(h * 0.44, h * 0.42, lean)
+        )
+        let backCtrl2 = CGPoint(
+            x: offEdgeX,
+            y: lerp(h * 0.45, h * 0.43, lean)
+        )
+
+        var body = Path()
+        body.move(to: throatTop)
+        body.addCurve(to: bellyEdgeBottom, control1: chestCtrl1, control2: chestCtrl2)
+        body.addLine(to: backEdgeTop)
+        body.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
+        body.closeSubpath()
+        ctx.fill(body, with: .color(.black))
+
+        // One expressive little front paw reaching out ONLY when open (never half-poking during mouse hover/far-peek)
+        let reach = smoothstep(0.05, 0.95, CGFloat(pose.pawReach))
+        if reach > 0.01 {
+            let wave = CGFloat(pose.breath) * 2.0 * reach
+            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.20)
+            let tip = CGPoint(
+                x: lerp(shoulder.x - w * 0.02, headCenter.x - w * 0.31, reach),
+                y: lerp(shoulder.y + h * 0.04, headCenter.y + h * 0.15, reach) - wave
+            )
+            let elbow = CGPoint(
+                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.54, reach),
+                y: lerp(shoulder.y + h * 0.04, shoulder.y + h * 0.08, reach) - wave * 0.35
+            )
+
+            var arm = Path()
+            arm.move(to: shoulder)
+            arm.addQuadCurve(to: tip, control: elbow)
+            ctx.stroke(
+                arm,
+                with: .color(.black),
+                style: StrokeStyle(lineWidth: w * 0.074, lineCap: .round, lineJoin: .round)
+            )
+
+            // Delicate rounded mitten paw tip
+            let pawW = w * 0.104
+            let pawH = h * 0.066
+            let pawEllipse = Path(ellipseIn: CGRect(
+                x: tip.x - pawW * 0.54,
+                y: tip.y - pawH * 0.52,
+                width: pawW,
+                height: pawH
+            ))
+            ctx.fill(pawEllipse, with: .color(.black))
+        }
+    }
+
+    private static func drawHead(
+        pose: VoidCatPose,
+        in ctx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        headCenter: CGPoint,
+        sit: CGFloat
+    ) {
+        let cx = headCenter.x
+        let cy = headCenter.y
+        let rx = w * 0.245
+        let ry = h * 0.135
+
+        // Soft organic cat head; lower jaw physically drops down as the cat opens its mouth wide to inhale!
+        let jawDrop = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen)) * ry * 0.14
+        var skull = Path()
+        skull.move(to: CGPoint(x: cx, y: cy - ry))
+        skull.addCurve(
+            to: CGPoint(x: cx + rx, y: cy + ry * 0.12),
+            control1: CGPoint(x: cx + rx * 0.68, y: cy - ry),
+            control2: CGPoint(x: cx + rx * 1.04, y: cy - ry * 0.42)
+        )
+        skull.addCurve(
+            to: CGPoint(x: cx, y: cy + ry * 1.02 + jawDrop),
+            control1: CGPoint(x: cx + rx * 0.98, y: cy + ry * 0.78 + jawDrop * 0.55),
+            control2: CGPoint(x: cx + rx * 0.56, y: cy + ry * 1.04 + jawDrop)
+        )
+        skull.addCurve(
+            to: CGPoint(x: cx - rx, y: cy + ry * 0.12),
+            control1: CGPoint(x: cx - rx * 0.56, y: cy + ry * 1.04 + jawDrop),
+            control2: CGPoint(x: cx - rx * 0.98, y: cy + ry * 0.78 + jawDrop * 0.55)
+        )
+        skull.addCurve(
+            to: CGPoint(x: cx, y: cy - ry),
+            control1: CGPoint(x: cx - rx * 1.04, y: cy - ry * 0.42),
+            control2: CGPoint(x: cx - rx * 0.68, y: cy - ry)
+        )
+        skull.closeSubpath()
+        ctx.fill(skull, with: .color(.black))
+
+        // Organic curved cat ears
+        let perk = CGFloat(pose.earPerk) * h * 0.028
+        let twitch = CGFloat(pose.earTwitch) * w * 0.024
+
+        let lBaseOuter = CGPoint(x: cx - rx * 0.86, y: cy - ry * 0.30)
+        let lBaseInner = CGPoint(x: cx - rx * 0.14, y: cy - ry * 0.86)
+        let lTip = CGPoint(x: cx - rx * 0.96 - twitch - CGFloat(pose.earPerk) * w * 0.01, y: cy - ry * 2.10 - perk)
+        var leftEar = Path()
+        leftEar.move(to: lBaseOuter)
+        leftEar.addCurve(
+            to: lTip,
+            control1: CGPoint(x: cx - rx * 1.02, y: cy - ry * 1.05),
+            control2: CGPoint(x: lTip.x - w * 0.02, y: lTip.y + h * 0.04)
+        )
+        leftEar.addQuadCurve(
+            to: CGPoint(x: lTip.x + w * 0.055, y: lTip.y + h * 0.025),
+            control: CGPoint(x: lTip.x + w * 0.02, y: lTip.y - h * 0.018)
+        )
+        leftEar.addCurve(
+            to: lBaseInner,
+            control1: CGPoint(x: cx - rx * 0.46, y: cy - ry * 1.55),
+            control2: CGPoint(x: cx - rx * 0.25, y: cy - ry * 1.12)
+        )
+        leftEar.closeSubpath()
+        ctx.fill(leftEar, with: .color(.black))
+
+        let rBaseInner = CGPoint(x: cx + rx * 0.14, y: cy - ry * 0.86)
+        let rBaseOuter = CGPoint(x: cx + rx * 0.86, y: cy - ry * 0.30)
+        let rTip = CGPoint(x: cx + rx * 0.94 + CGFloat(pose.earPerk) * w * 0.01, y: cy - ry * 2.12 - perk)
+        var rightEar = Path()
+        rightEar.move(to: rBaseInner)
+        rightEar.addCurve(
+            to: CGPoint(x: rTip.x - w * 0.055, y: rTip.y + h * 0.025),
+            control1: CGPoint(x: cx + rx * 0.26, y: cy - ry * 1.15),
+            control2: CGPoint(x: cx + rx * 0.46, y: cy - ry * 1.58)
+        )
+        rightEar.addQuadCurve(
+            to: rTip,
+            control: CGPoint(x: rTip.x - w * 0.018, y: rTip.y - h * 0.018)
+        )
+        rightEar.addCurve(
+            to: rBaseOuter,
+            control1: CGPoint(x: rTip.x + w * 0.02, y: rTip.y + h * 0.045),
+            control2: CGPoint(x: cx + rx * 1.02, y: cy - ry * 1.05)
+        )
+        rightEar.closeSubpath()
+        ctx.fill(rightEar, with: .color(.black))
+
+        drawEyes(pose: pose, in: ctx, w: w, h: h, headCenter: headCenter)
+
+        // Subtle suction pull bends inner whiskers slightly forward when inhaling
+        let inhalePull = max(0, (CGFloat(pose.mouthOpen) - 0.42) / 0.58) * rx * 0.14
+
+        // Whiskers on BOTH cheeks!
+        // Inner (left) cheek whiskers
+        let leftWhiskers: [(CGPoint, CGPoint, CGPoint)] = [
+            (
+                CGPoint(x: cx - rx * 0.78, y: cy + ry * 0.26),
+                CGPoint(x: cx - rx * 1.24, y: cy + ry * 0.18 + inhalePull * 0.2),
+                CGPoint(x: cx - rx * 1.66, y: cy + ry * 0.26 + inhalePull * 0.4)
+            ),
+            (
+                CGPoint(x: cx - rx * 0.76, y: cy + ry * 0.45),
+                CGPoint(x: cx - rx * 1.22, y: cy + ry * 0.47 + inhalePull * 0.15),
+                CGPoint(x: cx - rx * 1.62, y: cy + ry * 0.64 + inhalePull * 0.3)
+            ),
+            (
+                CGPoint(x: cx - rx * 0.68, y: cy + ry * 0.63),
+                CGPoint(x: cx - rx * 1.08, y: cy + ry * 0.76),
+                CGPoint(x: cx - rx * 1.42, y: cy + ry * 1.02)
+            ),
+        ]
+        // Outer (right) cheek whiskers — matching graceful curve on the opposite side
+        let rightWhiskers: [(CGPoint, CGPoint, CGPoint)] = [
+            (
+                CGPoint(x: cx + rx * 0.78, y: cy + ry * 0.26),
+                CGPoint(x: cx + rx * 1.20, y: cy + ry * 0.18),
+                CGPoint(x: cx + rx * 1.56, y: cy + ry * 0.26)
+            ),
+            (
+                CGPoint(x: cx + rx * 0.76, y: cy + ry * 0.45),
+                CGPoint(x: cx + rx * 1.18, y: cy + ry * 0.47),
+                CGPoint(x: cx + rx * 1.54, y: cy + ry * 0.63)
+            ),
+            (
+                CGPoint(x: cx + rx * 0.68, y: cy + ry * 0.63),
+                CGPoint(x: cx + rx * 1.06, y: cy + ry * 0.76),
+                CGPoint(x: cx + rx * 1.38, y: cy + ry * 0.98)
+            ),
+        ]
+        for (start, ctrl, end) in leftWhiskers + rightWhiskers {
+            var p = Path()
+            p.move(to: start)
+            p.addQuadCurve(to: end, control: ctrl)
+            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+        }
+    }
+
+    private static func drawEyes(
+        pose: VoidCatPose,
+        in ctx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        headCenter: CGPoint
+    ) {
+        let wide = CGFloat(pose.eyeWide)
+        let inhale = max(0, (CGFloat(pose.mouthOpen) - 0.42) / 0.58)
+        let cx = headCenter.x
+        let cy = headCenter.y
+        // Lift eyes slightly when mouth opens wide so they stay 100% clear & expressive
+        let eyeY = cy - h * 0.006 - inhale * h * 0.016
+        let centers = [
+            CGPoint(x: cx - w * 0.105, y: eyeY),
+            CGPoint(x: cx + w * 0.075, y: eyeY)
+        ]
+
+        if pose.purr > 0.5 {
+            for c in centers {
+                var arc = Path()
+                arc.move(to: CGPoint(x: c.x - w * 0.062, y: c.y + h * 0.015))
+                arc.addQuadCurve(
+                    to: CGPoint(x: c.x + w * 0.062, y: c.y + h * 0.015),
+                    control: CGPoint(x: c.x, y: c.y - h * 0.040)
+                )
+                ctx.stroke(arc, with: .color(.white), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
+            }
+            return
+        }
+
+        let blink = CGFloat(pose.blink)
+        if blink > 0.85 {
+            for c in centers {
+                var line = Path()
+                line.move(to: CGPoint(x: c.x - w * 0.062, y: c.y))
+                line.addLine(to: CGPoint(x: c.x + w * 0.062, y: c.y))
+                ctx.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+            }
+            return
+        }
+
+        let eyeW = lerp(w * 0.155, w * 0.142, wide)
+        let eyeH = lerp(h * 0.088, h * 0.118, wide) * (1 - blink * 0.9)
+
+        for (idx, c) in centers.enumerated() {
+            let rect = CGRect(x: c.x - eyeW / 2, y: c.y - eyeH / 2, width: eyeW, height: eyeH)
+            var eyeCtx = ctx
+            let slantDeg = (idx == 0 ? 4.5 : -4.5) * Double(1 - wide)
+            eyeCtx.translateBy(x: c.x, y: c.y)
+            eyeCtx.rotate(by: .degrees(slantDeg))
+            eyeCtx.translateBy(x: -c.x, y: -c.y)
+
+            eyeCtx.clip(to: Path(ellipseIn: rect))
+            eyeCtx.fill(Path(ellipseIn: rect), with: .color(.white))
+
+            let pW = lerp(w * 0.056, w * 0.052, wide)
+            let pH = lerp(h * 0.044, h * 0.052, wide)
+            let px = c.x + CGFloat(pose.pupilX) * w * 0.046
+            let py = c.y + h * 0.008 * (1 - wide) + CGFloat(pose.pupilY) * h * 0.024
+            eyeCtx.fill(
+                Path(ellipseIn: CGRect(x: px - pW / 2, y: py - pH / 2, width: pW, height: pH)),
+                with: .color(.black)
+            )
+            // Tiny crisp catchlight dot when eyes are open wide -> kills uncanny blank stare!
+            if wide > 0.55 {
+                let hlR = pW * 0.19
+                let hlAlpha = Double(smoothstep(0.55, 0.90, wide)) * 0.92
+                eyeCtx.fill(
+                    Path(ellipseIn: CGRect(x: px - pW * 0.24 - hlR, y: py - pH * 0.24 - hlR, width: hlR * 2, height: hlR * 2)),
+                    with: .color(.white.opacity(hlAlpha))
+                )
+            }
+
+            let lidDrop = (1 - wide) * eyeH * 0.46
+            if lidDrop > 0.3 {
+                eyeCtx.fill(
+                    Path(CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2)),
+                    with: .color(.black)
+                )
             }
         }
     }
 
-    private var mascotWidth: CGFloat {
-        switch state {
-        case .idle: return 92
-        case .swallowing: return 118
-        case .spitting: return 104
-        }
-    }
+    /// Clean B&W comic cat mouth:
+    /// - Sitting open / purring: delicate minimal white 'ω' cat smile
+    /// - Inhaling / swallowing: classic cute B&W cartoon open D-mouth (solid crisp white cavity with soft-gray tongue crescent — zero creepy target rings!)
+    ///   plus dynamic suction wind streaks & particles streaming from the air IN FRONT of the mouth straight in.
+    private static func drawMouthAndSuctionVFX(
+        pose: VoidCatPose,
+        in bodyCtx: GraphicsContext,
+        headCtx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        headCenter: CGPoint
+    ) {
+        let m = CGFloat(pose.mouthOpen)
+        let cx = headCenter.x
+        let cy = headCenter.y
 
-    private var mascotHeight: CGFloat {
-        switch state {
-        case .idle: return 126
-        case .swallowing: return 134
-        case .spitting: return 126
-        }
-    }
-
-    // MARK: - State 1: Idle Peeking Cat (anchored to right edge; mirrored for left edge)
-
-    private func drawPeekingCat(in ctx: inout GraphicsContext, size: CGSize, blink: Bool, earTwitch: Double) {
-        let w = size.width
-        let h = size.height
-
-        // Body & neck peeking from right edge
-        var body = Path()
-        body.move(to: CGPoint(x: w, y: h * 0.96))
-        body.addLine(to: CGPoint(x: w * 0.86, y: h * 0.96))
-        body.addCurve(
-            to: CGPoint(x: w * 0.72, y: h * 0.55),
-            control1: CGPoint(x: w * 0.84, y: h * 0.78),
-            control2: CGPoint(x: w * 0.78, y: h * 0.66)
-        )
-        body.addLine(to: CGPoint(x: w, y: h * 0.42))
-        body.closeSubpath()
-        ctx.fill(body, with: .color(.black))
-
-        // Curled tail peeking upward on lower left
-        var tail = Path()
-        tail.move(to: CGPoint(x: w * 0.88, y: h * 0.90))
-        tail.addCurve(
-            to: CGPoint(x: w * 0.56, y: h * 0.76),
-            control1: CGPoint(x: w * 0.66, y: h * 0.91),
-            control2: CGPoint(x: w * 0.54, y: h * 0.86)
-        )
-        tail.addCurve(
-            to: CGPoint(x: w * 0.66, y: h * 0.68),
-            control1: CGPoint(x: w * 0.56, y: h * 0.70),
-            control2: CGPoint(x: w * 0.62, y: h * 0.67)
-        )
-        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.085, lineCap: .round))
-
-        // Head peeking out
-        let headRect = CGRect(x: w * 0.28, y: h * 0.26, width: w * 0.68, height: h * 0.34)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
-
-        // Left pointed ear (with subtle twitch)
-        var leftEar = Path()
-        leftEar.move(to: CGPoint(x: w * 0.36, y: h * 0.34))
-        leftEar.addLine(to: CGPoint(x: w * 0.30 + CGFloat(earTwitch), y: h * 0.12))
-        leftEar.addLine(to: CGPoint(x: w * 0.56, y: h * 0.28))
-        leftEar.closeSubpath()
-        ctx.fill(leftEar, with: .color(.black))
-
-        // Right pointed ear
-        var rightEar = Path()
-        rightEar.move(to: CGPoint(x: w * 0.66, y: h * 0.27))
-        rightEar.addLine(to: CGPoint(x: w * 0.86, y: h * 0.10))
-        rightEar.addLine(to: CGPoint(x: w * 0.93, y: h * 0.34))
-        rightEar.closeSubpath()
-        ctx.fill(rightEar, with: .color(.black))
-
-        // Deadpan half-closed white eyes
-        if !blink {
-            let leftEye = CGRect(x: w * 0.37, y: h * 0.39, width: w * 0.20, height: h * 0.095)
-            let rightEye = CGRect(x: w * 0.63, y: h * 0.39, width: w * 0.20, height: h * 0.095)
-            ctx.fill(Path(ellipseIn: leftEye), with: .color(.white))
-            ctx.fill(Path(ellipseIn: rightEye), with: .color(.white))
-
-            // Flat deadpan upper eyelids
-            ctx.fill(Path(CGRect(x: w * 0.35, y: h * 0.365, width: w * 0.24, height: h * 0.055)), with: .color(.black))
-            ctx.fill(Path(CGRect(x: w * 0.61, y: h * 0.365, width: w * 0.24, height: h * 0.055)), with: .color(.black))
-
-            // Pupils looking slightly toward the screen
-            let pW = w * 0.065
-            let pH = h * 0.048
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.42, y: h * 0.42, width: pW, height: pH)), with: .color(.black))
-            ctx.fill(Path(ellipseIn: CGRect(x: w * 0.68, y: h * 0.42, width: pW, height: pH)), with: .color(.black))
-        } else {
-            // Closed blink lines
-            var lLine = Path()
-            lLine.move(to: CGPoint(x: w * 0.39, y: h * 0.44))
-            lLine.addLine(to: CGPoint(x: w * 0.55, y: h * 0.44))
-            var rLine = Path()
-            rLine.move(to: CGPoint(x: w * 0.65, y: h * 0.44))
-            rLine.addLine(to: CGPoint(x: w * 0.81, y: h * 0.44))
-            ctx.stroke(lLine, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            ctx.stroke(rLine, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-        }
-
-        // Fine left whiskers
-        let whiskers: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: w * 0.30, y: h * 0.44), CGPoint(x: w * 0.09, y: h * 0.42)),
-            (CGPoint(x: w * 0.30, y: h * 0.48), CGPoint(x: w * 0.07, y: h * 0.49)),
-            (CGPoint(x: w * 0.31, y: h * 0.52), CGPoint(x: w * 0.11, y: h * 0.56)),
-        ]
-        for (a, b) in whiskers {
-            var p = Path()
-            p.move(to: a)
-            p.addLine(to: b)
-            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-        }
-    }
-
-    // MARK: - State 2: Swallowing Cat (startled eyes + rotating spiral void vortex)
-
-    private func drawSwallowingCat(in ctx: inout GraphicsContext, size: CGSize, vortexAngle: Double) {
-        let w = size.width
-        let h = size.height
-
-        // Tall black neck/body
-        var body = Path()
-        body.move(to: CGPoint(x: w * 0.52, y: h * 0.96))
-        body.addCurve(
-            to: CGPoint(x: w * 0.56, y: h * 0.48),
-            control1: CGPoint(x: w * 0.52, y: h * 0.78),
-            control2: CGPoint(x: w * 0.54, y: h * 0.62)
-        )
-        body.addLine(to: CGPoint(x: w * 0.96, y: h * 0.48))
-        body.addCurve(
-            to: CGPoint(x: w * 0.96, y: h * 0.96),
-            control1: CGPoint(x: w * 0.98, y: h * 0.66),
-            control2: CGPoint(x: w * 0.98, y: h * 0.82)
-        )
-        body.closeSubpath()
-        ctx.fill(body, with: .color(.black))
-
-        // Head
-        let headRect = CGRect(x: w * 0.44, y: h * 0.18, width: w * 0.50, height: h * 0.38)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
-
-        // Pointed ears
-        var leftEar = Path()
-        leftEar.move(to: CGPoint(x: w * 0.49, y: h * 0.28))
-        leftEar.addLine(to: CGPoint(x: w * 0.49, y: h * 0.06))
-        leftEar.addLine(to: CGPoint(x: w * 0.66, y: h * 0.21))
-        leftEar.closeSubpath()
-        ctx.fill(leftEar, with: .color(.black))
-
-        var rightEar = Path()
-        rightEar.move(to: CGPoint(x: w * 0.74, y: h * 0.21))
-        rightEar.addLine(to: CGPoint(x: w * 0.89, y: h * 0.05))
-        rightEar.addLine(to: CGPoint(x: w * 0.92, y: h * 0.29))
-        rightEar.closeSubpath()
-        ctx.fill(rightEar, with: .color(.black))
-
-        // Startled wide white circular eyes
-        let lEye = CGRect(x: w * 0.48, y: h * 0.28, width: w * 0.17, height: h * 0.13)
-        let rEye = CGRect(x: w * 0.68, y: h * 0.28, width: w * 0.17, height: h * 0.13)
-        ctx.fill(Path(ellipseIn: lEye), with: .color(.white))
-        ctx.fill(Path(ellipseIn: rEye), with: .color(.white))
-
-        // Small startled pupils looking toward the vortex
-        let pSize = w * 0.055
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.515, y: h * 0.325, width: pSize, height: pSize)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.715, y: h * 0.325, width: pSize, height: pSize)), with: .color(.black))
-
-        // Right-side whiskers
-        let rightWhiskers: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: w * 0.88, y: h * 0.38), CGPoint(x: w * 0.99, y: h * 0.35)),
-            (CGPoint(x: w * 0.89, y: h * 0.42), CGPoint(x: w * 0.99, y: h * 0.42)),
-        ]
-        for (a, b) in rightWhiskers {
-            var p = Path()
-            p.move(to: a)
-            p.addLine(to: b)
-            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-        }
-
-        // Rotating Spiral Void Vortex Mouth
-        let center = CGPoint(x: w * 0.53, y: h * 0.55)
-        let outerR = w * 0.25
-
-        // Outer white glow ring
-        let outerCircle = CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)
-        ctx.fill(Path(ellipseIn: outerCircle), with: .color(.white))
-        ctx.stroke(Path(ellipseIn: outerCircle), with: .color(.black.opacity(0.28)), style: StrokeStyle(lineWidth: 1.5))
-
-        // Concentric rotating spiral rings
-        var rotatedCtx = ctx
-        rotatedCtx.translateBy(x: center.x, y: center.y)
-        rotatedCtx.rotate(by: Angle(degrees: vortexAngle))
-
-        for ring in 0..<4 {
-            let frac = 1.0 - Double(ring) * 0.22
-            let r = outerR * CGFloat(frac)
-            var spiralArc = Path()
-            spiralArc.addArc(
-                center: .zero,
-                radius: r,
-                startAngle: .degrees(Double(ring) * 45),
-                endAngle: .degrees(Double(ring) * 45 + 260),
-                clockwise: false
+        // Clean, cute minimal 'ω' cat mouth when sitting out (shelf open) or purring
+        let sitSmile = smoothstep(0.55, 0.92, CGFloat(pose.emerge))
+        let smileStrength = max(sitSmile * 0.92, CGFloat(max(0, (pose.purr - 0.45) / 0.35)))
+        if smileStrength > 0.05 && m < 0.20 {
+            let alpha = Double(min(1, smileStrength)) * Double(1 - smoothstep(0.08, 0.20, m))
+            let my = cy + h * 0.064
+            let mx = cx - w * 0.015
+            var smile = Path()
+            smile.move(to: CGPoint(x: mx - w * 0.048, y: my - h * 0.003))
+            smile.addQuadCurve(
+                to: CGPoint(x: mx, y: my - h * 0.002),
+                control: CGPoint(x: mx - w * 0.024, y: my + h * 0.022)
             )
-            rotatedCtx.stroke(
-                spiralArc,
-                with: .color(.black.opacity(0.35 + Double(ring) * 0.18)),
-                style: StrokeStyle(lineWidth: max(1.8, 3.4 - CGFloat(ring) * 0.4), lineCap: .round)
+            smile.addQuadCurve(
+                to: CGPoint(x: mx + w * 0.048, y: my - h * 0.003),
+                control: CGPoint(x: mx + w * 0.024, y: my + h * 0.022)
+            )
+            headCtx.stroke(
+                smile,
+                with: .color(.white.opacity(0.88 * alpha)),
+                style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
+            )
+            if m <= 0.10 { return }
+        }
+
+        // Open mouth for inhaling / swallowing (smoothly opens from small cute 'D' to wide PopCat comic maw)
+        let v = smoothstep(0.18, 0.95, m)
+        guard v > 0.03 else { return }
+
+        // Small, low, genuinely cute rounded cat mouth well below the eyes (ZERO uncanny vampire grin!)
+        let mouthCenter = CGPoint(
+            x: cx - w * lerp(0.015, 0.025, v),
+            y: cy + h * lerp(0.078, 0.095, v)
+        )
+        let rx = w * lerp(0.026, 0.058, v)
+        let ry = h * lerp(0.018, 0.044, v)
+
+        let mouthRect = CGRect(
+            x: mouthCenter.x - rx,
+            y: mouthCenter.y - ry,
+            width: rx * 2,
+            height: ry * 2
+        )
+        let mouthPath = Path(ellipseIn: mouthRect)
+        let mouthAlpha = Double(min(1, v * 1.4))
+
+        // Soft warm-rose cat mouth interior (super cute on pure-black cat, zero sticker outline)
+        headCtx.fill(mouthPath, with: .color(Color(red: 0.48, green: 0.19, blue: 0.25).opacity(mouthAlpha)))
+
+        var inner = headCtx
+        inner.clip(to: mouthPath)
+        let tongueRect = CGRect(
+            x: mouthCenter.x - rx * 0.85,
+            y: mouthCenter.y + ry * 0.05,
+            width: rx * 1.70,
+            height: ry * 1.30
+        )
+        inner.fill(
+            Path(ellipseIn: tongueRect),
+            with: .color(Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha))
+        )
+
+        // Suction airflow wind streaks & motes IN THE AIR IN FRONT OF THE MOUTH (to the left in canonical coords — never covering the face!)
+        let windIntensity = smoothstep(0.35, 0.95, m)
+        guard windIntensity > 0.04 else { return }
+        let suction = pose.suctionPhase
+        let intakePt = CGPoint(x: mouthCenter.x - rx * 0.95, y: mouthCenter.y + ry * 0.08)
+
+        // 5 sleek curved comic airflow streaks rushing from outside into intakePt
+        for i in 0..<5 {
+            let phase = CGFloat((suction * 1.2 + Double(i) / 5.0).truncatingRemainder(dividingBy: 1.0))
+            let eased = phase * phase
+            // Narrow horizontal fan strictly IN FRONT of the mouth (angles around pi = straight left)
+            let fanAngle = CGFloat.pi + CGFloat(i - 2) * 0.22
+            let maxDist = w * 0.46
+            let minDist = w * 0.04
+
+            let headDist = lerp(maxDist, minDist, eased)
+            let tailDist = min(maxDist * 1.05, headDist + w * lerp(0.18, 0.06, eased))
+
+            let startPt = CGPoint(
+                x: intakePt.x + cos(fanAngle) * tailDist,
+                y: intakePt.y + sin(fanAngle) * tailDist * 0.85
+            )
+            let endPt = CGPoint(
+                x: intakePt.x + cos(fanAngle) * headDist,
+                y: intakePt.y + sin(fanAngle) * headDist * 0.85
+            )
+            let midAngle = fanAngle + (fanAngle > .pi ? -0.10 : 0.10) * (1 - eased)
+            let midDist = (tailDist + headDist) * 0.5
+            let ctrlPt = CGPoint(
+                x: intakePt.x + cos(midAngle) * midDist,
+                y: intakePt.y + sin(midAngle) * midDist * 0.85
+            )
+
+            var wind = Path()
+            wind.move(to: startPt)
+            wind.addQuadCurve(to: endPt, control: ctrlPt)
+
+            let alpha = Double(sin(phase * .pi)) * Double(windIntensity)
+            let strokeW = lerp(1.1, 2.0, 1 - eased)
+            headCtx.stroke(
+                wind,
+                with: .color(.black.opacity(alpha * 0.48)),
+                style: StrokeStyle(lineWidth: strokeW + 1.2, lineCap: .round)
+            )
+            headCtx.stroke(
+                wind,
+                with: .color(.white.opacity(alpha * 0.90)),
+                style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
             )
         }
 
-        // Pitch-black center singularity
-        let coreR = outerR * 0.42
-        rotatedCtx.fill(
-            Path(ellipseIn: CGRect(x: -coreR, y: -coreR, width: coreR * 2, height: coreR * 2)),
-            with: .color(.black)
-        )
-
-        // Kinetic suction speed lines on the left side
-        let speedLines: [(CGPoint, CGPoint)] = [
-            (CGPoint(x: w * 0.08, y: h * 0.36), CGPoint(x: w * 0.25, y: h * 0.44)),
-            (CGPoint(x: w * 0.04, y: h * 0.52), CGPoint(x: w * 0.21, y: h * 0.54)),
-            (CGPoint(x: w * 0.09, y: h * 0.72), CGPoint(x: w * 0.26, y: h * 0.65)),
-            (CGPoint(x: w * 0.22, y: h * 0.24), CGPoint(x: w * 0.34, y: h * 0.34)),
-        ]
-        for (a, b) in speedLines {
-            var p = Path()
-            p.move(to: a)
-            p.addLine(to: b)
-            ctx.stroke(p, with: .color(.black.opacity(0.75)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-        }
-    }
-
-    // MARK: - State 3: Sitting Spitting Cat (pointed ears, curled tail, wide eyes, tiny 'o' mouth)
-
-    private func drawSittingSpittingCat(in ctx: inout GraphicsContext, size: CGSize) {
-        let w = size.width
-        let h = size.height
-
-        // Curled upright tail on the right side
-        var tail = Path()
-        tail.move(to: CGPoint(x: w * 0.70, y: h * 0.86))
-        tail.addCurve(
-            to: CGPoint(x: w * 0.90, y: h * 0.60),
-            control1: CGPoint(x: w * 0.86, y: h * 0.86),
-            control2: CGPoint(x: w * 0.94, y: h * 0.74)
-        )
-        tail.addCurve(
-            to: CGPoint(x: w * 0.82, y: h * 0.50),
-            control1: CGPoint(x: w * 0.89, y: h * 0.52),
-            control2: CGPoint(x: w * 0.84, y: h * 0.49)
-        )
-        ctx.stroke(tail, with: .color(.black), style: StrokeStyle(lineWidth: w * 0.068, lineCap: .round))
-
-        // Sitting body silhouette
-        var body = Path()
-        body.move(to: CGPoint(x: w * 0.36, y: h * 0.90))
-        body.addCurve(
-            to: CGPoint(x: w * 0.40, y: h * 0.52),
-            control1: CGPoint(x: w * 0.32, y: h * 0.76),
-            control2: CGPoint(x: w * 0.35, y: h * 0.60)
-        )
-        body.addLine(to: CGPoint(x: w * 0.68, y: h * 0.52))
-        body.addCurve(
-            to: CGPoint(x: w * 0.76, y: h * 0.90),
-            control1: CGPoint(x: w * 0.74, y: h * 0.64),
-            control2: CGPoint(x: w * 0.78, y: h * 0.80)
-        )
-        body.closeSubpath()
-        ctx.fill(body, with: .color(.black))
-
-        // Cute front paws
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.34, y: h * 0.86, width: w * 0.14, height: h * 0.065)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.48, y: h * 0.86, width: w * 0.14, height: h * 0.065)), with: .color(.black))
-
-        // Head
-        let headRect = CGRect(x: w * 0.28, y: h * 0.28, width: w * 0.46, height: h * 0.30)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(.black))
-
-        // Pointed triangular ears
-        var leftEar = Path()
-        leftEar.move(to: CGPoint(x: w * 0.33, y: h * 0.34))
-        leftEar.addLine(to: CGPoint(x: w * 0.35, y: h * 0.14))
-        leftEar.addLine(to: CGPoint(x: w * 0.49, y: h * 0.30))
-        leftEar.closeSubpath()
-        ctx.fill(leftEar, with: .color(.black))
-
-        var rightEar = Path()
-        rightEar.move(to: CGPoint(x: w * 0.53, y: h * 0.30))
-        rightEar.addLine(to: CGPoint(x: w * 0.66, y: h * 0.14))
-        rightEar.addLine(to: CGPoint(x: w * 0.69, y: h * 0.34))
-        rightEar.closeSubpath()
-        ctx.fill(rightEar, with: .color(.black))
-
-        // Wide innocent oval white eyes
-        let lEye = CGRect(x: w * 0.33, y: h * 0.37, width: w * 0.13, height: h * 0.11)
-        let rEye = CGRect(x: w * 0.51, y: h * 0.37, width: w * 0.13, height: h * 0.11)
-        ctx.fill(Path(ellipseIn: lEye), with: .color(.white))
-        ctx.fill(Path(ellipseIn: rEye), with: .color(.white))
-
-        // Pupils looking toward the cards on the left
-        let pW = w * 0.052
-        let pH = h * 0.055
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.355, y: h * 0.40, width: pW, height: pH)), with: .color(.black))
-        ctx.fill(Path(ellipseIn: CGRect(x: w * 0.535, y: h * 0.40, width: pW, height: pH)), with: .color(.black))
-
-        // Tiny round 'o' mouth
-        let mouthRect = CGRect(x: w * 0.40, y: h * 0.495, width: w * 0.075, height: h * 0.055)
-        ctx.fill(Path(ellipseIn: mouthRect), with: .color(.white))
-        ctx.fill(Path(ellipseIn: mouthRect.insetBy(dx: 2.0, dy: 2.0)), with: .color(.black))
-
-        // Little puff dots floating out from the 'o' mouth toward the cards
-        let dots: [(CGFloat, CGFloat, CGFloat)] = [
-            (0.24, 0.52, 2.6),
-            (0.18, 0.49, 2.2),
-            (0.14, 0.54, 1.9),
-            (0.10, 0.51, 1.6),
-        ]
-        for (dx, dy, r) in dots {
-            ctx.fill(
-                Path(ellipseIn: CGRect(x: w * dx - r, y: h * dy - r, width: r * 2, height: r * 2)),
-                with: .color(.black.opacity(0.65))
+        // 6 small crisp air-suction particles rushing into the mouth from outside
+        for i in 0..<6 {
+            let phase = CGFloat((suction * 1.45 + Double(i) / 6.0).truncatingRemainder(dividingBy: 1.0))
+            let eased = phase * phase
+            let fanAngle = CGFloat.pi + CGFloat((i % 5) - 2) * 0.24
+            let dist = lerp(w * 0.44, w * 0.03, eased)
+            let pt = CGPoint(
+                x: intakePt.x + cos(fanAngle) * dist,
+                y: intakePt.y + sin(fanAngle) * dist * 0.85
+            )
+            let r = lerp(2.1, 0.8, eased) * windIntensity
+            let alpha = Double(sin(phase * .pi)) * Double(windIntensity)
+            headCtx.fill(
+                Path(ellipseIn: CGRect(x: pt.x - r - 0.5, y: pt.y - r - 0.5, width: (r + 0.5) * 2, height: (r + 0.5) * 2)),
+                with: .color(.black.opacity(alpha * 0.45))
+            )
+            headCtx.fill(
+                Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
+                with: .color(.white.opacity(alpha * 0.92))
             )
         }
     }
