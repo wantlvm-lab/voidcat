@@ -208,7 +208,7 @@ final class VoidCatRigController: ObservableObject {
             // Trigger burp ONLY on the first moment VoidCat reaches 6 items (not on 7th+ or open/close)
             if itemCount >= 6 && !hasBurpedForFull {
                 hasBurpedForFull = true
-                burpAt = gulpAt + 0.34
+                burpAt = gulpAt + 0.18
             }
         } else if lastSwallowTrigger == nil && itemCount >= 6 {
             // Already >= 6 on app launch: mark as already burped so it doesn't fire unexpectedly
@@ -301,6 +301,8 @@ final class VoidCatRigController: ObservableObject {
         let burpDuration = 2.20
         let burpT: Double = (!headless && sinceBurp >= 0 && sinceBurp < burpDuration) ? (sinceBurp / burpDuration) : 0.0
         let isBurping = burpT > 0.0
+        let isBurpPending = !headless && burpAt > 0 && clock >= gulpAt && clock < burpAt
+        let isBurpLocked = isBurpPending || isBurping
         let sinceDigest = clock - digestAt
         let digestDuration = 1.25
         let digestT: Double = (!headless && sinceDigest >= 0 && sinceDigest < digestDuration) ? (sinceDigest / digestDuration) : 0.0
@@ -312,8 +314,8 @@ final class VoidCatRigController: ObservableObject {
         if isDigesting {
             // Satisfied digestion pose: stay comfortably visible while slimming down & squinting happily
             emergeTarget = 0.56
-        } else if isBurping {
-            // Uninterruptible full-belly burp: stay comfortably leaned out so the whole burp plays cleanly!
+        } else if isBurpLocked {
+            // Uninterruptible gulp -> burp sequence: stay steadily leaned out with zero default/idle animation in between!
             emergeTarget = shelfOpen ? 1.0 : 0.62
         } else if shelfOpen {
             emergeTarget = 1.0
@@ -327,11 +329,11 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = basePeek + 0.52 * farPeek
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = (isBurping || isDigesting) ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
-        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurping && !isDigesting) ? oppositeEdgeEffort : 0.0
+        pawReach.target = (isBurpLocked || isDigesting) ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
+        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurpLocked && !isDigesting) ? oppositeEdgeEffort : 0.0
 
-        if isBurping {
-            eyeWide.target = 0.65
+        if isBurpLocked {
+            eyeWide.target = isBurpPending ? 0.85 : 0.65
         } else if swallowing || isSuckingBack || isSpittingOut {
             eyeWide.target = 1.0
         } else if shelfOpen {
@@ -341,7 +343,7 @@ final class VoidCatRigController: ObservableObject {
         } else {
             eyeWide.target = max(0.35 * proximity.target, 0.55 * farPeek)
         }
-        earPerk.target = isBurping
+        earPerk.target = isBurpLocked
             ? 0.55
             : min(
                 1.2,
@@ -355,6 +357,9 @@ final class VoidCatRigController: ObservableObject {
         var mouthTarget = 0.0
         if isDigesting {
             // Digestion: mouth stays happily closed (:3), never opens to suck!
+            mouthTarget = 0.0
+        } else if isBurpPending {
+            // Brief closed gulp right before burp (no other mouth motion)
             mouthTarget = 0.0
         } else if isBurping {
             // Uninterruptible 2.2s satisfied burp: gentle round 'o' mouth with soft two-beat puff
@@ -385,7 +390,7 @@ final class VoidCatRigController: ObservableObject {
         var tilt = 0.0
         if hovered { tilt += -6 }
         tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1)
-        if !isBurping { tilt += -9.0 * farPeek } // crane curiously toward distant mouse
+        if !isBurpLocked { tilt += -9.0 * farPeek } // crane curiously toward distant mouse
         if swallowing { tilt += 5 }
         if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
         if purr.value > 0.1 { tilt += 4 * purr.value }
