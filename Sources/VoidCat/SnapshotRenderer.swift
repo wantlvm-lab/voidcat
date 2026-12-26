@@ -93,6 +93,56 @@ enum SnapshotRenderer {
 
         // 5. Distance poses comparison strip: Idle / Near / Far / Open
         try renderDistanceStrip(to: outputDir.appendingPathComponent("05_distance_poses.png"))
+        try renderBellyAndBurpStrip(to: outputDir.appendingPathComponent("06_belly_and_burp.png"))
+    }
+
+    private static func renderBellyAndBurpStrip(to url: URL) throws {
+        let samples: [(String, VoidCatPose)] = [
+            ("0 items (Slim)", VoidCatPose(emerge: 0.65, belly: 0.0, eyeWide: 0.85, pupilX: -0.5)),
+            ("3 items (Plump)", VoidCatPose(emerge: 0.65, belly: 0.50, eyeWide: 0.85, pupilX: -0.5)),
+            ("6+ (Max Round)", VoidCatPose(emerge: 0.65, belly: 1.0, eyeWide: 0.90, pupilX: -0.5)),
+            ("Full Burp!", VoidCatPose(emerge: 0.68, belly: 1.15, eyeWide: 0.60, purr: 0.92, mouthOpen: 0.42, pupilX: -0.3, burpProgress: 0.48)),
+        ]
+        let strip = HStack(spacing: 14) {
+            ForEach(Array(samples.enumerated()), id: \.offset) { _, item in
+                VStack(spacing: 8) {
+                    Text(item.0)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color(white: 0.20))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.92)))
+                    ZStack(alignment: .leading) {
+                        VStack(spacing: 0) {
+                            Color(red: 0.89, green: 0.92, blue: 0.96)
+                            Color(red: 0.14, green: 0.15, blue: 0.18)
+                        }
+                        Canvas { context, size in
+                            VoidCatArtist.draw(pose: item.1, in: &context, size: size)
+                        }
+                        .scaleEffect(x: -1, y: 1)
+                        .shadow(color: Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
+                        .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                    }
+                    .frame(width: CatPointerTracker.slotWidth + 10, height: CatPointerTracker.slotHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.12), lineWidth: 1))
+                }
+            }
+        }
+        .padding(18)
+        .background(Color(red: 0.95, green: 0.96, blue: 0.98))
+
+        let renderer = ImageRenderer(content: strip)
+        renderer.scale = 2.0
+        guard let cg = renderer.cgImage else {
+            throw NSError(domain: "VoidCatSnapshot", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to render belly strip"])
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to encode belly strip"])
+        }
+        try data.write(to: url)
     }
 
     private static func renderDistanceStrip(to url: URL) throws {

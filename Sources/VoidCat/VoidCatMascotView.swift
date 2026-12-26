@@ -67,6 +67,7 @@ struct VoidCatPose {
     var effort: Double = 0
     var pawAimY: Double = 0
     var strainPhase: Double = 0
+    var burpProgress: Double = 0
     var squashX: Double = 1
     var squashY: Double = 1
     var belly: Double = 0
@@ -98,6 +99,7 @@ final class VoidCatRigController: ObservableObject {
     var swallowPulse = false
     var hovered = false
     var edgeSide: VoidEdgeSide = .right
+    var itemCount: Int = 0
 
     private var emerge = RigSpring(0.24)
     private var pawReach = RigSpring(0)
@@ -127,6 +129,8 @@ final class VoidCatRigController: ObservableObject {
     private var lastShelfOpen: Bool?
     private var gulpAt: Double = -10
     private var spitAt: Double = -10
+    private var suckAt: Double = -10
+    private var burpAt: Double = -10
 
     // Petting detection
     private var lastHoverPoint: CGPoint?
@@ -184,15 +188,28 @@ final class VoidCatRigController: ObservableObject {
             gulpAt = clock
             squash.velocity += 5.0
             belly.velocity += 9.0
+            // Cute satisfied burp when VoidCat is full (>= 6 items; storage itself is unlimited!)
+            if itemCount >= 6 {
+                burpAt = clock + 0.34
+            }
         }
         lastSwallowTrigger = swallowTrigger
 
         if let prev = lastShelfOpen, shelfOpen != prev {
             if shelfOpen {
-                spitAt = clock
-                squash.velocity -= 4.0
+                if itemCount > 0 {
+                    spitAt = clock
+                    squash.velocity -= 4.8
+                }
             } else {
-                squash.velocity += 3.0
+                if itemCount > 0 {
+                    suckAt = clock
+                    gulpAt = clock + 0.34
+                    if itemCount >= 6 {
+                        burpAt = clock + 0.48
+                    }
+                }
+                squash.velocity += 3.2
             }
         }
         lastShelfOpen = shelfOpen
@@ -239,11 +256,26 @@ final class VoidCatRigController: ObservableObject {
         }
         let swallowing = swallowPulse || dragTargeted || approach > 0.05
 
+        let sinceGulp = clock - gulpAt
+        let sinceSpit = clock - spitAt
+        let sinceSuck = clock - suckAt
+        let sinceBurp = clock - burpAt
+        let isSuckingBack = !headless && !shelfOpen && sinceSuck >= 0 && sinceSuck < 0.34
+        let isSpittingOut = !headless && shelfOpen && sinceSpit >= 0 && sinceSpit < 0.38
+        let burpDuration = 0.88
+        let burpT: Double = (!headless && sinceBurp >= 0 && sinceBurp < burpDuration) ? (sinceBurp / burpDuration) : 0.0
+        let isBurping = burpT > 0.0
+
         // Targets ---------------------------------------------------------
         let basePeek = 0.24
         var emergeTarget: Double
         if shelfOpen {
             emergeTarget = 1.0
+        } else if isSuckingBack {
+            // Stay leaned out while sucking orbiting miniatures back into the mouth!
+            emergeTarget = 0.86
+        } else if isBurping {
+            emergeTarget = max(0.46, basePeek + 0.52 * farPeek)
         } else if swallowing {
             emergeTarget = 0.62
         } else {
@@ -251,13 +283,10 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = basePeek + 0.52 * farPeek
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = shelfOpen ? 0.85 : (swallowing ? 0.0 : farPeek)
-        effort.target = (!shelfOpen && !swallowing) ? oppositeEdgeEffort : 0.0
+        pawReach.target = shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek)
+        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurping) ? oppositeEdgeEffort : 0.0
 
-        let sinceGulp = clock - gulpAt
-        let sinceSpit = clock - spitAt
-
-        if swallowing {
+        if swallowing || isSuckingBack || isSpittingOut {
             eyeWide.target = 1.0
         } else if shelfOpen {
             eyeWide.target = 1.0
@@ -271,18 +300,31 @@ final class VoidCatRigController: ObservableObject {
             (hovered ? 0.8 : 0)
                 + proximity.target * 0.5
                 + farPeek * 0.75
-                + (swallowing ? 1.0 : 0)
+                + ((swallowing || isSuckingBack) ? 1.0 : 0)
                 + (shelfOpen ? 0.35 : 0)
+                + (isBurping ? 0.45 : 0)
         )
 
         var mouthTarget = 0.0
-        if shelfOpen && sinceSpit < 0.28 { mouthTarget = 0.28 * (1 - sinceSpit / 0.28) }
+        if isSpittingOut {
+            // Open mouth wide to spit miniatures onto the orbit, then close smoothly
+            let p = sinceSpit / 0.38
+            mouthTarget = max(mouthTarget, 0.92 * sin(min(1.0, p) * .pi))
+        }
+        if isSuckingBack {
+            // Wide suction mouth while pulling miniatures back in
+            mouthTarget = max(mouthTarget, 0.96)
+        }
+        if isBurping && burpT < 0.58 {
+            // Cute little round 'o' burp mouth
+            mouthTarget = max(mouthTarget, 0.44 * sin((burpT / 0.58) * .pi))
+        }
         if approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
         if dragTargeted || swallowPulse { mouthTarget = 1.0 }
-        if sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
+        if sinceGulp >= 0 && sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
         mouth.target = mouthTarget
 
-        purr.target = clock < purrUntil ? 1 : 0
+        purr.target = (clock < purrUntil || (isBurping && burpT < 0.72)) ? 1 : 0
 
         // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
         var tilt = 0.0
@@ -320,7 +362,12 @@ final class VoidCatRigController: ObservableObject {
             dragTilt.target = Self.clamp(Double(CatPointerTracker.verticalDragVelocity) / 2.2, -9, 9)
         }
 
-        belly.target = sinceGulp < 0.28 ? 1 : 0
+        // Belly roundness grows with stored items and caps at max roundness at 6 items (storage itself is unlimited!)
+        let fullness = min(Double(itemCount), 6.0) / 6.0
+        let restingFullness = (shelfOpen && sinceSpit > 0.14) ? (fullness * 0.35) : fullness
+        let gulpBoost = (sinceGulp >= 0 && sinceGulp < 0.28) ? 0.32 : 0.0
+        let burpBoost = isBurping ? (0.28 * sin(min(1.0, burpT / 0.55) * .pi)) : 0.0
+        belly.target = restingFullness + gulpBoost + burpBoost
 
         // Integrate -------------------------------------------------------
         if headless {
@@ -378,6 +425,7 @@ final class VoidCatRigController: ObservableObject {
         pose.effort = Self.clamp(effort.value, 0, 1)
         pose.pawAimY = Self.clamp(pupilY.value, -1, 1)
         pose.strainPhase = headless ? 0.25 : clock
+        pose.burpProgress = burpT
         let s = Self.clamp(squash.value, -0.25, 0.3)
         pose.squashX = 1 + s * 0.8 - purr.value * 0.02
         pose.squashY = 1 - s + purr.value * 0.03
@@ -444,6 +492,7 @@ struct VoidCatMascotView: View {
                     rig.dragTargeted = dragTargeted
                     rig.swallowPulse = swallowPulse
                     rig.edgeSide = edgeSide
+                    rig.itemCount = itemCount
                     return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger)
                 }()
                 Canvas { context, size in
@@ -503,6 +552,7 @@ struct VoidCatMascotView: View {
         rig.dragTargeted = dragTargeted
         rig.swallowPulse = swallowPulse
         rig.edgeSide = edgeSide
+        rig.itemCount = itemCount
     }
 }
 
@@ -576,25 +626,27 @@ enum VoidCatArtist {
         lean: CGFloat,
         headCenter: CGPoint
     ) {
-        let belly = CGFloat(pose.belly)
-        let bellyBulge = belly * w * 0.06
+        let belly = CGFloat(min(max(pose.belly, 0), 1.35))
+        // Noticeable, adorable round belly growth from 0 -> 6 items (max roundness at belly == 1.0)
+        let bellyBulge = belly * w * 0.20
+        let bellyDrop = belly * h * 0.075
 
         let throatTop = CGPoint(x: headCenter.x - w * 0.10, y: headCenter.y + h * 0.08)
         let napeTop = CGPoint(x: headCenter.x + w * 0.15, y: headCenter.y + h * 0.03)
         let offEdgeX = w + 38.0
 
-        // Smooth rounded chest & belly leaning outward from the bezel, sweeping back into the screen edge
+        // Smooth rounded chest & chubby belly leaning outward from the bezel, sweeping back into the screen edge
         let chestCtrl1 = CGPoint(
-            x: lerp(headCenter.x - w * 0.06, headCenter.x - w * 0.16, lean) - bellyBulge,
-            y: lerp(headCenter.y + h * 0.20, headCenter.y + h * 0.25, lean)
+            x: lerp(headCenter.x - w * 0.06, headCenter.x - w * 0.16, lean) - bellyBulge * 0.75,
+            y: lerp(headCenter.y + h * 0.20, headCenter.y + h * 0.25, lean) + bellyDrop * 0.25
         )
         let chestCtrl2 = CGPoint(
-            x: lerp(w * 0.68, w * 0.36, lean) - bellyBulge * 1.4,
-            y: lerp(h * 0.74, h * 0.80, lean)
+            x: lerp(w * 0.68, w * 0.36, lean) - bellyBulge * 1.35,
+            y: lerp(h * 0.74, h * 0.80, lean) + bellyDrop
         )
         let bellyEdgeBottom = CGPoint(
             x: offEdgeX,
-            y: lerp(h * 0.88, h * 0.90, lean)
+            y: min(h * 0.97, lerp(h * 0.88, h * 0.90, lean) + bellyDrop * 0.70)
         )
 
         // Smooth, natural convex back curve into the bezel (no upward fin/spike)
@@ -1022,8 +1074,29 @@ enum VoidCatArtist {
             with: .color(Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha))
         )
 
-        // Suction airflow wind streaks & motes IN THE AIR IN FRONT OF THE MOUTH (to the left in canonical coords — never covering the face!)
-        let windIntensity = smoothstep(0.35, 0.95, m)
+        // Cute floating burp bubbles drifting up from the mouth when full (>= 6 items)!
+        let burpT = CGFloat(pose.burpProgress)
+        if burpT > 0.02 && burpT < 0.98 {
+            let fade = Double(sin(burpT * .pi))
+            let specs: [(dx: CGFloat, dy: CGFloat, r: CGFloat, lag: CGFloat)] = [
+                (-w * 0.12, -h * 0.08, 3.6, 0.00),
+                (-w * 0.19, -h * 0.18, 5.2, 0.12),
+                (-w * 0.14, -h * 0.26, 2.8, 0.22),
+            ]
+            for s in specs {
+                let t = max(0, min(1, (burpT - s.lag) / max(0.01, 1 - s.lag)))
+                guard t > 0.02 else { continue }
+                let bx = mouthCenter.x + s.dx * (0.45 + 0.85 * t)
+                let by = mouthCenter.y + s.dy * (0.35 + 0.95 * t)
+                let r = s.r * (0.65 + 0.45 * sin(t * .pi))
+                let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
+                bodyCtx.fill(bubble, with: .color(Color.white.opacity(0.28 * fade)))
+                bodyCtx.stroke(bubble, with: .color(Color.white.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.3))
+            }
+        }
+
+        // Suction airflow wind streaks & motes IN THE AIR IN FRONT OF THE MOUTH (suppressed during burp)
+        let windIntensity = burpT > 0.02 ? 0 : smoothstep(0.45, 0.95, m)
         guard windIntensity > 0.04 else { return }
         let suction = pose.suctionPhase
         let intakePt = CGPoint(x: mouthCenter.x - rx * 0.95, y: mouthCenter.y + ry * 0.08)

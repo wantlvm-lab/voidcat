@@ -80,7 +80,7 @@ final class EdgePanelController {
     /// Whether the panel currently has the expanded frame (may lag behind isShelfOpen while closing).
     private var frameIsExpanded = false
     private var pendingShrink: DispatchWorkItem?
-    private let closeAnimationDuration: TimeInterval = 0.32
+    private let closeAnimationDuration: TimeInterval = 0.46
     private let outsideClickMonitor = GlobalEventMonitorBox()
     private let scrollMonitor = GlobalEventMonitorBox()
     /// Accumulated scroll delta for the orbit carousel (trackpads send many small deltas).

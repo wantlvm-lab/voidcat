@@ -92,6 +92,14 @@ enum OrbitLayout {
         )
     }
 
+    /// Approximate screen-space mouth point of the leaning-out cat so items visibly spit out of & suck into its mouth.
+    static func mouthPoint(catCenter: CGPoint, isRight: Bool) -> CGPoint {
+        CGPoint(
+            x: catCenter.x + (isRight ? -8 : 8),
+            y: catCenter.y - 4
+        )
+    }
+
     static func point(slot: Int, visibleCount: Int, catCenter: CGPoint, isRight: Bool) -> CGPoint {
         let list = angles(for: visibleCount)
         guard slot < list.count else { return catCenter }
@@ -222,7 +230,7 @@ struct EdgeShelfRootView: View {
                 reveal.revealed = false
             }
             reveal.suckBackTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 340_000_000)
+                try? await Task.sleep(nanoseconds: 440_000_000)
                 guard !Task.isCancelled else { return }
                 reveal.suckingBack = false
             }
@@ -402,11 +410,14 @@ struct EdgeShelfRootView: View {
         revealed: Bool
     ) -> some View {
         let target = OrbitLayout.point(slot: entry.slot, visibleCount: visibleCount, catCenter: catCenter, isRight: isRight)
+        let mouth = OrbitLayout.mouthPoint(catCenter: catCenter, isRight: isRight)
         let hovered = orbit.hoveredID == entry.item.id && revealed
-        let position = revealed ? target : catCenter
-        let scale: CGFloat = revealed ? (hovered ? 1.32 : 1.0) : 0.15
+        let position = revealed ? target : mouth
+        let scale: CGFloat = revealed ? (hovered ? 1.32 : 1.0) : 0.08
         let tilt: Double = revealed && !hovered ? OrbitLayout.tilt(slot: entry.slot) : 0
-        let delay = Double(entry.slot) * 0.035
+        let delay = revealed
+            ? Double(entry.slot) * 0.042
+            : Double(max(0, visibleCount - 1 - entry.slot)) * 0.030
 
         return OrbitMiniatureView(item: entry.item, store: store, hovered: hovered)
             .rotationEffect(.degrees(tilt))
