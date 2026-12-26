@@ -37,8 +37,8 @@ final class OrbitUIState: ObservableObject {
 final class OrbitRevealState: ObservableObject {
     /// Headless snapshots (ImageRenderer) never run onAppear, so start fully revealed there.
     @Published var revealed: Bool = CatPointerTracker.headless
-    /// True while the miniatures fly back into the mouth after closing (live app only).
-    @Published var suckingBack: Bool = false
+    /// Stays true continuously from open through the end of suck-back so SwiftUI never unmounts & remounts orbitLayer on close.
+    @Published var layerMounted: Bool = CatPointerTracker.headless
     var suckBackTask: Task<Void, Never>? = nil
 }
 
@@ -158,11 +158,13 @@ struct EdgeShelfRootView: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
 
-                if !store.items.isEmpty && (store.isShelfOpen || reveal.suckingBack) {
+                if !store.items.isEmpty && reveal.layerMounted {
                     orbitLayer(catCenter: catCenter)
+                        .zIndex(reveal.revealed ? 10 : 1)
                 }
 
                 mascotInteractiveZone
+                    .zIndex(5)
                     .frame(width: OrbitLayout.catSlotWidth, height: OrbitLayout.catSlotHeight)
                     .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - catCenter.x }
                     .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
@@ -177,6 +179,7 @@ struct EdgeShelfRootView: View {
         }
         .background(Color.clear)
         .onAppear {
+            reveal.layerMounted = store.isShelfOpen
             reveal.revealed = store.isShelfOpen
             if store.isShelfOpen && store.items.isEmpty {
                 scheduleEmptyHint()
@@ -209,34 +212,39 @@ struct EdgeShelfRootView: View {
     private func handleShelfOpenChange(_ open: Bool) {
         if open {
             reveal.suckBackTask?.cancel()
-            reveal.suckingBack = false
             orbit.orbitOffset = 0
             if store.items.isEmpty {
                 scheduleEmptyHint()
             }
             guard !CatPointerTracker.headless else {
+                reveal.layerMounted = true
                 reveal.revealed = true
                 return
             }
             reveal.revealed = false
+            reveal.layerMounted = true
             DispatchQueue.main.async {
-                withAnimation(.spring(response: 0.40, dampingFraction: 0.70)) {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
                     reveal.revealed = true
                 }
             }
         } else {
             emptyHint.cancel()
             reveal.suckBackTask?.cancel()
-            if !CatPointerTracker.headless && !store.items.isEmpty {
-                reveal.suckingBack = true
+            guard !CatPointerTracker.headless, !store.items.isEmpty else {
+                reveal.revealed = false
+                reveal.layerMounted = false
+                return
             }
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            // Keep layerMounted == true continuously while miniatures smoothly fly into the mouth,
+            // then unmount cleanly at 340ms (120ms BEFORE EdgePanelController shrinks the panel at 460ms).
+            withAnimation(.easeIn(duration: 0.22)) {
                 reveal.revealed = false
             }
             reveal.suckBackTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 440_000_000)
+                try? await Task.sleep(nanoseconds: 340_000_000)
                 guard !Task.isCancelled else { return }
-                reveal.suckingBack = false
+                reveal.layerMounted = false
             }
         }
     }
@@ -389,7 +397,7 @@ struct EdgeShelfRootView: View {
     private func orbitLayer(catCenter: CGPoint) -> some View {
         let entries = visibleEntries()
         let visibleCount = entries.count
-        let revealed = reveal.revealed && store.isShelfOpen
+        let revealed = reveal.revealed
         return ZStack(alignment: .topLeading) {
             // Invisible full-size anchor so the alignment guides are measured from the panel origin.
             Color.clear
@@ -445,12 +453,12 @@ struct EdgeShelfRootView: View {
                 }
             }
             .animation(
-                .spring(response: revealed ? 0.40 : 0.28, dampingFraction: revealed ? 0.70 : 0.86)
-                    .delay(revealed ? delay : Double(OrbitLayout.maxVisible - entry.slot) * 0.015),
+                revealed
+                    ? .spring(response: 0.38, dampingFraction: 0.72).delay(delay)
+                    : .easeIn(duration: 0.22).delay(delay),
                 value: revealed
             )
             .animation(.spring(response: 0.24, dampingFraction: 0.72), value: hovered)
-            .transition(.scale(scale: 0.15).combined(with: .opacity))
     }
 
     // MARK: - Frameless floating labels ("空" and toasts) above the cat's ears
