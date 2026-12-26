@@ -9,7 +9,7 @@ struct OrbitMiniatureView: View {
     @ObservedObject var store: VoidStore
     var hovered: Bool = false
 
-    static let footprint = CGSize(width: 88, height: 80)
+    static let footprint = CGSize(width: 104, height: 94)
 
     var body: some View {
         NativeDragSource(
@@ -38,9 +38,9 @@ struct OrbitMiniatureView: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(.system(size: 9.5, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 20, height: 20)
                         .background(
                             Circle()
                                 .fill(Color.black.opacity(0.68))
@@ -93,7 +93,7 @@ struct OrbitMiniatureView: View {
     private var imageMiniature: some View {
         Group {
             if let url = item.fileURL, let nsImage = NSImage(contentsOf: url) {
-                let size = fittedImageSize(nsImage.size, maxWidth: 88, maxHeight: 76)
+                let size = fittedImageSize(nsImage.size, maxWidth: 104, maxHeight: 90)
                 Image(nsImage: nsImage)
                     .resizable()
                     .interpolation(.high)
@@ -104,7 +104,7 @@ struct OrbitMiniatureView: View {
                 Image(systemName: "photo")
                     .font(.system(size: 30, weight: .regular))
                     .foregroundStyle(Color.white.opacity(0.9))
-                    .frame(width: 72, height: 60)
+                    .frame(width: 86, height: 72)
                     .shadow(color: Color.black.opacity(0.45), radius: 2, y: 1)
             }
         }
@@ -133,14 +133,14 @@ struct OrbitMiniatureView: View {
     private var textMiniature: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         return Text(textBody)
-            .font(.system(size: 9.5, weight: .regular))
+            .font(.system(size: 10.5, weight: .regular))
             .foregroundStyle(Color(red: 0.16, green: 0.16, blue: 0.18))
             .lineSpacing(1.6)
             .lineLimit(5)
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
-            .frame(width: 84, height: 74, alignment: .topLeading)
+            .frame(width: 98, height: 86, alignment: .topLeading)
             .background(shape.fill(Color(red: 0.980, green: 0.976, blue: 0.965)))
             .overlay(shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
             .overlay(alignment: .topTrailing) {
@@ -166,20 +166,20 @@ struct OrbitMiniatureView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color.accentColor)
                 Text(urlDomain)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.14))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Text(urlPathPreview)
-                .font(.system(size: 9, weight: .regular))
+                .font(.system(size: 10, weight: .regular))
                 .foregroundStyle(Color(red: 0.36, green: 0.36, blue: 0.40))
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
-        .frame(width: 84, height: 66, alignment: .leading)
+        .frame(width: 98, height: 76, alignment: .leading)
         .background(shape.fill(Color(red: 0.97, green: 0.975, blue: 0.985)))
         .overlay(shape.strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
         .overlay(alignment: .topTrailing) {
@@ -223,7 +223,7 @@ struct OrbitMiniatureView: View {
                         .foregroundStyle(Color.white.opacity(0.9))
                 }
             }
-            .frame(width: 54, height: 54)
+            .frame(width: 64, height: 64)
             .shadow(color: Color.black.opacity(0.28), radius: 5, y: 2)
             .overlay(alignment: .topLeading) {
                 if item.isPinned {
@@ -232,15 +232,15 @@ struct OrbitMiniatureView: View {
             }
 
             Text(item.title)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Color.white)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .shadow(color: Color.black.opacity(0.75), radius: 1.2, y: 0.5)
                 .shadow(color: Color.black.opacity(0.45), radius: 3, y: 1)
-                .frame(width: 84)
+                .frame(width: 98)
         }
-        .frame(width: 86)
+        .frame(width: 100)
         .contentShape(Rectangle())
     }
 

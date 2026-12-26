@@ -20,8 +20,8 @@ enum CatPointerTracker {
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
 
-    static let slotWidth: CGFloat = 156
-    static let slotHeight: CGFloat = 150
+    static let slotWidth: CGFloat = 196
+    static let slotHeight: CGFloat = 180
 
     static func noteVerticalDrag(deltaY: CGFloat) {
         isVerticalDragging = true
@@ -526,7 +526,7 @@ struct VoidCatMascotView: View {
                             edgeSide: edgeSide
                         )
                         Text("\(itemCount)")
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
                             .foregroundColor(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -581,7 +581,7 @@ struct VoidCatMascotView: View {
 enum VoidCatArtist {
     /// Live screen-local coordinate right above VoidCat's head so the item-count badge moves in lockstep with the cat.
     static func headTopBadgePosition(pose: VoidCatPose, size: CGSize, edgeSide: VoidEdgeSide) -> CGPoint {
-        let refW = min(size.width, 132.0)
+        let refW = min(size.width, 158.0)
         let extraFront = max(0, size.width - refW)
         let w = refW
         let h = size.height
@@ -599,9 +599,9 @@ enum VoidCatArtist {
         return CGPoint(x: min(max(16, finalX), size.width - 16), y: canonicalY)
     }
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
-        // Keep the cat's body scale consistent (132pt reference width) anchored flush to the bezel at x = size.width,
+        // Keep the cat's body scale consistent (158pt reference width) anchored flush to the bezel at x = size.width,
         // leaving extra unclipped open-side margin when size.width > 132 so the outstretched grabbing paw never clips.
-        let refW = min(size.width, 132.0)
+        let refW = min(size.width, 158.0)
         let extraFront = max(0, size.width - refW)
         let w = refW
         let h = size.height
@@ -721,9 +721,11 @@ enum VoidCatArtist {
             let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.9 * smoothstep(0.50, 1.0, effort)
             let idleWave = CGFloat(pose.breath) * 1.8 * reach * (1 - effort)
 
-            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.21)
+            // Push shoulder & paw reach outward with belly fullness so a plump belly never swallows the paw
+            let bellyPush = bellyBulge * 0.85
+            let shoulder = CGPoint(x: headCenter.x + w * 0.02 - bellyBulge * 0.35, y: headCenter.y + h * 0.20)
             // Compact, natural cat-paw reach — stubby and cute, never spindly
-            let targetX = lerp(headCenter.x - w * 0.23, headCenter.x - w * 0.30, effort) - grabPulse * 0.75
+            let targetX = lerp(headCenter.x - w * 0.23, headCenter.x - w * 0.31, effort) - bellyPush - grabPulse * 0.75
             let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.13 + aimY * 0.75, effort) - idleWave + strainJitter * 0.7
 
             let tip = CGPoint(

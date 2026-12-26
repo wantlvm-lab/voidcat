@@ -45,13 +45,13 @@ final class OrbitRevealState: ObservableObject {
 /// Geometry of the zero-UI orbit (all values in points, SwiftUI coordinates: y grows downward).
 enum OrbitLayout {
     static let maxVisible = 6
-    static let orbitPanelWidth: CGFloat = 320
-    static let orbitPanelHeight: CGFloat = 360
-    static let emptyOpenWidth: CGFloat = 160
-    static let emptyOpenHeight: CGFloat = 184
-    static let catSlotWidth: CGFloat = 160
-    static let catSlotHeight: CGFloat = 158
-    static let catInset: CGFloat = 80
+    static let orbitPanelWidth: CGFloat = 386
+    static let orbitPanelHeight: CGFloat = 432
+    static let emptyOpenWidth: CGFloat = 200
+    static let emptyOpenHeight: CGFloat = 220
+    static let catSlotWidth: CGFloat = 200
+    static let catSlotHeight: CGFloat = 188
+    static let catInset: CGFloat = 100
 
     /// Angles in degrees, negative = above the cat, 0 = straight toward the open side.
     static func angles(for visibleCount: Int) -> [Double] {
@@ -68,13 +68,13 @@ enum OrbitLayout {
 
     static func radius(for visibleCount: Int) -> CGFloat {
         switch visibleCount {
-        case ..<1: return 112
-        case 1: return 112
-        case 2: return 118
-        case 3: return 124
-        case 4: return 128
-        case 5: return 132
-        default: return 134
+        case ..<1: return 134
+        case 1: return 134
+        case 2: return 142
+        case 3: return 150
+        case 4: return 154
+        case 5: return 160
+        default: return 164
         }
     }
 
@@ -95,8 +95,8 @@ enum OrbitLayout {
     /// Approximate screen-space mouth point of the leaning-out cat so items visibly spit out of & suck into its mouth.
     static func mouthPoint(catCenter: CGPoint, isRight: Bool) -> CGPoint {
         CGPoint(
-            x: catCenter.x + (isRight ? -8 : 8),
-            y: catCenter.y - 4
+            x: catCenter.x + (isRight ? -10 : 10),
+            y: catCenter.y - 5
         )
     }
 
@@ -127,8 +127,8 @@ struct EdgeShelfRootView: View {
     @StateObject private var reveal = OrbitRevealState()
     @StateObject private var emptyHint = EmptyHintState()
 
-    static let compactPanelWidth: CGFloat = 160
-    static let compactPanelHeight: CGFloat = 158
+    static let compactPanelWidth: CGFloat = 200
+    static let compactPanelHeight: CGFloat = 188
     /// Upper bound of the expanded panel (orbit with items).
     static let expandedPanelWidth: CGFloat = OrbitLayout.orbitPanelWidth
     static let expandedPanelHeight: CGFloat = OrbitLayout.orbitPanelHeight
@@ -482,8 +482,8 @@ struct EdgeShelfRootView: View {
     }
 
     private func clearAllPill(catCenter: CGPoint) -> some View {
-        let pillX = catCenter.x + (isRight ? 38 : -38)
-        let pillY = catCenter.y + 80
+        let pillX = catCenter.x + (isRight ? 46 : -46)
+        let pillY = catCenter.y + 96
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 store.clearVoid()
@@ -492,9 +492,9 @@ struct EdgeShelfRootView: View {
         } label: {
             HStack(spacing: 3.5) {
                 Image(systemName: "trash")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                 Text("清空")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
             }
             .foregroundColor(.white.opacity(0.92))
             .padding(.horizontal, 9)
