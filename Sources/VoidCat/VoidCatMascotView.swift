@@ -201,6 +201,7 @@ final class VoidCatRigController: ObservableObject {
         var dist: Double = 10_000
         var toMouseX: Double = 0   // interior-space, + = toward screen interior
         var toMouseY: Double = 0   // canvas-space, + = down
+        var screenWidth: Double = 1440.0
         var buttonsDown = false
         if !headless && CatPointerTracker.panelFrame != .zero {
             let mouse = NSEvent.mouseLocation
@@ -211,17 +212,22 @@ final class VoidCatRigController: ObservableObject {
             let interiorSign: Double = edgeSide == .right ? -1 : 1
             toMouseX = dxScreen * interiorSign
             toMouseY = -dyScreen
+            if let screen = NSScreen.screens.first(where: { $0.frame.intersects(CatPointerTracker.panelFrame) }) ?? NSScreen.main {
+                screenWidth = max(600.0, Double(screen.frame.width))
+            }
             buttonsDown = NSEvent.pressedMouseButtons != 0
         }
 
         let prox = max(0, min(1, 1 - dist / 260.0))
         proximity.target = hovered ? max(prox, 0.6) : prox
 
-        // Distance-driven grabbing reach: never shrinks back when near; the farther the mouse goes,
-        // the harder VoidCat leans out and stretches its paw to try to grab the cursor!
-        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 120)
-            ? Self.clamp((dist - 120.0) / 440.0, 0.0, 1.0)
+        // Screen-width-aware reach: never shrinks back when near; leans out smoothly as cursor crosses the screen,
+        // and triggers the straining expression only when cursor approaches the opposite screen edge!
+        let acrossRatio: Double = (!headless && !shelfOpen && !hovered)
+            ? Self.clamp(toMouseX / screenWidth, 0.0, 1.0)
             : 0.0
+        let farPeek: Double = Self.clamp((acrossRatio - 0.14) / 0.74, 0.0, 1.0)
+        let oppositeEdgeEffort: Double = Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0)
 
         // Drag approach: a file being dragged FROM OUTSIDE toward the cat.
         let approachActive = !hovered && buttonsDown && dist < 240 && !CatPointerTracker.isVerticalDragging
@@ -246,7 +252,7 @@ final class VoidCatRigController: ObservableObject {
         }
         emerge.target = min(1, emergeTarget)
         pawReach.target = shelfOpen ? 0.85 : (swallowing ? 0.0 : farPeek)
-        effort.target = (!shelfOpen && !swallowing) ? Self.clamp((farPeek - 0.72) / 0.28, 0.0, 1.0) : 0.0
+        effort.target = (!shelfOpen && !swallowing) ? oppositeEdgeEffort : 0.0
 
         let sinceGulp = clock - gulpAt
         let sinceSpit = clock - spitAt
@@ -624,18 +630,18 @@ enum VoidCatArtist {
             let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.9 * smoothstep(0.50, 1.0, effort)
             let idleWave = CGFloat(pose.breath) * 1.8 * reach * (1 - effort)
 
-            let shoulder = CGPoint(x: headCenter.x + w * 0.01, y: headCenter.y + h * 0.21)
-            let targetX = lerp(headCenter.x - w * 0.30, headCenter.x - w * 0.50, effort) - grabPulse
-            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.12 + aimY, effort) - idleWave + strainJitter
+            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.21)
+            // Compact, natural cat-paw reach — stubby and cute, never spindly
+            let targetX = lerp(headCenter.x - w * 0.23, headCenter.x - w * 0.30, effort) - grabPulse * 0.75
+            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.13 + aimY * 0.75, effort) - idleWave + strainJitter * 0.7
 
             let tip = CGPoint(
-                x: lerp(shoulder.x - w * 0.04, targetX, reach),
+                x: lerp(shoulder.x - w * 0.03, targetX, reach),
                 y: lerp(shoulder.y + h * 0.02, targetY, reach)
             )
-            // Straighter, tense forearm when straining to grab; softer curve when relaxed open
             let elbow = CGPoint(
-                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.50, reach),
-                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.50, effort), reach)
+                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.52, reach),
+                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.52, effort), reach)
             )
 
             var arm = Path()
@@ -644,12 +650,12 @@ enum VoidCatArtist {
             ctx.stroke(
                 arm,
                 with: .color(.black),
-                style: StrokeStyle(lineWidth: lerp(w * 0.084, w * 0.078, effort), lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: w * 0.082, lineCap: .round, lineJoin: .round)
             )
 
-            // Paw tip: rounded mitten when relaxed; open reaching fingers + crisp white claw tips when straining!
-            let pawW = w * 0.124
-            let pawH = h * 0.082
+            // Clean minimalist rounded PopCat mitten paw (no weird spiky claws)
+            let pawW = w * 0.118
+            let pawH = h * 0.076
             let pawEllipse = Path(ellipseIn: CGRect(
                 x: tip.x - pawW * 0.56,
                 y: tip.y - pawH * 0.50,
@@ -657,50 +663,6 @@ enum VoidCatArtist {
                 height: pawH
             ))
             ctx.fill(pawEllipse, with: .color(.black))
-
-            // Subtle paw-pad highlight so the paw stays legible even over dark-mode apps
-            let padAlpha = Double(0.85 * reach)
-            let padRect = CGRect(
-                x: tip.x - pawW * 0.24,
-                y: tip.y - pawH * 0.14,
-                width: pawW * 0.26,
-                height: pawH * 0.26
-            )
-            ctx.fill(Path(ellipseIn: padRect), with: .color(Color.white.opacity(padAlpha * 0.24)))
-
-            if effort > 0.20 {
-                let clawAlpha = Double(smoothstep(0.20, 0.60, effort))
-                let spread = CGFloat(smoothstep(0.20, 0.85, effort))
-                // Three fanning toes + tiny crisp white claw hooks trying to snatch the cursor!
-                for dyFactor in [-0.52, 0.0, 0.52] as [CGFloat] {
-                    let toeStart = CGPoint(x: tip.x - pawW * 0.28, y: tip.y + pawH * dyFactor * 0.52)
-                    let toeEnd = CGPoint(
-                        x: tip.x - pawW * (0.72 + 0.18 * spread),
-                        y: tip.y + pawH * dyFactor * (0.90 + 0.28 * spread)
-                    )
-                    var toe = Path()
-                    toe.move(to: toeStart)
-                    toe.addLine(to: toeEnd)
-                    ctx.stroke(
-                        toe,
-                        with: .color(.black.opacity(clawAlpha)),
-                        style: StrokeStyle(lineWidth: w * 0.030, lineCap: .round)
-                    )
-                    // Tiny crisp white claw tip at the end so the grabbing fingers pop on any background
-                    let clawTip = CGPoint(
-                        x: toeEnd.x - pawW * 0.22,
-                        y: toeEnd.y + pawH * dyFactor * 0.16 + 1.1
-                    )
-                    var claw = Path()
-                    claw.move(to: toeEnd)
-                    claw.addLine(to: clawTip)
-                    ctx.stroke(
-                        claw,
-                        with: .color(Color.white.opacity(0.92 * clawAlpha)),
-                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
-                    )
-                }
-            }
         }
     }
 

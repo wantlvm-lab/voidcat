@@ -98,7 +98,7 @@ enum SnapshotRenderer {
     private static func renderDistanceStrip(to url: URL) throws {
         let states: [(String, VoidCatPose)] = [
             ("Near (0.24)", VoidCatPose(emerge: 0.24, pawReach: 0.0, effort: 0.0, headTilt: -2.0, eyeWide: 0.55, earPerk: 0.6, pupilX: -0.15, pupilY: 0.0)),
-            ("Mid (0.50)", VoidCatPose(emerge: 0.50, pawReach: 0.50, effort: 0.50, headTilt: -5.5, headShiftX: -4.0, eyeWide: 0.80, earPerk: 0.55, pupilX: -0.85, pupilY: -0.1)),
+            ("Mid (0.50)", VoidCatPose(emerge: 0.50, pawReach: 0.50, effort: 0.0, headTilt: -5.5, headShiftX: -4.0, eyeWide: 0.80, earPerk: 0.55, pupilX: -0.85, pupilY: -0.1)),
             ("Far Grab!", VoidCatPose(emerge: 0.76, pawReach: 1.0, effort: 1.0, pawAimY: -0.15, headTilt: -8.5, headShiftX: -7.0, eyeWide: 0.90, earPerk: 0.35, pupilX: -1.0, pupilY: -0.15)),
             ("Open (1.0)", VoidCatPose(emerge: 1.0, pawReach: 0.85, effort: 0.0, eyeWide: 1.0, earPerk: 0.35, pupilX: -0.65, pupilY: 0.05))
         ]
