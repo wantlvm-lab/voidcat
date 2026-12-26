@@ -101,7 +101,7 @@ enum SnapshotRenderer {
             ("0 items (Slim)", VoidCatPose(emerge: 0.65, belly: 0.0, eyeWide: 0.85, pupilX: -0.5)),
             ("3 items (Plump)", VoidCatPose(emerge: 0.65, belly: 0.50, eyeWide: 0.85, pupilX: -0.5)),
             ("6+ (Max Round)", VoidCatPose(emerge: 0.65, belly: 1.0, eyeWide: 0.90, pupilX: -0.5)),
-            ("Full Burp!", VoidCatPose(emerge: 0.68, belly: 1.15, eyeWide: 0.60, purr: 0.92, mouthOpen: 0.42, pupilX: -0.3, burpProgress: 0.48)),
+            ("Full Burp!", VoidCatPose(emerge: 0.68, burpProgress: 0.48, belly: 1.15, eyeWide: 0.60, purr: 0.92, mouthOpen: 0.42, pupilX: -0.3)),
         ]
         let strip = HStack(spacing: 14) {
             ForEach(Array(samples.enumerated()), id: \.offset) { _, item in
