@@ -474,8 +474,8 @@ struct EdgeShelfRootView: View {
     }
 
     private func clearAllPill(catCenter: CGPoint) -> some View {
-        let pillX = catCenter.x + (isRight ? 18 : -18)
-        let pillY = catCenter.y + 86
+        let pillX = catCenter.x + (isRight ? 38 : -38)
+        let pillY = catCenter.y + 80
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 store.clearVoid()
