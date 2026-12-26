@@ -14,6 +14,8 @@ final class VoidStore: ObservableObject {
     @Published var toastMessage: String? = nil
     /// Monotonic counter bumped whenever something is swallowed (drives the rig's gulp).
     @Published var swallowTrigger: Int = 0
+    /// Monotonic counter bumped whenever the void is cleared (drives the rig's satisfied digest animation).
+    @Published var clearTrigger: Int = 0
     @Published var lastSwallowDate: Date? = nil
 
     let persistence: VoidPersistence
@@ -151,6 +153,7 @@ final class VoidStore: ObservableObject {
     }
 
     func clearVoid() {
+        let hadItems = !items.isEmpty
         for item in items {
             if let path = item.filePath, persistence.isManagedStorageFile(path) {
                 try? FileManager.default.removeItem(atPath: path)
@@ -158,6 +161,9 @@ final class VoidStore: ObservableObject {
         }
         items.removeAll()
         persistItems()
+        if hadItems {
+            clearTrigger += 1
+        }
         isShelfOpen = false
     }
 

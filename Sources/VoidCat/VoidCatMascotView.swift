@@ -126,6 +126,8 @@ final class VoidCatRigController: ObservableObject {
     private var twitchStart: Double = -10
 
     private var lastSwallowTrigger: Int?
+    private var lastClearTrigger: Int?
+    private var digestAt: Double = -10
     private var lastShelfOpen: Bool?
     private var gulpAt: Double = -10
     private var swallowInhaleUntil: Double = -10
@@ -175,7 +177,7 @@ final class VoidCatRigController: ObservableObject {
     }
 
     /// Advances the simulation to `date` and returns the pose to draw.
-    func advance(to date: Date, swallowTrigger: Int) -> VoidCatPose {
+    func advance(to date: Date, swallowTrigger: Int, clearTrigger: Int = 0) -> VoidCatPose {
         let headless = CatPointerTracker.headless
         var dt: Double = 0
         if let last = lastDate {
@@ -213,6 +215,20 @@ final class VoidCatRigController: ObservableObject {
             hasBurpedForFull = true
         }
         lastSwallowTrigger = swallowTrigger
+
+        if let prev = lastClearTrigger, clearTrigger != prev {
+            // Satisfied digestion: cancel any open-mouth/suction/spit/burp and play a happy slim-down wiggle!
+            digestAt = clock
+            spitAt = -10
+            suckAt = -10
+            swallowInhaleUntil = -10
+            burpAt = -10
+            hasBurpedForFull = false
+            squash.velocity += 6.5
+            belly.velocity -= 8.0
+            earPerk.velocity += 4.5
+        }
+        lastClearTrigger = clearTrigger
 
         if let prev = lastShelfOpen, shelfOpen != prev {
             if shelfOpen {
@@ -285,11 +301,18 @@ final class VoidCatRigController: ObservableObject {
         let burpDuration = 2.20
         let burpT: Double = (!headless && sinceBurp >= 0 && sinceBurp < burpDuration) ? (sinceBurp / burpDuration) : 0.0
         let isBurping = burpT > 0.0
+        let sinceDigest = clock - digestAt
+        let digestDuration = 1.25
+        let digestT: Double = (!headless && sinceDigest >= 0 && sinceDigest < digestDuration) ? (sinceDigest / digestDuration) : 0.0
+        let isDigesting = digestT > 0.0
 
         // Targets ---------------------------------------------------------
         let basePeek = 0.24
         var emergeTarget: Double
-        if isBurping {
+        if isDigesting {
+            // Satisfied digestion pose: stay comfortably visible while slimming down & squinting happily
+            emergeTarget = 0.56
+        } else if isBurping {
             // Uninterruptible full-belly burp: stay comfortably leaned out so the whole burp plays cleanly!
             emergeTarget = shelfOpen ? 1.0 : 0.62
         } else if shelfOpen {
@@ -304,8 +327,8 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = basePeek + 0.52 * farPeek
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = isBurping ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
-        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurping) ? oppositeEdgeEffort : 0.0
+        pawReach.target = (isBurping || isDigesting) ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
+        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurping && !isDigesting) ? oppositeEdgeEffort : 0.0
 
         if isBurping {
             eyeWide.target = 0.65
@@ -330,7 +353,10 @@ final class VoidCatRigController: ObservableObject {
             )
 
         var mouthTarget = 0.0
-        if isBurping {
+        if isDigesting {
+            // Digestion: mouth stays happily closed (:3), never opens to suck!
+            mouthTarget = 0.0
+        } else if isBurping {
             // Uninterruptible 2.2s satisfied burp: gentle round 'o' mouth with soft two-beat puff
             if burpT < 0.78 {
                 let env = sin((burpT / 0.78) * .pi)
@@ -353,7 +379,7 @@ final class VoidCatRigController: ObservableObject {
         }
         mouth.target = mouthTarget
 
-        purr.target = (clock < purrUntil || (isBurping && burpT < 0.88)) ? 1 : 0
+        purr.target = (clock < purrUntil || (isBurping && burpT < 0.88) || (isDigesting && digestT < 0.85)) ? 1 : 0
 
         // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
         var tilt = 0.0
@@ -363,6 +389,7 @@ final class VoidCatRigController: ObservableObject {
         if swallowing { tilt += 5 }
         if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
         if purr.value > 0.1 { tilt += 4 * purr.value }
+        if isDigesting { tilt += sin(digestT * .pi * 2.5) * 6.5 * (1.0 - digestT) }
         headTilt.target = tilt
 
         // Pupils follow the real cursor BOTH horizontally & vertically!
@@ -505,6 +532,7 @@ struct VoidCatMascotView: View {
     var dragTargeted: Bool = false
     var swallowPulse: Bool = false
     var swallowTrigger: Int = 0
+    var clearTrigger: Int = 0
 
     @StateObject private var rig = VoidCatRigController()
     private final class HoverFlag { var inside = false }
@@ -522,7 +550,7 @@ struct VoidCatMascotView: View {
                     rig.swallowPulse = swallowPulse
                     rig.edgeSide = edgeSide
                     rig.itemCount = itemCount
-                    return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger)
+                    return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger, clearTrigger: clearTrigger)
                 }()
                 ZStack {
                     Canvas { context, size in

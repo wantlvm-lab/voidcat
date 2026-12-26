@@ -279,7 +279,8 @@ struct EdgeShelfRootView: View {
             shelfOpen: store.isShelfOpen,
             dragTargeted: store.isDragTargeted,
             swallowPulse: store.isSwallowingPulse,
-            swallowTrigger: store.swallowTrigger
+            swallowTrigger: store.swallowTrigger,
+            clearTrigger: store.clearTrigger
         )
         .frame(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight)
         .fixedSize()
