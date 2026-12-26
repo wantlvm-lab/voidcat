@@ -246,7 +246,7 @@ final class VoidCatRigController: ObservableObject {
         }
         emerge.target = min(1, emergeTarget)
         pawReach.target = shelfOpen ? 0.85 : (swallowing ? 0.0 : farPeek)
-        effort.target = (!shelfOpen && !swallowing) ? farPeek : 0.0
+        effort.target = (!shelfOpen && !swallowing) ? Self.clamp((farPeek - 0.72) / 0.28, 0.0, 1.0) : 0.0
 
         let sinceGulp = clock - gulpAt
         let sinceSpit = clock - spitAt
