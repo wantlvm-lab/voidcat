@@ -64,6 +64,9 @@ struct RigSpring {
 struct VoidCatPose {
     var emerge: Double = 0
     var pawReach: Double = 0
+    var effort: Double = 0
+    var pawAimY: Double = 0
+    var strainPhase: Double = 0
     var squashX: Double = 1
     var squashY: Double = 1
     var belly: Double = 0
@@ -96,8 +99,9 @@ final class VoidCatRigController: ObservableObject {
     var hovered = false
     var edgeSide: VoidEdgeSide = .right
 
-    private var emerge = RigSpring(0)
+    private var emerge = RigSpring(0.24)
     private var pawReach = RigSpring(0)
+    private var effort = RigSpring(0)
     private var squash = RigSpring(0)      // + = squashed wide, - = stretched tall
     private var belly = RigSpring(0)
     private var headTilt = RigSpring(0)
@@ -213,14 +217,13 @@ final class VoidCatRigController: ObservableObject {
         let prox = max(0, min(1, 1 - dist / 260.0))
         proximity.target = hovered ? max(prox, 0.6) : prox
 
-        // Curious far-away peek: when the mouse wanders far across the screen, VoidCat stretches out to watch!
-        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 420)
-            ? Self.clamp((dist - 420.0) / 480.0, 0.0, 1.0)
+        // Distance-driven grabbing reach: never shrinks back when near; the farther the mouse goes,
+        // the harder VoidCat leans out and stretches its paw to try to grab the cursor!
+        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 200)
+            ? Self.clamp((dist - 200.0) / 680.0, 0.0, 1.0)
             : 0.0
 
         // Drag approach: a file being dragged FROM OUTSIDE toward the cat.
-        // `!hovered` is essential: pressing the cat itself (click to open/close, or grabbing it to move)
-        // also sets buttonsDown while the pointer is over the cat, which used to flash the open mouth.
         let approachActive = !hovered && buttonsDown && dist < 240 && !CatPointerTracker.isVerticalDragging
         var approach = 0.0
         if dragTargeted {
@@ -231,18 +234,19 @@ final class VoidCatRigController: ObservableObject {
         let swallowing = swallowPulse || dragTargeted || approach > 0.05
 
         // Targets ---------------------------------------------------------
+        let basePeek = 0.24
         var emergeTarget: Double
         if shelfOpen {
             emergeTarget = 1.0
         } else if swallowing {
-            emergeTarget = 0.58
+            emergeTarget = 0.62
         } else {
-            let nearPeek = 0.16 * proximity.target + (hovered ? 0.08 : 0)
-            let curiousFar = 0.30 * farPeek
-            emergeTarget = max(nearPeek, curiousFar)
+            // Stay at basePeek when mouse is near; lean further and further out as mouse moves away
+            emergeTarget = basePeek + 0.52 * farPeek
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = shelfOpen ? 1.0 : 0.0
+        pawReach.target = shelfOpen ? 0.85 : (swallowing ? 0.0 : farPeek)
+        effort.target = (!shelfOpen && !swallowing) ? farPeek : 0.0
 
         let sinceGulp = clock - gulpAt
         let sinceSpit = clock - spitAt
@@ -315,7 +319,7 @@ final class VoidCatRigController: ObservableObject {
         // Integrate -------------------------------------------------------
         if headless {
             proximity.snap()
-            emerge.snap(); pawReach.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
+            emerge.snap(); pawReach.snap(); effort.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
             earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
             if swallowing { vortexAngle = 35 }
         } else {
@@ -323,7 +327,8 @@ final class VoidCatRigController: ObservableObject {
             let emergeOmega = shelfOpen ? 13.5 : 14.5
             let emergeZeta = shelfOpen ? 0.96 : 0.98
             emerge.step(dt: dt, omega: emergeOmega, zeta: emergeZeta)
-            pawReach.step(dt: dt, omega: shelfOpen ? 12.5 : 15.0, zeta: 0.94)
+            pawReach.step(dt: dt, omega: 11.5, zeta: 0.92)
+            effort.step(dt: dt, omega: 10.5, zeta: 0.90)
             squash.step(dt: dt, omega: 14, zeta: 0.88)
             belly.step(dt: dt, omega: 16, zeta: 0.45)
             headTilt.step(dt: dt, omega: 11, zeta: 0.7)
@@ -364,6 +369,9 @@ final class VoidCatRigController: ObservableObject {
         var pose = VoidCatPose()
         pose.emerge = emerge.value
         pose.pawReach = Self.clamp(pawReach.value, 0, 1)
+        pose.effort = Self.clamp(effort.value, 0, 1)
+        pose.pawAimY = Self.clamp(pupilY.value, -1, 1)
+        pose.strainPhase = headless ? 0.25 : clock
         let s = Self.clamp(squash.value, -0.25, 0.3)
         pose.squashX = 1 + s * 0.8 - purr.value * 0.02
         pose.squashY = 1 - s + purr.value * 0.03
@@ -527,8 +535,11 @@ enum VoidCatArtist {
 
         // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
         let inhalePower = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen))
+        let strainPower = smoothstep(0.45, 1.0, CGFloat(pose.effort))
         let trembleX = sin(CGFloat(pose.vortexAngle) * 0.35) * 1.15 * inhalePower
+            + sin(CGFloat(pose.strainPhase) * 26.0) * 0.95 * strainPower
         let trembleY = cos(CGFloat(pose.vortexAngle) * 0.52) * 0.85 * inhalePower
+            + cos(CGFloat(pose.strainPhase) * 31.0) * 0.70 * strainPower
         var head = base
         let neckPivot = CGPoint(x: hx + w * 0.04, y: hy + h * 0.11)
         head.translateBy(x: neckPivot.x + trembleX, y: neckPivot.y + trembleY)
@@ -598,18 +609,29 @@ enum VoidCatArtist {
         body.closeSubpath()
         ctx.fill(body, with: .color(.black))
 
-        // One expressive little front paw reaching out ONLY when open (never half-poking during mouse hover/far-peek)
-        let reach = smoothstep(0.05, 0.95, CGFloat(pose.pawReach))
+        // Expressive front paw:
+        // - When chasing a distant mouse (effort > 0): stretches straight forward & aims toward the cursor, straining to grab it!
+        // - When shelf is open (effort == 0): relaxed gentle reach toward the orbiting items.
+        let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach))
         if reach > 0.01 {
-            let wave = CGFloat(pose.breath) * 2.0 * reach
-            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.20)
+            let effort = CGFloat(pose.effort)
+            let aimY = CGFloat(pose.pawAimY) * h * 0.09 * effort
+            let grabPulse = sin(CGFloat(pose.strainPhase) * 5.2) * w * 0.022 * smoothstep(0.35, 1.0, effort)
+            let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.9 * smoothstep(0.50, 1.0, effort)
+            let idleWave = CGFloat(pose.breath) * 1.8 * reach * (1 - effort)
+
+            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.21)
+            let targetX = lerp(headCenter.x - w * 0.28, headCenter.x - w * 0.40, effort) - grabPulse
+            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.13 + aimY, effort) - idleWave + strainJitter
+
             let tip = CGPoint(
-                x: lerp(shoulder.x - w * 0.02, headCenter.x - w * 0.31, reach),
-                y: lerp(shoulder.y + h * 0.04, headCenter.y + h * 0.15, reach) - wave
+                x: lerp(shoulder.x - w * 0.02, targetX, reach),
+                y: lerp(shoulder.y + h * 0.03, targetY, reach)
             )
+            // Straighter, tense forearm when straining to grab; softer curve when relaxed open
             let elbow = CGPoint(
-                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.54, reach),
-                y: lerp(shoulder.y + h * 0.04, shoulder.y + h * 0.08, reach) - wave * 0.35
+                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.52, reach),
+                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.52, effort), reach)
             )
 
             var arm = Path()
@@ -618,19 +640,40 @@ enum VoidCatArtist {
             ctx.stroke(
                 arm,
                 with: .color(.black),
-                style: StrokeStyle(lineWidth: w * 0.074, lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: lerp(w * 0.072, w * 0.066, effort), lineCap: .round, lineJoin: .round)
             )
 
-            // Delicate rounded mitten paw tip
-            let pawW = w * 0.104
-            let pawH = h * 0.066
+            // Paw tip: rounded mitten when relaxed; open reaching fingers/claws trying to grab when straining!
+            let pawW = w * 0.100
+            let pawH = h * 0.064
             let pawEllipse = Path(ellipseIn: CGRect(
-                x: tip.x - pawW * 0.54,
-                y: tip.y - pawH * 0.52,
+                x: tip.x - pawW * 0.56,
+                y: tip.y - pawH * 0.50,
                 width: pawW,
                 height: pawH
             ))
             ctx.fill(pawEllipse, with: .color(.black))
+
+            if effort > 0.25 {
+                let clawAlpha = Double(smoothstep(0.25, 0.70, effort))
+                let spread = CGFloat(smoothstep(0.25, 0.90, effort))
+                // Three tiny reaching toe tips fanning forward like a cat trying to snatch something!
+                for dyFactor in [-0.46, 0.0, 0.46] as [CGFloat] {
+                    let toeStart = CGPoint(x: tip.x - pawW * 0.30, y: tip.y + pawH * dyFactor * 0.55)
+                    let toeEnd = CGPoint(
+                        x: tip.x - pawW * (0.68 + 0.14 * spread),
+                        y: tip.y + pawH * dyFactor * (0.85 + 0.25 * spread)
+                    )
+                    var toe = Path()
+                    toe.move(to: toeStart)
+                    toe.addLine(to: toeEnd)
+                    ctx.stroke(
+                        toe,
+                        with: .color(.black.opacity(clawAlpha)),
+                        style: StrokeStyle(lineWidth: w * 0.028, lineCap: .round)
+                    )
+                }
+            }
         }
     }
 
@@ -846,12 +889,43 @@ enum VoidCatArtist {
                 )
             }
 
-            let lidDrop = (1 - wide) * eyeH * 0.46
-            if lidDrop > 0.3 {
-                eyeCtx.fill(
-                    Path(CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2)),
-                    with: .color(.black)
-                )
+            let effort = CGFloat(pose.effort)
+            if effort > 0.12 {
+                // Determined "trying SO hard to grab the cursor!" angled squinting brow + tight lower cheek squeeze
+                let eAmt = smoothstep(0.12, 0.88, effort)
+                let innerDrop = eyeH * (0.14 + 0.38 * eAmt)
+                let outerDrop = eyeH * (0.04 + 0.12 * eAmt)
+                var brow = Path()
+                brow.move(to: CGPoint(x: rect.minX - 3, y: rect.minY - 3))
+                brow.addLine(to: CGPoint(x: rect.maxX + 3, y: rect.minY - 3))
+                if idx == 0 {
+                    // Left eye (facing interior): inner corner is maxX -> slopes down toward nose!
+                    brow.addLine(to: CGPoint(x: rect.maxX + 3, y: rect.minY + innerDrop))
+                    brow.addLine(to: CGPoint(x: rect.minX - 3, y: rect.minY + outerDrop))
+                } else {
+                    // Right eye: inner corner is minX -> slopes down toward nose!
+                    brow.addLine(to: CGPoint(x: rect.maxX + 3, y: rect.minY + outerDrop))
+                    brow.addLine(to: CGPoint(x: rect.minX - 3, y: rect.minY + innerDrop))
+                }
+                brow.closeSubpath()
+                eyeCtx.fill(brow, with: .color(.black))
+
+                // Lower cheek push-up when really straining (effort > 0.45)
+                let lowerSqueeze = smoothstep(0.42, 1.0, effort) * eyeH * 0.22
+                if lowerSqueeze > 0.3 {
+                    eyeCtx.fill(
+                        Path(CGRect(x: rect.minX - 2, y: rect.maxY - lowerSqueeze, width: rect.width + 4, height: lowerSqueeze + 3)),
+                        with: .color(.black)
+                    )
+                }
+            } else {
+                let lidDrop = (1 - wide) * eyeH * 0.46
+                if lidDrop > 0.3 {
+                    eyeCtx.fill(
+                        Path(CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2)),
+                        with: .color(.black)
+                    )
+                }
             }
         }
     }
@@ -872,8 +946,33 @@ enum VoidCatArtist {
         let cx = headCenter.x
         let cy = headCenter.y
 
+        // Straining tight clenched mouth when reaching hard to grab a distant cursor!
+        let effort = CGFloat(pose.effort)
+        if effort > 0.22 && m < 0.20 {
+            let alpha = Double(smoothstep(0.22, 0.65, effort)) * Double(1 - smoothstep(0.08, 0.20, m))
+            let my = cy + h * 0.068
+            let mx = cx - w * 0.022
+            var grit = Path()
+            // Tight little strained wavy/clenched comic cat mouth ("hnnng almost got it!")
+            grit.move(to: CGPoint(x: mx - w * 0.044, y: my + h * 0.004))
+            grit.addQuadCurve(
+                to: CGPoint(x: mx, y: my - h * 0.006),
+                control: CGPoint(x: mx - w * 0.022, y: my - h * 0.012)
+            )
+            grit.addQuadCurve(
+                to: CGPoint(x: mx + w * 0.044, y: my + h * 0.004),
+                control: CGPoint(x: mx + w * 0.022, y: my - h * 0.012)
+            )
+            headCtx.stroke(
+                grit,
+                with: .color(.white.opacity(0.90 * alpha)),
+                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+            )
+            if m <= 0.10 { return }
+        }
+
         // Clean, cute minimal 'ω' cat mouth when sitting out (shelf open) or purring
-        let sitSmile = smoothstep(0.55, 0.92, CGFloat(pose.emerge))
+        let sitSmile = smoothstep(0.55, 0.92, CGFloat(pose.emerge)) * (1 - smoothstep(0.15, 0.45, effort))
         let smileStrength = max(sitSmile * 0.92, CGFloat(max(0, (pose.purr - 0.45) / 0.35)))
         if smileStrength > 0.05 && m < 0.20 {
             let alpha = Double(min(1, smileStrength)) * Double(1 - smoothstep(0.08, 0.20, m))
