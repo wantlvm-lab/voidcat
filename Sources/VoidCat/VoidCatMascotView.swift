@@ -523,7 +523,6 @@ enum VoidCatArtist {
         let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
         let headCenter = CGPoint(x: hx, y: hy)
 
-        drawTail(pose: pose, in: base, w: w, h: h, lean: lean)
         drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
 
         // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
@@ -545,39 +544,6 @@ enum VoidCatArtist {
     private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
         let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
         return t * t * (3 - 2 * t)
-    }
-
-    /// Tail rising naturally from the cat's upper back/rump (behind the ears) with a graceful curled tip.
-    private static func drawTail(pose: VoidCatPose, in ctx: GraphicsContext, w: CGFloat, h: CGFloat, lean: CGFloat) {
-        let sway = CGFloat(pose.tailSway) + CGFloat(pose.dragTilt) * 0.45
-
-        // Rooted right at the upper back / rump near the screen edge
-        let baseX = lerp(w * 0.98, w * 0.93, lean)
-        let baseY = lerp(h * 0.47, h * 0.45, lean)
-
-        // Graceful upward S-curve arching into the open space behind the cat's back & ear
-        let midX = lerp(w * 0.87, w * 0.84, lean) + sway * 0.42
-        let midY = lerp(h * 0.29, h * 0.26, lean) + sway * 0.08
-        let tipX = lerp(w * 0.93, w * 0.91, lean) + sway * 0.85
-        let tipY = lerp(h * 0.16, h * 0.13, lean) + abs(sway) * 0.08
-
-        var tail = Path()
-        tail.move(to: CGPoint(x: baseX, y: baseY))
-        tail.addCurve(
-            to: CGPoint(x: midX, y: midY),
-            control1: CGPoint(x: baseX - w * 0.03, y: baseY - h * 0.08),
-            control2: CGPoint(x: midX - w * 0.05, y: midY + h * 0.07)
-        )
-        tail.addCurve(
-            to: CGPoint(x: tipX, y: tipY),
-            control1: CGPoint(x: midX + w * 0.03, y: midY - h * 0.07),
-            control2: CGPoint(x: tipX - w * 0.06, y: tipY + h * 0.02)
-        )
-        ctx.stroke(
-            tail,
-            with: .color(.black),
-            style: StrokeStyle(lineWidth: w * 0.056, lineCap: .round, lineJoin: .round)
-        )
     }
 
     /// Grounded edge-clinging upper body + smooth rounded back/belly + cute paws gripping the bezel.
