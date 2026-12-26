@@ -168,6 +168,10 @@ struct EdgeShelfRootView: View {
                     .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
 
                 floatingLabels(catCenter: catCenter)
+
+                if store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
+                    clearAllPill(catCenter: catCenter)
+                }
             }
             .frame(width: size.width, height: size.height)
         }
@@ -467,6 +471,38 @@ struct EdgeShelfRootView: View {
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: store.toastMessage)
         .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
+    }
+
+    private func clearAllPill(catCenter: CGPoint) -> some View {
+        let pillX = catCenter.x + (isRight ? 18 : -18)
+        let pillY = catCenter.y + 86
+        return Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                store.clearVoid()
+                store.setShelfOpen(false)
+            }
+        } label: {
+            HStack(spacing: 3.5) {
+                Image(systemName: "trash")
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text("清空")
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundColor(.white.opacity(0.92))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.68))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+            )
+            .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
+        }
+        .buttonStyle(.plain)
+        .help("一键清空次元袋")
+        .position(x: pillX, y: pillY)
+        .zIndex(90)
+        .transition(.scale(scale: 0.7).combined(with: .opacity))
     }
 
     private func floatingText(_ text: String) -> some View {
