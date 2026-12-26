@@ -131,6 +131,7 @@ final class VoidCatRigController: ObservableObject {
     private var spitAt: Double = -10
     private var suckAt: Double = -10
     private var burpAt: Double = -10
+    private var hasBurpedForFull: Bool = false
 
     // Petting detection
     private var lastHoverPoint: CGPoint?
@@ -184,14 +185,21 @@ final class VoidCatRigController: ObservableObject {
         clock += dt
 
         // Event detection -------------------------------------------------
+        if itemCount < 6 {
+            hasBurpedForFull = false
+        }
         if let prev = lastSwallowTrigger, swallowTrigger != prev {
             gulpAt = clock
             squash.velocity += 5.0
             belly.velocity += 9.0
-            // Cute satisfied burp when VoidCat is full (>= 6 items; storage itself is unlimited!)
-            if itemCount >= 6 {
+            // Trigger burp ONLY on the first moment VoidCat reaches 6 items (not on 7th+ or open/close)
+            if itemCount >= 6 && !hasBurpedForFull {
+                hasBurpedForFull = true
                 burpAt = clock + 0.34
             }
+        } else if lastSwallowTrigger == nil && itemCount >= 6 {
+            // Already >= 6 on app launch: mark as already burped so it doesn't fire unexpectedly
+            hasBurpedForFull = true
         }
         lastSwallowTrigger = swallowTrigger
 
@@ -205,9 +213,6 @@ final class VoidCatRigController: ObservableObject {
                 if itemCount > 0 {
                     suckAt = clock
                     gulpAt = clock + 0.34
-                    if itemCount >= 6 {
-                        burpAt = clock + 0.48
-                    }
                 }
                 squash.velocity += 3.2
             }
