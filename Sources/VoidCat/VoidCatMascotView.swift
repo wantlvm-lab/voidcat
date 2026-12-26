@@ -1079,15 +1079,15 @@ enum VoidCatArtist {
         if burpT > 0.02 && burpT < 0.98 {
             let fade = Double(sin(burpT * .pi))
             let specs: [(dx: CGFloat, dy: CGFloat, r: CGFloat, lag: CGFloat)] = [
-                (-w * 0.12, -h * 0.08, 3.6, 0.00),
-                (-w * 0.19, -h * 0.18, 5.2, 0.12),
-                (-w * 0.14, -h * 0.26, 2.8, 0.22),
+                (-w * 0.24, -h * 0.04, 3.4, 0.00),
+                (-w * 0.34, -h * 0.14, 5.0, 0.10),
+                (-w * 0.42, -h * 0.23, 2.8, 0.20),
             ]
             for s in specs {
                 let t = max(0, min(1, (burpT - s.lag) / max(0.01, 1 - s.lag)))
                 guard t > 0.02 else { continue }
-                let bx = mouthCenter.x + s.dx * (0.45 + 0.85 * t)
-                let by = mouthCenter.y + s.dy * (0.35 + 0.95 * t)
+                let bx = mouthCenter.x - w * 0.12 + s.dx * (0.45 + 0.75 * t)
+                let by = mouthCenter.y + h * 0.02 + s.dy * (0.30 + 0.95 * t)
                 let r = s.r * (0.65 + 0.45 * sin(t * .pi))
                 let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
                 bodyCtx.fill(bubble, with: .color(Color.white.opacity(0.28 * fade)))
