@@ -20,7 +20,7 @@ enum CatPointerTracker {
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
 
-    static let slotWidth: CGFloat = 132
+    static let slotWidth: CGFloat = 156
     static let slotHeight: CGFloat = 150
 
     static func noteVerticalDrag(deltaY: CGFloat) {
@@ -219,8 +219,8 @@ final class VoidCatRigController: ObservableObject {
 
         // Distance-driven grabbing reach: never shrinks back when near; the farther the mouse goes,
         // the harder VoidCat leans out and stretches its paw to try to grab the cursor!
-        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 200)
-            ? Self.clamp((dist - 200.0) / 680.0, 0.0, 1.0)
+        let farPeek: Double = (!headless && !shelfOpen && !hovered && dist > 120)
+            ? Self.clamp((dist - 120.0) / 440.0, 0.0, 1.0)
             : 0.0
 
         // Drag approach: a file being dragged FROM OUTSIDE toward the cat.
@@ -504,7 +504,11 @@ struct VoidCatMascotView: View {
 /// Drawn in right-edge coordinates (x = w is the screen edge); mirrored horizontally for left-edge docking.
 enum VoidCatArtist {
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
-        let w = size.width
+        // Keep the cat's body scale consistent (132pt reference width) anchored flush to the bezel at x = size.width,
+        // leaving extra unclipped open-side margin when size.width > 132 so the outstretched grabbing paw never clips.
+        let refW = min(size.width, 132.0)
+        let extraFront = max(0, size.width - refW)
+        let w = refW
         let h = size.height
         let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
         // Smooth lean-out progress: 0 = shy edge peek, 1 = leaning far out while gripping the screen edge
@@ -515,7 +519,7 @@ enum VoidCatArtist {
         let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
 
         var base = ctx
-        base.translateBy(x: shiftX, y: 0)
+        base.translateBy(x: extraFront + shiftX, y: 0)
         // Gentle body pivot anchored right at the screen bezel
         base.translateBy(x: pivot.x, y: pivot.y)
         let leanAngle = Double(-lean) * 2.4
@@ -620,18 +624,18 @@ enum VoidCatArtist {
             let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.9 * smoothstep(0.50, 1.0, effort)
             let idleWave = CGFloat(pose.breath) * 1.8 * reach * (1 - effort)
 
-            let shoulder = CGPoint(x: headCenter.x + w * 0.02, y: headCenter.y + h * 0.21)
-            let targetX = lerp(headCenter.x - w * 0.28, headCenter.x - w * 0.40, effort) - grabPulse
-            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.13 + aimY, effort) - idleWave + strainJitter
+            let shoulder = CGPoint(x: headCenter.x + w * 0.01, y: headCenter.y + h * 0.21)
+            let targetX = lerp(headCenter.x - w * 0.30, headCenter.x - w * 0.50, effort) - grabPulse
+            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.12 + aimY, effort) - idleWave + strainJitter
 
             let tip = CGPoint(
-                x: lerp(shoulder.x - w * 0.02, targetX, reach),
-                y: lerp(shoulder.y + h * 0.03, targetY, reach)
+                x: lerp(shoulder.x - w * 0.04, targetX, reach),
+                y: lerp(shoulder.y + h * 0.02, targetY, reach)
             )
             // Straighter, tense forearm when straining to grab; softer curve when relaxed open
             let elbow = CGPoint(
-                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.52, reach),
-                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.52, effort), reach)
+                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.50, reach),
+                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.50, effort), reach)
             )
 
             var arm = Path()
@@ -640,12 +644,12 @@ enum VoidCatArtist {
             ctx.stroke(
                 arm,
                 with: .color(.black),
-                style: StrokeStyle(lineWidth: lerp(w * 0.072, w * 0.066, effort), lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: lerp(w * 0.084, w * 0.078, effort), lineCap: .round, lineJoin: .round)
             )
 
-            // Paw tip: rounded mitten when relaxed; open reaching fingers/claws trying to grab when straining!
-            let pawW = w * 0.100
-            let pawH = h * 0.064
+            // Paw tip: rounded mitten when relaxed; open reaching fingers + crisp white claw tips when straining!
+            let pawW = w * 0.124
+            let pawH = h * 0.082
             let pawEllipse = Path(ellipseIn: CGRect(
                 x: tip.x - pawW * 0.56,
                 y: tip.y - pawH * 0.50,
@@ -654,15 +658,25 @@ enum VoidCatArtist {
             ))
             ctx.fill(pawEllipse, with: .color(.black))
 
-            if effort > 0.25 {
-                let clawAlpha = Double(smoothstep(0.25, 0.70, effort))
-                let spread = CGFloat(smoothstep(0.25, 0.90, effort))
-                // Three tiny reaching toe tips fanning forward like a cat trying to snatch something!
-                for dyFactor in [-0.46, 0.0, 0.46] as [CGFloat] {
-                    let toeStart = CGPoint(x: tip.x - pawW * 0.30, y: tip.y + pawH * dyFactor * 0.55)
+            // Subtle paw-pad highlight so the paw stays legible even over dark-mode apps
+            let padAlpha = Double(0.85 * reach)
+            let padRect = CGRect(
+                x: tip.x - pawW * 0.24,
+                y: tip.y - pawH * 0.14,
+                width: pawW * 0.26,
+                height: pawH * 0.26
+            )
+            ctx.fill(Path(ellipseIn: padRect), with: .color(Color.white.opacity(padAlpha * 0.24)))
+
+            if effort > 0.20 {
+                let clawAlpha = Double(smoothstep(0.20, 0.60, effort))
+                let spread = CGFloat(smoothstep(0.20, 0.85, effort))
+                // Three fanning toes + tiny crisp white claw hooks trying to snatch the cursor!
+                for dyFactor in [-0.52, 0.0, 0.52] as [CGFloat] {
+                    let toeStart = CGPoint(x: tip.x - pawW * 0.28, y: tip.y + pawH * dyFactor * 0.52)
                     let toeEnd = CGPoint(
-                        x: tip.x - pawW * (0.68 + 0.14 * spread),
-                        y: tip.y + pawH * dyFactor * (0.85 + 0.25 * spread)
+                        x: tip.x - pawW * (0.72 + 0.18 * spread),
+                        y: tip.y + pawH * dyFactor * (0.90 + 0.28 * spread)
                     )
                     var toe = Path()
                     toe.move(to: toeStart)
@@ -670,7 +684,20 @@ enum VoidCatArtist {
                     ctx.stroke(
                         toe,
                         with: .color(.black.opacity(clawAlpha)),
-                        style: StrokeStyle(lineWidth: w * 0.028, lineCap: .round)
+                        style: StrokeStyle(lineWidth: w * 0.030, lineCap: .round)
+                    )
+                    // Tiny crisp white claw tip at the end so the grabbing fingers pop on any background
+                    let clawTip = CGPoint(
+                        x: toeEnd.x - pawW * 0.22,
+                        y: toeEnd.y + pawH * dyFactor * 0.16 + 1.1
+                    )
+                    var claw = Path()
+                    claw.move(to: toeEnd)
+                    claw.addLine(to: clawTip)
+                    ctx.stroke(
+                        claw,
+                        with: .color(Color.white.opacity(0.92 * clawAlpha)),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
                     )
                 }
             }

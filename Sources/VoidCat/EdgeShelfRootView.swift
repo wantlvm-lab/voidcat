@@ -47,11 +47,11 @@ enum OrbitLayout {
     static let maxVisible = 6
     static let orbitPanelWidth: CGFloat = 320
     static let orbitPanelHeight: CGFloat = 360
-    static let emptyOpenWidth: CGFloat = 136
+    static let emptyOpenWidth: CGFloat = 160
     static let emptyOpenHeight: CGFloat = 184
-    static let catSlotWidth: CGFloat = 136
+    static let catSlotWidth: CGFloat = 160
     static let catSlotHeight: CGFloat = 158
-    static let catInset: CGFloat = 68
+    static let catInset: CGFloat = 80
 
     /// Angles in degrees, negative = above the cat, 0 = straight toward the open side.
     static func angles(for visibleCount: Int) -> [Double] {
@@ -119,7 +119,7 @@ struct EdgeShelfRootView: View {
     @StateObject private var reveal = OrbitRevealState()
     @StateObject private var emptyHint = EmptyHintState()
 
-    static let compactPanelWidth: CGFloat = 136
+    static let compactPanelWidth: CGFloat = 160
     static let compactPanelHeight: CGFloat = 158
     /// Upper bound of the expanded panel (orbit with items).
     static let expandedPanelWidth: CGFloat = OrbitLayout.orbitPanelWidth
