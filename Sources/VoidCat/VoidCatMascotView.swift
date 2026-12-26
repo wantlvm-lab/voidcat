@@ -128,6 +128,8 @@ final class VoidCatRigController: ObservableObject {
     private var lastSwallowTrigger: Int?
     private var lastShelfOpen: Bool?
     private var gulpAt: Double = -10
+    private var swallowInhaleUntil: Double = -10
+    private var lastDragApproachAt: Double = -10
     private var spitAt: Double = -10
     private var suckAt: Double = -10
     private var burpAt: Double = -10
@@ -189,13 +191,22 @@ final class VoidCatRigController: ObservableObject {
             hasBurpedForFull = false
         }
         if let prev = lastSwallowTrigger, swallowTrigger != prev {
-            gulpAt = clock
+            let fromDragDrop = dragTargeted || (clock - lastDragApproachAt < 0.45)
+            if fromDragDrop {
+                // Mouth was already open inhaling the dragged file: gulp shut immediately with zero second inhale
+                swallowInhaleUntil = -10
+                gulpAt = clock
+            } else {
+                // Clipboard / screenshot swallow: one crisp inhale then gulp shut
+                swallowInhaleUntil = clock + 0.24
+                gulpAt = clock + 0.24
+            }
             squash.velocity += 5.0
             belly.velocity += 9.0
             // Trigger burp ONLY on the first moment VoidCat reaches 6 items (not on 7th+ or open/close)
             if itemCount >= 6 && !hasBurpedForFull {
                 hasBurpedForFull = true
-                burpAt = clock + 0.34
+                burpAt = gulpAt + 0.34
             }
         } else if lastSwallowTrigger == nil && itemCount >= 6 {
             // Already >= 6 on app launch: mark as already burped so it doesn't fire unexpectedly
@@ -259,9 +270,13 @@ final class VoidCatRigController: ObservableObject {
         } else if approachActive {
             approach = max(0, min(1, 1 - dist / 240.0))
         }
-        let swallowing = swallowPulse || dragTargeted || approach > 0.05
-
+        if dragTargeted || approach > 0.35 {
+            lastDragApproachAt = clock
+        }
         let sinceGulp = clock - gulpAt
+        let isGulping = !headless && sinceGulp >= 0 && sinceGulp < 0.34
+        let isOneShotInhale = !headless && clock < swallowInhaleUntil
+        let swallowing = dragTargeted || isOneShotInhale || (!isGulping && approach > 0.05)
         let sinceSpit = clock - spitAt
         let sinceSuck = clock - suckAt
         let sinceBurp = clock - burpAt
@@ -332,9 +347,9 @@ final class VoidCatRigController: ObservableObject {
                 // Wide suction mouth while pulling miniatures back in
                 mouthTarget = max(mouthTarget, 0.96)
             }
-            if approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
-            if dragTargeted || swallowPulse { mouthTarget = 1.0 }
-            if sinceGulp >= 0 && sinceGulp < 0.22 { mouthTarget = 0.0 } // gulp: mouth snaps shut
+            if !isGulping && approach > 0.05 { mouthTarget = max(mouthTarget, 0.35 + 0.65 * approach) }
+            if dragTargeted || isOneShotInhale { mouthTarget = 1.0 }
+            if isGulping { mouthTarget = 0.0 } // gulp: mouth snaps shut cleanly with no second inhale
         }
         mouth.target = mouthTarget
 
