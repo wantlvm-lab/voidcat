@@ -1,0 +1,43 @@
+name: Build & Test VoidCat (macOS)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift toolchain
+        run: swift --version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build release binary
+        run: swift build -c release
+
+      - name: Package VoidCat.app
+        run: |
+          chmod +x scripts/build_app.sh
+          ./scripts/build_app.sh
+
+      - name: Verify app bundle & zip
+        run: |
+          test -x dist/VoidCat.app/Contents/MacOS/VoidCat
+          test -f dist/VoidCat.app/Contents/Info.plist
+          test -f dist/VoidCat.app/Contents/Resources/AppIcon.icns
+          test -f dist/VoidCat-macOS.zip
+          ls -lh dist/
+
+      - name: Upload VoidCat-macOS.zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoidCat-macOS
+          path: dist/VoidCat-macOS.zip
+          if-no-files-found: error
