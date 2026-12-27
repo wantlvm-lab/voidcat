@@ -404,10 +404,12 @@ private enum PromoDirector {
         pose.emerge = 0.42
         pose.pawReach = 0.76
         pose.eyeWide = 0.78
-        pose.tailSway = sin(t * 2.8) * 9.0
-        pose.breath = sin(t * 2.1) * 1.1
-        pose.vortexAngle = t * 5.5
-        pose.strainPhase = t * 4.2
+        pose.tailSway = sin(t * 2.4) * 8.5
+        pose.breath = sin(t * 2.0) * 1.1
+        pose.vortexAngle = t * 180.0
+        // VoidCatFullBody & VoidCatArtist expect strainPhase in exact 1.0x real seconds (same as VoidCatRigController.clock)
+        pose.strainPhase = t
+        pose.suctionPhase = (t * 1.4).truncatingRemainder(dividingBy: 1.0)
 
         var mainCatCarried = false
         var mainCatAnchor = CGPoint(x: 110, y: catCenterY)
@@ -463,13 +465,14 @@ private enum PromoDirector {
                 pose.pawSwatArc = 0.28 * pounce - 0.18 * crouch
                 pose.pawOpen = pounce
                 pose.swatVFX = smooth(1.22, 1.45, t) * (1.0 - smooth(1.55, 1.85, t))
-                pose.stalkWiggle = crouch
-                pose.tailHunting = max(crouch, pounce)
+                pose.stalkWiggle = 0.0
+                pose.tailHunting = 0.0
                 pose.playfulness = 1.0
                 pose.eyeWide = 0.85 + 0.15 * pounce
                 pose.pupilX = -0.72
                 pose.headTilt = 5 * crouch - 8 * pounce
-                pose.tailSway = sin(t * 9.0) * 14.0
+                // Smooth, playful cat-tail arc (zero high-frequency buzzing/jitter)
+                pose.tailSway = sin(t * 3.2) * 10.5 + sin(t * 1.7) * 3.0
                 stageZoom = 1.0 + CGFloat(0.08 * smooth(0.0, 2.0, t))
                 stageFocus = .zero
             } else {
@@ -484,7 +487,7 @@ private enum PromoDirector {
                 let gulp = smooth(3.68, 3.88, t) * (1.0 - smooth(3.98, 4.35, t))
                 pose.emerge = 0.48 + 0.26 * approach
                 pose.mouthOpen = approach
-                pose.suctionPhase = t * 2.2
+                pose.suctionPhase = (t * 1.5).truncatingRemainder(dividingBy: 1.0)
                 pose.eyeWide = 0.8 + 0.2 * approach
                 pose.pupilX = -0.55
                 pose.squashX = 1.0 + 0.14 * gulp
@@ -546,7 +549,7 @@ private enum PromoDirector {
                 pose.belly = lerp(bellyBase, bellyNext, smooth(0.72, 0.96, local))
                 pose.emerge = 0.56 + 0.18 * openT
                 pose.mouthOpen = openT
-                pose.suctionPhase = t * 2.8
+                pose.suctionPhase = (t * 1.8).truncatingRemainder(dividingBy: 1.0)
                 pose.squashX = 1.0 + 0.12 * gulpPulse
                 pose.squashY = 1.0 - 0.09 * gulpPulse
                 pose.gulpProgress = gulpPulse
@@ -801,8 +804,8 @@ private enum PromoDirector {
                 pose.hindLegSwing = -cos(shakeT * freq - 0.48) * 38.0 * shakeEnv
                 pose.tailSwing = -cos(shakeT * freq - 0.65) * 48.0 * shakeEnv
                 pose.dizzy = dizzyAmt
-                pose.vortexAngle = t * 6.0
-                pose.strainPhase = t * 5.2
+                pose.vortexAngle = t * 180.0
+                pose.strainPhase = t
                 pose.eyeWide = 0.65
                 pose.facingScaleX = -1.0
                 stageZoom = 1.0
@@ -819,8 +822,8 @@ private enum PromoDirector {
                 pose.belly = 0.50
                 pose.freeFall = clamp(ft * 2.2)
                 pose.dizzy = 1.0 - smooth(0.0, 0.35, ft)
-                pose.vortexAngle = t * 6.0
-                pose.strainPhase = t * 5.2
+                pose.vortexAngle = t * 180.0
+                pose.strainPhase = t
                 pose.eyeWide = 1.0
                 pose.mouthOpen = 0.56
                 pose.pupilX = 0.0
@@ -881,7 +884,7 @@ private enum PromoDirector {
                 pose.belly = 0.52
                 pose.drowsy = drowsy
                 pose.sleep = sleep
-                pose.suctionPhase = t * 0.9
+                pose.suctionPhase = (t * 0.9).truncatingRemainder(dividingBy: 1.0)
                 pose.breath = sin(t * 1.4) * 2.2
                 pose.tailSway = sin(t * 1.1) * 3.0
                 stageZoom = 1.08 + CGFloat(0.08 * sleep)
@@ -918,7 +921,7 @@ private enum PromoDirector {
             pose.eyeWide = 0.88
             pose.pupilX = -0.65
             pose.headTilt = -5 * leftBat
-            pose.tailSway = sin(t * 4.2) * 12.0
+            pose.tailSway = sin(t * 3.0) * 10.0
 
             rightCatVisible = true
             let rightBat = smooth(1.4, 1.85, st) * (1.0 - smooth(2.25, 2.7, st))
@@ -932,7 +935,8 @@ private enum PromoDirector {
             rightPose.eyeWide = 0.88
             rightPose.pupilX = -0.65
             rightPose.headTilt = -6 * rightBat
-            rightPose.tailSway = cos(t * 4.2) * 12.0
+            rightPose.strainPhase = t
+            rightPose.tailSway = cos(t * 3.0) * 10.0
 
             featureChips = isZH
                 ? ["原生快速预览", "离线 Vision OCR", "真 GIF 保真", "12 种语言"]

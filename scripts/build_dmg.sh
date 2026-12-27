@@ -46,6 +46,7 @@ swift "$ROOT_DIR/scripts/generate_dmg_bg.swift" "$BG_PNG"
 echo "==> Creating temporary read-write DMG..."
 hdiutil create \
   -volname "$VOL_NAME" \
+  -size 24m \
   -srcfolder "$STAGING_DIR" \
   -ov \
   -fs HFS+ \
@@ -57,14 +58,6 @@ ATTACH_OUT="$(hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG")"
 ATTACH_DEV="$(echo "$ATTACH_OUT" | awk '/^\/dev\/disk/ {print $1; exit}')"
 MOUNT_POINT="$(echo "$ATTACH_OUT" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
 MOUNT_VOL_NAME="$(basename "$MOUNT_POINT")"
-
-if [[ -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns" ]]; then
-  cp "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
-  if command -v SetFile >/dev/null 2>&1; then
-    SetFile -a C "$MOUNT_POINT" || true
-    SetFile -a V "$MOUNT_POINT/.VolumeIcon.icns" || true
-  fi
-fi
 
 # Configure polished drag-to-Applications Finder layout (gracefully skipped in headless CI)
 osascript <<EOF || true
@@ -91,6 +84,16 @@ tell application "Finder"
 end tell
 EOF
 
+# Copy .VolumeIcon.icns and apply custom volume icon bits AFTER Finder finishes writing .DS_Store
+# so Finder's update pass never removes .VolumeIcon.icns or clears the custom-icon flag
+if [[ -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns" ]]; then
+  cp "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$MOUNT_POINT/.VolumeIcon.icns"
+  if command -v SetFile >/dev/null 2>&1; then
+    SetFile -a C "$MOUNT_POINT" || true
+    SetFile -a V "$MOUNT_POINT/.VolumeIcon.icns" || true
+  fi
+fi
+
 sync
 sleep 0.5
 hdiutil detach "$ATTACH_DEV" >/dev/null
@@ -102,4 +105,15 @@ mkdir -p "$(dirname "$OUTPUT_DMG")"
 rm -f "$OUTPUT_DMG"
 hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -o "$OUTPUT_DMG" >/dev/null
 hdiutil verify "$OUTPUT_DMG" >/dev/null
+
+# Also stamp the custom VoidCat icon onto the .dmg file itself so Finder shows it immediately
+if [[ -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns" ]]; then
+  swift -e '
+import AppKit
+let args = CommandLine.arguments
+guard args.count >= 3, let icon = NSImage(contentsOfFile: args[1]) else { exit(1) }
+guard NSWorkspace.shared.setIcon(icon, forFile: args[2], options: []) else { exit(2) }
+' "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$OUTPUT_DMG"
+fi
+
 echo "==> Verified installable DMG: $OUTPUT_DMG ($(du -h "$OUTPUT_DMG" | awk '{print $1}'))"
