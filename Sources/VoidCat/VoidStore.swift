@@ -10,6 +10,8 @@ final class VoidStore: ObservableObject {
     /// Expanded shelf layout: true = stacked card deck (default), false = horizontal spread row.
     @Published var isShelfStacked: Bool = true
     @Published var isDragTargeted: Bool = false
+    /// True while the cat is lifted off the edge and shown as a full scruff-carried body.
+    @Published var isCarried: Bool = false
     @Published var isSwallowingPulse: Bool = false
     @Published var toastMessage: String? = nil
     /// Monotonic counter bumped whenever something is swallowed (drives the rig's gulp).

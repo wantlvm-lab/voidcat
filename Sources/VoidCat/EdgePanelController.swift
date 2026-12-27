@@ -763,6 +763,7 @@ final class EdgePanelController {
 
     private func layoutPanel(expanded: Bool, edgeSide: VoidEdgeSide) {
         guard let screen = activeScreen else { return }
+        if CatPointerTracker.carryActive || store.isCarried { return }
         let visible = screen.visibleFrame
         let targetWidth = expanded ? currentExpandedWidth : compactWidth
         let targetHeight = expanded ? currentExpandedHeight : compactHeight
@@ -834,9 +835,21 @@ final class EdgePanelController {
         CatPointerTracker.panelFrame = panel.frame
     }
 
+    private var lastCarryMouse: NSPoint?
+    private var lastCarryTime: TimeInterval = 0
+    private var carryReleaseWork: DispatchWorkItem?
+
     private func moveFreely(delta: CGSize) {
         guard let screen = activeScreen else { return }
         let visible = screen.visibleFrame
+        carryReleaseWork?.cancel()
+        carryReleaseWork = nil
+
+        if CatPointerTracker.carryActive {
+            followScruffWithCursor()
+            return
+        }
+
         var frame = panel.frame
         let anchorHalf = max(expandedHeight, compactHeight) / 2.0
         let newCenterY = min(
@@ -851,10 +864,114 @@ final class EdgePanelController {
         frame.origin.y = newCenterY - frame.height / 2.0
         panel.setFrame(frame, display: true)
         CatPointerTracker.panelFrame = panel.frame
+
+        let detached: Bool
+        if store.settings.edgeSide == .left {
+            detached = frame.minX > visible.minX + 16
+        } else {
+            detached = frame.maxX < visible.maxX - 16
+        }
+        if detached {
+            beginScruffCarry()
+        }
+    }
+
+    private func beginScruffCarry() {
+        CatPointerTracker.carryActive = true
+        CatPointerTracker.carryVelocityX = 0
+        CatPointerTracker.carryVelocityTime = Date().timeIntervalSinceReferenceDate
+        lastCarryMouse = NSEvent.mouseLocation
+        lastCarryTime = Date().timeIntervalSinceReferenceDate
+        if !store.isCarried { store.isCarried = true }
+        followScruffWithCursor()
+    }
+
+    private func followScruffWithCursor() {
+        let mouse = NSEvent.mouseLocation
+        let now = Date().timeIntervalSinceReferenceDate
+        if let last = lastCarryMouse {
+            let dt = max(1.0 / 120.0, now - lastCarryTime)
+            let vx = (mouse.x - last.x) / CGFloat(dt)
+            CatPointerTracker.carryVelocityX = CatPointerTracker.carryVelocityX * 0.55 + vx * 0.45
+            CatPointerTracker.carryVelocityTime = now
+        }
+        lastCarryMouse = mouse
+        lastCarryTime = now
+
+        let width = ScruffCarryLayout.panelWidth
+        let height = ScruffCarryLayout.panelHeight
+        let scruff = ScruffCarryLayout.scruff
+        let origin = NSPoint(
+            x: mouse.x - scruff.x,
+            y: mouse.y + scruff.y - height
+        )
+        let frame = NSRect(origin: origin, size: NSSize(width: width, height: height))
+        panel.setFrame(frame, display: true)
+        hostingView.frame = dropContainer.bounds
+        CatPointerTracker.panelFrame = panel.frame
+    }
+
+
+    private func finishScruffCarryAndSnap() {
+        CatPointerTracker.carryActive = false
+        CatPointerTracker.carryVelocityX = 0
+        lastCarryMouse = nil
+        carryReleaseWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.carryReleaseWork = nil
+            self.store.isCarried = false
+            self.snapCarriedCatToNearestEdge()
+        }
+        carryReleaseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+    }
+
+    private func snapCarriedCatToNearestEdge() {
+        guard let screen = activeScreen else { return }
+        let visible = screen.visibleFrame
+        let scruff = ScruffCarryLayout.scruff
+        let scruffScreenX = panel.frame.minX + scruff.x
+        let scruffScreenY = panel.frame.maxY - scruff.y
+        let targetSide: VoidEdgeSide = scruffScreenX < visible.midX ? .left : .right
+        let ratio = Double((scruffScreenY - visible.minY) / max(visible.height, 1))
+        store.setVerticalRatio(ratio)
+        store.setEdgeSide(targetSide)
+
+        let targetWidth = frameIsExpanded ? currentExpandedWidth : compactWidth
+        let targetHeight = frameIsExpanded ? currentExpandedHeight : compactHeight
+        let snapX: CGFloat = targetSide == .left ? visible.minX : (visible.maxX - targetWidth)
+        let anchorHalf = max(expandedHeight, compactHeight) / 2.0
+        let clampedCenterY = min(
+            max(scruffScreenY, visible.minY + 12 + anchorHalf),
+            visible.maxY - anchorHalf - 12
+        )
+        let targetFrame = NSRect(
+            x: snapX,
+            y: clampedCenterY - targetHeight / 2.0,
+            width: targetWidth,
+            height: targetHeight
+        )
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.24
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrame(targetFrame, display: true)
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.hostingView.frame = self.dropContainer.bounds
+                CatPointerTracker.panelFrame = self.panel.frame
+                CatPointerTracker.edgeSide = targetSide
+            }
+        }
     }
 
     private func persistAndSnapToNearestEdge() {
         guard let screen = activeScreen else { return }
+        if CatPointerTracker.carryActive || store.isCarried {
+            finishScruffCarryAndSnap()
+            return
+        }
         let visible = screen.visibleFrame
         let frame = panel.frame
 

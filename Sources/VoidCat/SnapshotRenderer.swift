@@ -20,6 +20,10 @@ enum SnapshotRenderer {
         store.settings.soundEnabled = false
 
         CatPointerTracker.headless = true
+        if CommandLine.arguments.contains("--scruff-preview") {
+            try renderScruffPreview(to: outputDir)
+            return
+        }
 
         // 1. Idle & Empty: peeking cat tucked at the right edge
         store.isShelfOpen = false
@@ -527,6 +531,52 @@ enum SnapshotRenderer {
             )
         }
         try pngData.write(to: fileURL, options: .atomic)
+    }
+
+    private static func renderScruffPreview(to outputDir: URL) throws {
+        let samples: [(String, VoidCatStyle, Double, Double)] = [
+            ("black-slim", .classicBlack, 0, 0),
+            ("black-full", .classicBlack, 1.0, 0),
+            ("orange-slim", .orangeTabby, 0, 0),
+            ("orange-full", .orangeTabby, 1.0, 0),
+            ("black-swing-right", .classicBlack, 0.2, -14),
+            ("orange-swing-left", .orangeTabby, 1.0, 14),
+        ]
+        for (name, style, belly, swing) in samples {
+            var pose = VoidCatPose()
+            pose.catStyle = style
+            pose.belly = belly
+            pose.carry = 1
+            pose.carrySwing = swing
+            let view = ScruffPreviewCard(pose: pose, title: name)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            guard let cg = renderer.cgImage else { continue }
+            let rep = NSBitmapImageRep(cgImage: cg)
+            guard let data = rep.representation(using: .png, properties: [:]) else { continue }
+            try data.write(to: outputDir.appendingPathComponent("scruff-\(name).png"))
+        }
+    }
+
+}
+
+
+private struct ScruffPreviewCard: View {
+    let pose: VoidCatPose
+    let title: String
+    var body: some View {
+        ZStack {
+            Color(red: 0.93, green: 0.94, blue: 0.96)
+            Canvas { context, size in
+                var ctx = context
+                ScruffCarryArtist.draw(pose: pose, in: &ctx, size: size)
+            }
+            VStack {
+                Text(title).font(.system(size: 13, weight: .semibold)).padding(8)
+                Spacer()
+            }
+        }
+        .frame(width: ScruffCarryLayout.canvasWidth, height: ScruffCarryLayout.canvasHeight)
     }
 }
 

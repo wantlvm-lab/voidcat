@@ -154,24 +154,32 @@ struct EdgeShelfRootView: View {
     var body: some View {
         GeometryReader { geo in
             let size = geo.size
-            let catCenter = OrbitLayout.catCenter(panelSize: size, isRight: isRight)
+            let carried = store.isCarried
+            let catCenter = carried
+                ? CGPoint(x: size.width / 2, y: size.height / 2)
+                : OrbitLayout.catCenter(panelSize: size, isRight: isRight)
             ZStack(alignment: .topLeading) {
                 Color.clear
 
-                if !store.items.isEmpty && reveal.layerMounted {
+                if !carried && !store.items.isEmpty && reveal.layerMounted {
                     orbitLayer(catCenter: catCenter)
                         .zIndex(reveal.revealed ? 10 : 1)
                 }
 
                 mascotInteractiveZone
                     .zIndex(5)
-                    .frame(width: OrbitLayout.catSlotWidth, height: OrbitLayout.catSlotHeight)
+                    .frame(
+                        width: carried ? ScruffCarryLayout.canvasWidth : OrbitLayout.catSlotWidth,
+                        height: carried ? ScruffCarryLayout.canvasHeight : OrbitLayout.catSlotHeight
+                    )
                     .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - catCenter.x }
                     .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
 
-                floatingLabels(catCenter: catCenter)
+                if !carried {
+                    floatingLabels(catCenter: catCenter)
+                }
 
-                if store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
+                if !carried && store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
                     clearAllPill(catCenter: catCenter)
                 }
             }
@@ -281,7 +289,8 @@ struct EdgeShelfRootView: View {
             swallowPulse: store.isSwallowingPulse,
             swallowTrigger: store.swallowTrigger,
             clearTrigger: store.clearTrigger,
-            catStyle: store.settings.catStyle
+            catStyle: store.settings.catStyle,
+            carried: store.isCarried
         )
         .frame(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight)
         .fixedSize()

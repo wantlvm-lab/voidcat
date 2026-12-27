@@ -19,6 +19,14 @@ enum CatPointerTracker {
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
+    /// True while the cat has been pulled off the docked edge and is held by the scruff.
+    static var carryActive: Bool = false
+    /// Horizontal pointer speed in pt/s, positive when moving right. Drives the pendulum.
+    static var carryVelocityX: CGFloat = 0
+    static var carryVelocityTime: TimeInterval = 0
+    /// Headless snapshot overrides.
+    static var snapshotCarry: Double = 0
+    static var snapshotSwing: Double = 0
 
     static let slotWidth: CGFloat = 196
     static let slotHeight: CGFloat = 180
@@ -144,6 +152,10 @@ struct VoidCatPose {
     var suctionPhase: Double = 0
     var puffPhase: Double = 0
     var catStyle: VoidCatStyle = .classicBlack
+    /// 0 = docked peek, 1 = fully lifted by the scruff.
+    var carry: Double = 0
+    /// Pendulum angle in degrees around the scruff.
+    var carrySwing: Double = 0
 }
 
 /// 60fps physics controller for the single unified VoidCat rig.
@@ -171,6 +183,8 @@ final class VoidCatRigController: ObservableObject {
     private var pupilY = RigSpring(0)
     private var proximity = RigSpring(0)
     private var dragTilt = RigSpring(0)
+    private var carry = RigSpring(0)
+    private var carrySwing = RigSpring(0)
 
     private var lastDate: Date?
     private var clock: Double = 0
@@ -491,6 +505,16 @@ final class VoidCatRigController: ObservableObject {
             dragTilt.target = Self.clamp(Double(CatPointerTracker.verticalDragVelocity) / 2.2, -9, 9)
         }
 
+        carry.target = CatPointerTracker.carryActive ? 1 : 0
+        if CatPointerTracker.carryActive {
+            let age = Date().timeIntervalSinceReferenceDate - CatPointerTracker.carryVelocityTime
+            let vx = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityX)
+            // Dragging right makes the body lag to the left.
+            carrySwing.target = Self.clamp(-vx / 55.0, -16, 16)
+        } else {
+            carrySwing.target = 0
+        }
+
         // Belly roundness grows with stored items and caps at max roundness at 6 items (storage itself is unlimited!)
         let fullness = min(Double(itemCount), 6.0) / 6.0
         let restingFullness = (shelfOpen && sinceSpit > 0.14) ? (fullness * 0.35) : fullness
@@ -503,6 +527,7 @@ final class VoidCatRigController: ObservableObject {
             proximity.snap()
             emerge.snap(); pawReach.snap(); effort.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
             earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
+            carry.snap(); carrySwing.snap()
             if swallowing { vortexAngle = 35 }
         } else {
             proximity.step(dt: dt, omega: 9, zeta: 0.9)
@@ -521,6 +546,8 @@ final class VoidCatRigController: ObservableObject {
             pupilX.step(dt: dt, omega: 16, zeta: 0.85)
             pupilY.step(dt: dt, omega: 16, zeta: 0.85)
             dragTilt.step(dt: dt, omega: 10, zeta: 0.6)
+            carry.step(dt: dt, omega: 14, zeta: 0.86)
+            carrySwing.step(dt: dt, omega: 7.5, zeta: 0.62)
         }
 
         // Idle rhythms ----------------------------------------------------
@@ -572,6 +599,13 @@ final class VoidCatRigController: ObservableObject {
         pose.mouthOpen = Self.clamp(mouth.value, 0, 1)
         pose.tailSway = headless ? 0 : tailSway
         pose.dragTilt = dragTilt.value
+        if headless {
+            pose.carry = CatPointerTracker.snapshotCarry
+            pose.carrySwing = CatPointerTracker.snapshotSwing
+        } else {
+            pose.carry = carry.value
+            pose.carrySwing = carrySwing.value
+        }
         pose.breath = headless ? 0 : sin(clock * 1.9)
         pose.pupilX = pupilX.value
         pose.pupilY = pupilY.value
@@ -609,6 +643,7 @@ struct VoidCatMascotView: View {
     var swallowTrigger: Int = 0
     var clearTrigger: Int = 0
     var catStyle: VoidCatStyle = .classicBlack
+    var carried: Bool = false
 
     @StateObject private var rig = VoidCatRigController()
     private final class HoverFlag { var inside = false }
@@ -640,7 +675,7 @@ struct VoidCatMascotView: View {
                     .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
                     .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
 
-                    if itemCount > 0 && !shelfOpen {
+                    if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(
                             pose: pose,
                             size: CGSize(width: Self.slotWidth, height: Self.slotHeight),
@@ -662,9 +697,15 @@ struct VoidCatMascotView: View {
                     }
                 }
             }
-            .frame(width: Self.slotWidth, height: Self.slotHeight)
+            .frame(
+                width: carried ? ScruffCarryLayout.canvasWidth : Self.slotWidth,
+                height: carried ? ScruffCarryLayout.canvasHeight : Self.slotHeight
+            )
         }
-        .frame(width: Self.slotWidth, height: Self.slotHeight)
+        .frame(
+            width: carried ? ScruffCarryLayout.canvasWidth : Self.slotWidth,
+            height: carried ? ScruffCarryLayout.canvasHeight : Self.slotHeight
+        )
         .fixedSize()
         .onAppear { syncInputs() }
         .onChange(of: shelfOpen) { _ in syncInputs() }
@@ -718,6 +759,22 @@ enum VoidCatArtist {
         return CGPoint(x: min(max(16, finalX), size.width - 16), y: canonicalY)
     }
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
+        let carry = max(0, min(1, pose.carry))
+        if carry > 0.001 {
+            if carry < 0.999 {
+                var docked = ctx
+                docked.opacity = 1 - carry
+                drawDocked(pose: pose, in: &docked, size: size)
+            }
+            var lifted = ctx
+            lifted.opacity = carry
+            ScruffCarryArtist.draw(pose: pose, in: &lifted, size: size)
+            return
+        }
+        drawDocked(pose: pose, in: &ctx, size: size)
+    }
+
+    private static func drawDocked(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
         // Keep the cat's body scale consistent (158pt reference width) anchored flush to the bezel at x = size.width,
         // leaving extra unclipped open-side margin when size.width > 132 so the outstretched grabbing paw never clips.
         let refW = min(size.width, 158.0)
@@ -958,7 +1015,7 @@ enum VoidCatArtist {
         return foreleg
     }
 
-    private static func drawClassicPawDetails(in ctx: GraphicsContext, arm: VoidCatForeleg) {
+    static func drawClassicPawDetails(in ctx: GraphicsContext, arm: VoidCatForeleg) {
         let b = arm.paw.boundingRect
         let visibility = smoothstep(0.18, 0.48, arm.reach)
         guard visibility > 0 else { return }
@@ -1089,7 +1146,7 @@ enum VoidCatArtist {
         return foreleg
     }
 
-    private static func drawHead(
+    static func drawHead(
         pose: VoidCatPose,
         in ctx: GraphicsContext,
         w: CGFloat,
@@ -1431,7 +1488,7 @@ enum VoidCatArtist {
     /// - Sitting open / purring: delicate minimal white 'ω' cat smile
     /// - Inhaling / swallowing: classic cute B&W cartoon open D-mouth (solid crisp white cavity with soft-gray tongue crescent — zero creepy target rings!)
     ///   plus dynamic suction wind streaks & particles streaming from the air IN FRONT of the mouth straight in.
-    private static func drawMouthAndSuctionVFX(
+    static func drawMouthAndSuctionVFX(
         pose: VoidCatPose,
         in bodyCtx: GraphicsContext,
         headCtx: GraphicsContext,
