@@ -5,10 +5,11 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,9 +36,25 @@ jobs:
           test -f dist/VoidCat-macOS.zip
           ls -lh dist/
 
+      - name: Render visual UI snapshots (Light + Dark backdrop)
+        run: |
+          dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
+          ls -lh dist/snapshots/
+          test -s dist/snapshots/01_idle_empty.png
+          test -s dist/snapshots/02_swallowing.png
+          test -s dist/snapshots/03_open_with_items.png
+          test -s dist/snapshots/04_open_empty_pill.png
+
       - name: Upload VoidCat-macOS.zip artifact
         uses: actions/upload-artifact@v4
         with:
           name: VoidCat-macOS
           path: dist/VoidCat-macOS.zip
+          if-no-files-found: error
+
+      - name: Upload VoidCat-Snapshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoidCat-Snapshots
+          path: dist/snapshots/
           if-no-files-found: error

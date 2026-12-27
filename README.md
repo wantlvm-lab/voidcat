@@ -27,6 +27,13 @@ Drag files, images, animated GIFs, URLs, or text snippets to the edge of your sc
 - **Optional Auto-Catch Screenshots**: Off by default; when enabled, captures both macOS screenshot files and clipboard screenshots (QQ, WeChat, Snipaste, system screenshot shortcuts).
 - **Menu Bar & 12 Languages**: Menu bar icon with live count, instant switching across Follow System + 12 languages (including RTL Arabic), Launch at Login (`SMAppService`), and temporary hide/show toggle.
 
+## Download (macOS 13+, Apple Silicon & Intel)
+
+Download the latest Universal installer (**`VoidCat.dmg`**) or zipped app bundle (**`VoidCat-macOS.zip`**) from [**GitHub Releases**](https://github.com/wantlvm-lab/voidcat/releases/latest):
+
+1. Open `VoidCat.dmg` and drag **VoidCat.app** into **Applications**.
+2. Launch **VoidCat** from Applications (on first open of an ad-hoc signed build, right-click → **Open** or allow in *System Settings → Privacy & Security*).
+
 ## Build & Run (macOS 13+)
 
 ```bash
@@ -36,10 +43,10 @@ cd voidcat
 open dist/VoidCat.app
 ```
 
-To also package a `.dmg` disk image:
+To package a Universal `.dmg` disk image (`arm64` + `x86_64`):
 
 ```bash
-./scripts/build_app.sh --dmg
+./scripts/build_app.sh --universal --dmg
 ```
 
 ## Tests & Visual Snapshots
