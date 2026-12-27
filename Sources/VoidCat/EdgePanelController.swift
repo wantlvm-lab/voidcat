@@ -1068,14 +1068,16 @@ final class EdgePanelController {
         var desiredX = mouse.x - grabOffsetX * offsetKeep
         var desiredY = mouse.y - grabOffsetY * offsetKeep
 
-        // Smooth mid-air turnaround when crossing screen center (±64pt hysteresis around visible.midX):
-        // because the scruff sits at x = 210 (exact panel center), turning around pivots in-place with 0.0pt shift!
+        // Only turn around once deliberately carried close to the opposite screen bezel
+        // (~225pt from the opposite edge, just outside the 210pt panel clamp so scruff stays centered
+        // at x = 210 with 0.0pt drift, leaving the vast middle ~70% of the screen flip-free for shaking/dragging!).
+        let flipMargin = min(225.0, visible.width * 0.22)
         if hasReachedFullCarry || carryT > 0.65 {
-            if currentCarrySide == .left && desiredX > visible.midX + 64 {
+            if currentCarrySide == .left && desiredX > visible.maxX - flipMargin {
                 currentCarrySide = .right
                 hasCrossedMidDuringDrag = true
                 CatPointerTracker.carryFacingSide = .right
-            } else if currentCarrySide == .right && desiredX < visible.midX - 64 {
+            } else if currentCarrySide == .right && desiredX < visible.minX + flipMargin {
                 currentCarrySide = .left
                 hasCrossedMidDuringDrag = true
                 CatPointerTracker.carryFacingSide = .left
