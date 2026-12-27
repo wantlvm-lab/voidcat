@@ -828,13 +828,7 @@ enum VoidCatFullBodyArtist {
         headCtx.rotate(by: .degrees(skel.headAngleDeg))
         headCtx.translateBy(x: -neckPivot.x, y: -neckPivot.y)
 
-        var headPose = pose
-        if skel.carry > 0.05 {
-            headPose.earPerk = min(headPose.earPerk, Double(-0.22 * skel.carry))
-        }
-        if pose.dizzy > 0.05 {
-            headPose.earPerk = min(headPose.earPerk, Double(-0.26 * pose.dizzy))
-        }
+        let headPose = pose
 
         var whiskerPaw: Path? = nil
         if !orange {

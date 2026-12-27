@@ -750,20 +750,22 @@ final class VoidCatRigController: ObservableObject {
             eyeWide.target = max(0.62, max(0.35 * proximity.target, 0.82 * farPeek))
         }
         earPerk.target = isFalling
-            ? -0.35
+            ? -0.24
             : (isDizzy
-                ? -0.24
-                : (isBurpLocked
-                    ? 0.55
-                    : min(
-                        1.2,
-                        (hovered ? 0.8 : 0)
-                            + proximity.target * 0.45
-                            + playZone * 0.65
-                            + farPeek * 0.75
-                            + ((swallowing || isSuckingBack) ? 1.0 : 0)
-                            + (shelfOpen ? 0.35 : 0)
-                    )))
+                ? -0.18
+                : (CatPointerTracker.carryActive
+                    ? 0.0
+                    : (isBurpLocked
+                        ? 0.20
+                        : min(
+                            0.35,
+                            (hovered ? 0.18 : 0)
+                                + proximity.target * 0.12
+                                + playZone * 0.18
+                                + farPeek * 0.18
+                                + ((swallowing || isSuckingBack) ? 0.30 : 0)
+                                + (shelfOpen ? 0.12 : 0)
+                        ))))
 
         var mouthTarget = 0.0
         if isFalling {
