@@ -541,7 +541,8 @@ final class VoidCatRigController: ObservableObject {
         let twT = clock - twitchStart
         let twitch = (twT >= 0 && twT < 0.3) ? sin(twT / 0.3 * .pi) : 0
 
-        let excitement = max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(proximity.value * 0.5, farPeek * 0.45)))
+        let happyTail = max(purr.value, burpT > 0.02 ? 0.75 : 0)
+        let excitement = max(happyTail, max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(proximity.value * 0.5, farPeek * 0.45))))
         tailPhase += dt * (2.6 + 4.8 * excitement)
         let tailSway = (sin(tailPhase) + 0.35 * sin(tailPhase * 1.7 + 0.8)) * (10.0 + 10.0 * excitement)
 
@@ -748,6 +749,9 @@ enum VoidCatArtist {
         let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
         let headCenter = CGPoint(x: hx, y: hy)
 
+        // Tail sits behind the torso so its root stays tucked into the lower rear hip.
+        drawHangingTail(pose: pose, in: base, w: w, h: h, lean: lean)
+
         let bodyForeleg = drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
 
         // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
@@ -777,6 +781,122 @@ enum VoidCatArtist {
     private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
         let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
         return t * t * (3 - 2 * t)
+    }
+
+
+    /// Hanging question-mark tail: drops from the lower rear hip along the bezel, then curls inward.
+    private static func drawHangingTail(
+        pose: VoidCatPose,
+        in ctx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        lean: CGFloat
+    ) {
+        let belly = CGFloat(min(max(pose.belly, 0), 1.35))
+        let sway = CGFloat(pose.tailSway)
+        // Root is buried in the lower rear, close to the screen edge, so the body covers the join.
+        // Local +x runs toward the bezel, but the torso is translated past the canvas edge.
+        // Keep the visible tail just inside that cut so the rear drop is not clipped.
+        let root = CGPoint(
+            x: lerp(w * 0.66, w * 0.62, lean),
+            y: lerp(h * 0.66, h * 0.64, lean) + belly * h * 0.03
+        )
+        let drop = CGPoint(
+            x: lerp(w * 0.68, w * 0.65, lean),
+            y: min(h * 0.90, lerp(h * 0.84, h * 0.85, lean) + belly * h * 0.035)
+        )
+        let low = CGPoint(
+            x: lerp(w * 0.62, w * 0.59, lean) + sway * 0.08,
+            y: min(h * 0.955, h * 0.925 + belly * h * 0.012)
+        )
+        let hook = CGPoint(
+            x: lerp(w * 0.50, w * 0.46, lean) + sway * 0.18,
+            y: min(h * 0.945, h * 0.915)
+        )
+        let tip = CGPoint(
+            x: lerp(w * 0.42, w * 0.38, lean) + sway * 0.28,
+            y: h * 0.845 - abs(sway) * 0.010
+        )
+
+        var center: [CGPoint] = []
+        let steps = 18
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            center.append(cubic(root, CGPoint(x: root.x + w * 0.06, y: root.y + h * 0.10), CGPoint(x: drop.x, y: drop.y - h * 0.06), drop, t))
+        }
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            center.append(cubic(drop, CGPoint(x: drop.x - w * 0.01, y: drop.y + h * 0.055), CGPoint(x: low.x + w * 0.06, y: low.y), low, t))
+        }
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            center.append(cubic(low, CGPoint(x: low.x - w * 0.08, y: low.y), CGPoint(x: hook.x + w * 0.05, y: hook.y + h * 0.01), hook, t))
+        }
+        for i in 1...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            center.append(cubic(hook, CGPoint(x: hook.x - w * 0.05, y: hook.y - h * 0.005), CGPoint(x: tip.x + w * 0.01, y: tip.y + h * 0.03), tip, t))
+        }
+
+        let rootWidth = w * 0.058
+        let tipWidth = w * 0.040
+        let outlinePad: CGFloat = pose.catStyle == .orangeTabby ? 1.7 : 0
+
+        func ribbon(extra: CGFloat, from start: CGFloat, to end: CGFloat) -> Path {
+            let count = center.count
+            var left: [CGPoint] = []
+            var right: [CGPoint] = []
+            let i0 = max(0, min(count - 1, Int((start * CGFloat(count - 1)).rounded())))
+            let i1 = max(i0 + 1, min(count - 1, Int((end * CGFloat(count - 1)).rounded())))
+            for i in i0...i1 {
+                let t = CGFloat(i) / CGFloat(count - 1)
+                let prev = center[max(0, i - 1)]
+                let next = center[min(count - 1, i + 1)]
+                var tx = next.x - prev.x
+                var ty = next.y - prev.y
+                let len = max(0.001, hypot(tx, ty))
+                tx /= len
+                ty /= len
+                let nx = -ty
+                let ny = tx
+                let half = (rootWidth + (tipWidth - rootWidth) * t) * 0.5 + extra
+                left.append(CGPoint(x: center[i].x + nx * half, y: center[i].y + ny * half))
+                right.append(CGPoint(x: center[i].x - nx * half, y: center[i].y - ny * half))
+            }
+            var path = Path()
+            path.move(to: left[0])
+            for p in left.dropFirst() { path.addLine(to: p) }
+            let tipCenter = center[i1]
+            let tipHalf = (rootWidth + (tipWidth - rootWidth) * end) * 0.5 + extra
+            path.addArc(center: tipCenter, radius: tipHalf, startAngle: .radians(atan2(left.last!.y - tipCenter.y, left.last!.x - tipCenter.x)), endAngle: .radians(atan2(right.last!.y - tipCenter.y, right.last!.x - tipCenter.x)), clockwise: false)
+            for p in right.reversed() { path.addLine(to: p) }
+            if start <= 0.001 {
+                let rootCenter = center[i0]
+                let rootHalf = rootWidth * 0.5 + extra
+                path.addArc(center: rootCenter, radius: rootHalf, startAngle: .radians(atan2(right[0].y - rootCenter.y, right[0].x - rootCenter.x)), endAngle: .radians(atan2(left[0].y - rootCenter.y, left[0].x - rootCenter.x)), clockwise: false)
+            }
+            path.closeSubpath()
+            return path
+        }
+
+        if pose.catStyle == .orangeTabby {
+            ctx.fill(ribbon(extra: outlinePad, from: 0, to: 1), with: .color(OrangeTabby.ink))
+            ctx.fill(ribbon(extra: 0, from: 0, to: 1), with: .color(OrangeTabby.fur))
+            var clipped = ctx
+            clipped.clip(to: ribbon(extra: 0, from: 0, to: 1))
+            for band in [CGFloat(0.34), 0.52, 0.70] {
+                clipped.fill(ribbon(extra: 0.4, from: band, to: min(1, band + 0.075)), with: .color(OrangeTabby.stripe))
+            }
+            clipped.fill(ribbon(extra: 0.2, from: 0.86, to: 1), with: .color(OrangeTabby.cream))
+        } else {
+            ctx.fill(ribbon(extra: 0, from: 0, to: 1), with: .color(.black))
+        }
+    }
+
+    private static func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, _ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let x = u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x
+        let y = u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y
+        return CGPoint(x: x, y: y)
     }
 
     /// Grounded edge-clinging upper body + smooth rounded back/belly + cute paws gripping the bezel.
