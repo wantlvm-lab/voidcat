@@ -58,3 +58,10 @@ swift test
 # Render offscreen verification snapshots to dist/snapshots
 ./dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
 ```
+
+## License
+
+**Source-Available · All Rights Reserved** — Copyright (c) 2026 wantlvm-lab. See [LICENSE](./LICENSE) for full terms.
+
+- ✅ Free for personal, non-commercial use and viewing/studying the source code on GitHub.
+- ❌ **No commercial use**, and **no copying, plagiarism, reskinning, derivative distribution, or store republishing** without prior written permission from the author.

@@ -58,3 +58,10 @@ swift test
 # 离屏渲染各状态视觉快照到 dist/snapshots
 ./dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
 ```
+
+## 版权与使用协议
+
+**源码可见 · 保留所有权利（Source-Available · All Rights Reserved）** — Copyright (c) 2026 wantlvm-lab，完整条款见 [LICENSE](./LICENSE)。
+
+- ✅ 允许个人免费下载使用官方安装包，以及在 GitHub 阅读学习源码。
+- ❌ **未经作者事先书面同意，严禁一切商业使用，严禁抄袭、换皮、搬运代码/猫形象素材、二次分发或重新上架任何应用商店**。

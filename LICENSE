@@ -1,0 +1,54 @@
+# VoidCat Source-Available License (All Rights Reserved)
+
+Copyright (c) 2026 wantlvm-lab. All rights reserved.
+
+This repository (`https://github.com/wantlvm-lab/voidcat`) is **source-available, NOT open-source**. All source code, binaries, vector character models, animations, UI designs, icons, synthesized audio, scripts, and documentation in this repository (collectively, the **"Software"**) remain the exclusive intellectual property of **wantlvm-lab** (the **"Copyright Holder"**).
+
+---
+
+## English Terms
+
+### 1. Permitted Uses
+Subject to full compliance with this license, you are granted a limited, revocable, non-exclusive, non-transferable permission solely to:
+- **Personal Non-Commercial Use:** Download and run official VoidCat releases on your own Mac for personal, non-commercial use.
+- **Viewing & Study:** Read the source code on GitHub and compile it locally solely for personal, non-commercial learning or evaluation.
+- **Official Contributions:** Fork the repository on GitHub strictly for viewing or submitting Pull Requests back to the official VoidCat repository. By submitting a Pull Request or contribution, you grant the Copyright Holder a perpetual, irrevocable, worldwide, royalty-free right to use, modify, distribute, and commercialize your contribution as part of VoidCat.
+
+### 2. Strictly Prohibited Without Prior Written Consent
+Unless you have obtained explicit **prior written authorization** from the Copyright Holder, you may **NOT**:
+1. **Commercial Use:** Use the Software (in whole or in part) for any commercial purpose, including selling, renting, sublicensing, bundling into any commercial or ad-supported product/service, or deploying it for commercial business operations.
+2. **Copying, Plagiarism & Reskinning:** Copy, extract, adapt, modify, reskin, or reuse any source code, full-body cat skeleton/artwork, animations, interaction designs, or visual/audio assets in another project, application, library, or public/private product.
+3. **Redistribution & Store Republishing:** Redistribute the Software or any modified/derivative version, or package and submit it to the Mac App Store, third-party app stores, download portals, or package registries.
+4. **Notice Removal:** Remove, alter, or obscure any copyright notice, attribution, or license text.
+
+### 3. Authorization & Enforcement
+Any use outside Section 1 constitutes copyright infringement. For commercial licensing or written permission, please contact the Copyright Holder via `https://github.com/wantlvm-lab/voidcat/issues`.
+
+### 4. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM THE USE OF THE SOFTWARE.
+
+---
+
+## 简体中文条款
+
+版权所有 (c) 2026 wantlvm-lab。保留所有权利（All Rights Reserved）。
+
+本仓库（`https://github.com/wantlvm-lab/voidcat`）为**源码可见（Source-Available）项目，并非开源软件**。仓库内的全部源代码、安装包、全身猫矢量造型与动画骨架、交互设计、图标、合成音效、构建脚本及文档（统称**「本软件」**）的完整知识产权均归 **wantlvm-lab**（**「版权方」**）独家所有。
+
+### 一、允许的行为
+在严格遵守本协议的前提下，版权方仅授予你有限的、可撤销的、非排他、不可转让的许可：
+- **个人非商用使用**：从官方 GitHub Releases 下载并安装 VoidCat，仅限在你本人的 Mac 上进行个人、非商业用途使用。
+- **浏览与学习**：在 GitHub 上查阅源码，或在本地自行编译以供个人非商业学习与体验。
+- **向官方贡献**：依据 GitHub 平台条款 Fork 本仓库用于浏览或向官方主仓提交 Pull Request。提交 PR 即视为你授予版权方永久、不可撤销、全球范围、免版税的使用、修改、分发及商业化许可。
+
+### 二、未经版权方事先书面同意，严格禁止以下行为
+1. **禁止一切商业使用**：不得将本软件的全部或任何部分用于商业用途，包括但不限于直接或变相售卖、收费分发、嵌入商业/付费/含广告产品或服务、或用于企业/组织的商业运营。
+2. **禁止抄袭、照搬与换皮**：不得未经许可复制、截取、修改、换皮或搬运本软件的源代码、猫咪造型/骨架动画、交互逻辑或音视觉素材，用于任何其他项目、软件、插件或衍生作品。
+3. **禁止二次分发与重新上架**：不得将本软件或其修改版、衍生版重新打包分发，严禁上传或上架至 Mac App Store、第三方应用商店、下载站或软件分发源。
+4. **禁止删除版权声明**：不得移除、隐藏或篡改任何版权声明、作者标识及本协议内容。
+
+### 三、授权联系与维权声明
+任何超出「允许的行为」范围的使用均构成侵权，版权方保留依法追究责任（包括但不限于提交 GitHub DMCA 下架及应用商店版权投诉）的权利。如需商业授权或书面许可，请通过 `https://github.com/wantlvm-lab/voidcat/issues` 联系版权方。
+
+### 四、免责声明
+本软件按**「现状」（AS IS）**提供，不附带任何明示或暗示的担保（包括但不限于适销性、特定用途适用性及不侵权担保）。在任何情况下，版权方均不对因使用或无法使用本软件所产生的任何直接或间接损失承担责任。
