@@ -83,7 +83,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(settings.edgeSide, .left)
         XCTAssertEqual(settings.autoCatchScreenshots, false)
         XCTAssertEqual(settings.soundEnabled, true)
-        XCTAssertEqual(settings.verticalRatio, 0.52)
+        XCTAssertEqual(settings.verticalRatio, 0.42)
         XCTAssertEqual(settings.autoCollapse, true)
         XCTAssertEqual(settings.language, .system)
     }
@@ -93,6 +93,7 @@ final class VoidCatCoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(VoidSettings.self, from: legacy)
         XCTAssertEqual(decoded.edgeSide, .right)
         XCTAssertEqual(decoded.soundEnabled, false)
+        XCTAssertEqual(decoded.verticalRatio, 0.42)
         XCTAssertEqual(decoded.autoCatchScreenshots, false)
         XCTAssertEqual(decoded.autoCollapse, true)
         XCTAssertEqual(decoded.language, .system)

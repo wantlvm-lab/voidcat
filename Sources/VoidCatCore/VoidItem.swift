@@ -157,7 +157,9 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     /// Visual skin of the desktop cat. Existing installs keep the original black cat.
     public var catStyle: VoidCatStyle
 
-    public static let defaultVerticalRatio: Double = 0.52
+    /// Default vertical dock position in AppKit screen ratio (0 = bottom, 1 = top).
+    /// 0.42 sits just slightly below vertical center with comfortable clearance above the Dock when expanded.
+    public static let defaultVerticalRatio: Double = 0.42
 
     public init(
         edgeSide: VoidEdgeSide = .left,
