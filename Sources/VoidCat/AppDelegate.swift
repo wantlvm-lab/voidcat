@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panelController: EdgePanelController!
     private var menuBarController: MenuBarController!
     private var settingsWindowController: SettingsWindowController!
+    private var welcomeWindowController: WelcomeWindowController!
     private var screenshotWatcher: ScreenshotWatcher!
     private var clipboardImageWatcher: ClipboardImageWatcher!
 
@@ -27,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.onOpenSettings = { [weak settingsWindowController] in
             settingsWindowController?.show()
         }
+
+        let welcomeWindowController = WelcomeWindowController(store: store)
+        self.welcomeWindowController = welcomeWindowController
 
         let watcher = ScreenshotWatcher { [weak store] url in
             store?.swallowFiles([url], silentIfDuplicate: true)
@@ -59,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         panelController.show()
+        if store.shouldShowOnboarding {
+            welcomeWindowController.show()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

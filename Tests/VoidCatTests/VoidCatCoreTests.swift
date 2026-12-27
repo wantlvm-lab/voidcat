@@ -86,6 +86,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(settings.verticalRatio, 0.42)
         XCTAssertEqual(settings.autoCollapse, true)
         XCTAssertEqual(settings.language, .system)
+        XCTAssertEqual(settings.hasCompletedOnboarding, false)
     }
 
     func testVoidSettingsLegacyJSONFallsBackToDefaults() throws {
@@ -97,6 +98,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(decoded.autoCatchScreenshots, false)
         XCTAssertEqual(decoded.autoCollapse, true)
         XCTAssertEqual(decoded.language, .system)
+        XCTAssertEqual(decoded.hasCompletedOnboarding, true)
 
         let unknown = Data(#"{"language":"xx-future"}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: unknown).language, .system)

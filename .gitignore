@@ -13,6 +13,10 @@ dist/
 build/
 *.app/
 *.xcodeproj
+!VoidCat.xcodeproj/
+!VoidCat.xcodeproj/project.pbxproj
+!VoidCat.xcodeproj/xcshareddata/
+!VoidCat.xcodeproj/xcshareddata/**
 *.xcworkspace
 xcuserdata/
 *.xcuserstate

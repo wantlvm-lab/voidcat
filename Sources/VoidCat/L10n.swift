@@ -81,6 +81,15 @@ enum L10nKey: String, CaseIterable {
     case screenshotClipboardOnly
     case chooseScreenshotFolderMessage
     case authorizeFolderPrompt
+    case welcomeTitle
+    case welcomeSubtitle
+    case welcomeStep1Title
+    case welcomeStep1Detail
+    case welcomeStep2Title
+    case welcomeStep2Detail
+    case welcomeStep3Title
+    case welcomeStep3Detail
+    case welcomeStart
 }
 
 enum L10n {
@@ -287,6 +296,15 @@ enum L10n {
             .screenshotClipboardOnly: "未授权目录 · 仅监听剪贴板截图",
             .chooseScreenshotFolderMessage: "请选择 macOS 截图保存目录（默认桌面），允许 VoidCat 自动捕获新截图。",
             .authorizeFolderPrompt: "授权",
+            .welcomeTitle: "欢迎使用 VoidCat 次元猫",
+            .welcomeSubtitle: "你的小猫已经趴在屏幕边缘待命，随时接住文件、图片、动图、网址和文字。",
+            .welcomeStep1Title: "拖给屏幕边缘的小猫",
+            .welcomeStep1Detail: "把任意内容拖向屏幕左侧（或右侧）探头的小猫，松手即一口吞下暂存。",
+            .welcomeStep2Title: "点一下展开，单拖或多选带走",
+            .welcomeStep2Detail: "点击小猫展开半圆实物预览，直接拖往其他应用，或按住 ⌘ + 点击多选批量拖出。",
+            .welcomeStep3Title: "顶部菜单栏随时掌控",
+            .welcomeStep3Detail: "在菜单栏图标或右键小猫中切换黑猫/橘猫皮肤、停靠边缘、12 种语言或暂时隐藏。",
+            .welcomeStart: "开始使用",
         ],
         .zhHant: [
             .openShelf: "打開次元袋",
@@ -366,6 +384,15 @@ enum L10n {
             .screenshotClipboardOnly: "未授權目錄 · 僅監聽剪貼簿截圖",
             .chooseScreenshotFolderMessage: "請選擇 macOS 截圖儲存目錄（預設桌面），允許 VoidCat 自動捕獲新截圖。",
             .authorizeFolderPrompt: "授權",
+            .welcomeTitle: "歡迎使用 VoidCat 次元貓",
+            .welcomeSubtitle: "你的小貓已經趴在螢幕邊緣待命，隨時接住檔案、圖片、動圖、網址和文字。",
+            .welcomeStep1Title: "拖給螢幕邊緣的小貓",
+            .welcomeStep1Detail: "將任意內容拖向螢幕左側（或右側）探頭的小貓，放開即一口吞下暫存。",
+            .welcomeStep2Title: "點一下展開，單拖或多選帶走",
+            .welcomeStep2Detail: "點擊小貓展開半圓實物預覽，直接拖往其他 App，或按住 ⌘ + 點擊多選批次拖出。",
+            .welcomeStep3Title: "選單列隨時掌控",
+            .welcomeStep3Detail: "在選單列圖示或右鍵小貓中切換黑貓/橘貓風格、停靠邊緣、12 種語言或暫時隱藏。",
+            .welcomeStart: "開始使用",
         ],
         .en: [
             .openShelf: "Open Void Pocket",
@@ -445,6 +472,15 @@ enum L10n {
             .screenshotClipboardOnly: "Folder not granted · clipboard only",
             .chooseScreenshotFolderMessage: "Choose your macOS screenshots folder (usually Desktop) so VoidCat can automatically catch new screenshots.",
             .authorizeFolderPrompt: "Authorize",
+            .welcomeTitle: "Welcome to VoidCat",
+            .welcomeSubtitle: "Your cat is peeking from the edge of your screen, ready to catch files, images, GIFs, links, and text.",
+            .welcomeStep1Title: "Drag onto the Edge Cat",
+            .welcomeStep1Detail: "Drop anything onto the cat peeking from the left (or right) screen edge to pocket it instantly.",
+            .welcomeStep2Title: "Click to Open, Drag Out Anytime",
+            .welcomeStep2Detail: "Click the cat to fan out your items—drag one out, or ⌘ + Click multiple items to drag them together.",
+            .welcomeStep3Title: "Customize from the Menu Bar",
+            .welcomeStep3Detail: "Use the menu bar icon or right-click the cat to switch skins, dock side, languages, or hide the cat.",
+            .welcomeStart: "Get Started",
         ],
         .ja: [
             .openShelf: "次元袋を開く",
@@ -524,6 +560,15 @@ enum L10n {
             .screenshotClipboardOnly: "未許可 · クリップボードのみ監視",
             .chooseScreenshotFolderMessage: "macOS のスクリーンショット保存先フォルダ（通常はデスクトップ）を選択してください。",
             .authorizeFolderPrompt: "許可",
+            .welcomeTitle: "VoidCat へようこそ",
+            .welcomeSubtitle: "画面の端から猫が顔を出し、ファイル・画像・GIF・リンク・テキストをいつでも受け止めます。",
+            .welcomeStep1Title: "画面端の猫にドラッグ",
+            .welcomeStep1Detail: "左端（または右端）の猫にドロップするだけで、その場で一時保管できます。",
+            .welcomeStep2Title: "クリックで展開、まとめてドラッグ",
+            .welcomeStep2Detail: "猫をクリックして展開。他のアプリへそのままドラッグ、⌘ + クリックで複数選択も可能です。",
+            .welcomeStep3Title: "メニューバーからいつでも設定",
+            .welcomeStep3Detail: "メニューバーアイコンや右クリックで猫のスタイル、配置側、言語、一時非表示を切り替えられます。",
+            .welcomeStart: "はじめる",
         ],
         .ko: [
             .openShelf: "차원 주머니 열기",
@@ -603,6 +648,15 @@ enum L10n {
             .screenshotClipboardOnly: "폴더 미허용 · 클립보드만 감지",
             .chooseScreenshotFolderMessage: "macOS 스크린샷 저장 폴더(기본: 데스크탑)를 선택해 자동 수집을 허용하세요.",
             .authorizeFolderPrompt: "허용",
+            .welcomeTitle: "VoidCat에 오신 것을 환영합니다",
+            .welcomeSubtitle: "화면 가장자리에서 고양이가 파일, 이미지, GIF, 링크, 텍스트를 기다리고 있습니다.",
+            .welcomeStep1Title: "가장자리 고양이에게 드래그",
+            .welcomeStep1Detail: "왼쪽(또는 오른쪽) 가장자리의 고양이에게 끌어다 놓으면 바로 보관됩니다.",
+            .welcomeStep2Title: "클릭해 펼치고 바로 드래그",
+            .welcomeStep2Detail: "고양이를 클릭해 항목을 펼치고 다른 앱으로 드래그하거나, ⌘ + 클릭으로 여러 개를 한 번에 옮기세요.",
+            .welcomeStep3Title: "메뉴 막대에서 간편하게 설정",
+            .welcomeStep3Detail: "메뉴 막대 아이콘이나 우클릭으로 고양이 스타일, 위치, 언어 변경 및 숨기기가 가능합니다.",
+            .welcomeStart: "시작하기",
         ],
         .es: [
             .openShelf: "Abrir la bolsa del vacío",
@@ -682,6 +736,15 @@ enum L10n {
             .screenshotClipboardOnly: "Sin carpeta · solo portapapeles",
             .chooseScreenshotFolderMessage: "Elige tu carpeta de capturas de macOS (normalmente Escritorio) para que VoidCat las capture automáticamente.",
             .authorizeFolderPrompt: "Autorizar",
+            .welcomeTitle: "Bienvenido a VoidCat",
+            .welcomeSubtitle: "Tu gato ya asoma por el borde de la pantalla, listo para guardar archivos, imágenes, GIFs, enlaces y texto.",
+            .welcomeStep1Title: "Arrastra hacia el gato",
+            .welcomeStep1Detail: "Suelta cualquier elemento sobre el gato en el borde izquierdo (o derecho) para guardarlo al instante.",
+            .welcomeStep2Title: "Haz clic y arrastra fuera",
+            .welcomeStep2Detail: "Haz clic en el gato para desplegar tus elementos; arrastra uno o usa ⌘ + clic para llevar varios juntos.",
+            .welcomeStep3Title: "Todo desde la barra de menús",
+            .welcomeStep3Detail: "Usa el icono superior o clic derecho en el gato para cambiar de estilo, borde, idioma u ocultarlo.",
+            .welcomeStart: "Empezar",
         ],
         .fr: [
             .openShelf: "Ouvrir la poche du vide",
@@ -761,6 +824,15 @@ enum L10n {
             .screenshotClipboardOnly: "Dossier non autorisé · presse-papiers seul",
             .chooseScreenshotFolderMessage: "Choisissez votre dossier de captures macOS (généralement le Bureau) pour que VoidCat les capture automatiquement.",
             .authorizeFolderPrompt: "Autoriser",
+            .welcomeTitle: "Bienvenue dans VoidCat",
+            .welcomeSubtitle: "Votre chat veille au bord de l’écran, prêt à avaler fichiers, images, GIF, liens et notes.",
+            .welcomeStep1Title: "Glissez vers le chat",
+            .welcomeStep1Detail: "Déposez n’importe quel élément sur le chat au bord gauche (ou droit) de l’écran pour le garder sous la main.",
+            .welcomeStep2Title: "Cliquez pour ouvrir et sortir",
+            .welcomeStep2Detail: "Cliquez sur le chat pour déployer vos éléments, ou maintenez ⌘ + clic pour en déplacer plusieurs à la fois.",
+            .welcomeStep3Title: "Réglages dans la barre des menus",
+            .welcomeStep3Detail: "Changez de style de chat, de côté, de langue ou masquez-le depuis la barre des menus ou un clic droit.",
+            .welcomeStart: "Commencer",
         ],
         .de: [
             .openShelf: "Dimensionstasche öffnen",
@@ -840,6 +912,15 @@ enum L10n {
             .screenshotClipboardOnly: "Kein Ordner · nur Zwischenablage",
             .chooseScreenshotFolderMessage: "Wähle deinen macOS-Screenshot-Ordner (meist Schreibtisch), damit VoidCat neue Screenshots automatisch erfasst.",
             .authorizeFolderPrompt: "Erlauben",
+            .welcomeTitle: "Willkommen bei VoidCat",
+            .welcomeSubtitle: "Deine Katze lugt bereits am Bildschirmrand hervor und fängt Dateien, Bilder, GIFs, Links und Text auf.",
+            .welcomeStep1Title: "Auf die Katze am Rand ziehen",
+            .welcomeStep1Detail: "Ziehe beliebige Inhalte auf die Katze am linken (oder rechten) Bildschirmrand, um sie abzulegen.",
+            .welcomeStep2Title: "Anklicken & flexibel herausziehen",
+            .welcomeStep2Detail: "Klicke die Katze an, um Inhalte anzuzeigen – per ⌘ + Klick lassen sich mehrere Objekte gemeinsam ziehen.",
+            .welcomeStep3Title: "Immer über die Menüleiste erreichbar",
+            .welcomeStep3Detail: "Wechsle Stil, Bildschirmrand, Sprache oder blende die Katze jederzeit über die Menüleiste aus.",
+            .welcomeStart: "Los geht’s",
         ],
         .pt: [
             .openShelf: "Abrir a bolsa do vazio",
@@ -919,6 +1000,15 @@ enum L10n {
             .screenshotClipboardOnly: "Sem pasta · apenas área de transferência",
             .chooseScreenshotFolderMessage: "Escolha a pasta de capturas do macOS (normalmente Mesa) para que o VoidCat capture automaticamente.",
             .authorizeFolderPrompt: "Autorizar",
+            .welcomeTitle: "Bem-vindo ao VoidCat",
+            .welcomeSubtitle: "Seu gato já está na borda da tela, pronto para guardar arquivos, imagens, GIFs, links e textos.",
+            .welcomeStep1Title: "Arraste para o gato na borda",
+            .welcomeStep1Detail: "Solte qualquer conteúdo no gato à esquerda (ou direita) da tela para guardá-lo na hora.",
+            .welcomeStep2Title: "Clique para abrir e arraste",
+            .welcomeStep2Detail: "Clique no gato para exibir os itens; arraste um ou use ⌘ + clique para mover vários de uma vez.",
+            .welcomeStep3Title: "Controle pela barra de menus",
+            .welcomeStep3Detail: "Troque o visual do gato, a borda, o idioma ou oculte-o pelo ícone superior ou botão direito.",
+            .welcomeStart: "Começar",
         ],
         .ru: [
             .openShelf: "Открыть карман пустоты",
@@ -998,6 +1088,15 @@ enum L10n {
             .screenshotClipboardOnly: "Папка не выбрана · только буфер",
             .chooseScreenshotFolderMessage: "Выберите папку сохранения скриншотов macOS (обычно Рабочий стол), чтобы VoidCat автоматически их захватывал.",
             .authorizeFolderPrompt: "Разрешить",
+            .welcomeTitle: "Добро пожаловать в VoidCat",
+            .welcomeSubtitle: "Кот уже выглядывает с края экрана и готов принять файлы, картинки, GIF, ссылки и текст.",
+            .welcomeStep1Title: "Перетащите на кота у края",
+            .welcomeStep1Detail: "Бросьте любой объект на кота у левого (или правого) края экрана для быстрого хранения.",
+            .welcomeStep2Title: "Нажмите и вытащите обратно",
+            .welcomeStep2Detail: "Кликните по коту, чтобы открыть карман; используйте ⌘ + клик для выбора и переноса нескольких файлов.",
+            .welcomeStep3Title: "Настройка в строке меню",
+            .welcomeStep3Detail: "Меняйте стиль кота, сторону экрана, язык или скрывайте кота через строку меню и правый клик.",
+            .welcomeStart: "Начать",
         ],
         .it: [
             .openShelf: "Apri la sacca del vuoto",
@@ -1077,6 +1176,15 @@ enum L10n {
             .screenshotClipboardOnly: "Nessuna cartella · solo appunti",
             .chooseScreenshotFolderMessage: "Scegli la cartella degli screenshot di macOS (di solito Scrivania) per catturarli automaticamente.",
             .authorizeFolderPrompt: "Autorizza",
+            .welcomeTitle: "Benvenuto in VoidCat",
+            .welcomeSubtitle: "Il tuo gatto fa già capolino dal bordo dello schermo, pronto a raccogliere file, immagini, GIF, link e testi.",
+            .welcomeStep1Title: "Trascina sul gatto al bordo",
+            .welcomeStep1Detail: "Rilascia qualsiasi contenuto sul gatto a sinistra (o a destra) per metterlo subito al sicuro.",
+            .welcomeStep2Title: "Fai clic per aprire e trascinare",
+            .welcomeStep2Detail: "Clicca sul gatto per aprire gli elementi; usa ⌘ + clic per selezionarne e trascinarne più di uno.",
+            .welcomeStep3Title: "Personalizza dalla barra menu",
+            .welcomeStep3Detail: "Cambia stile del gatto, bordo, lingua o nascondilo dalla barra dei menu o con il tasto destro.",
+            .welcomeStart: "Inizia",
         ],
         .ar: [
             .openShelf: "فتح جيب الفراغ",
@@ -1156,6 +1264,15 @@ enum L10n {
             .screenshotClipboardOnly: "بدون مجلد · الحافظة فقط",
             .chooseScreenshotFolderMessage: "اختر مجلد حفظ لقطات الشاشة في macOS (عادةً سطح المكتب) للسماح لـ VoidCat بالتقاطها تلقائياً.",
             .authorizeFolderPrompt: "سماح",
+            .welcomeTitle: "مرحباً بك في VoidCat",
+            .welcomeSubtitle: "قطّك يطل بالفعل من حافة الشاشة، جاهز لحفظ الملفات والصور وملفات GIF والروابط والنصوص.",
+            .welcomeStep1Title: "اسحب نحو القط على الحافة",
+            .welcomeStep1Detail: "أفلت أي محتوى على القط في الحافة اليسرى (أو اليمنى) لحفظه فوراً.",
+            .welcomeStep2Title: "انقر للفتح واسحب للخارج",
+            .welcomeStep2Detail: "انقر على القط لعرض العناصر، أو اضغط ⌘ + نقر لتحديد عدة عناصر وسحبها معاً.",
+            .welcomeStep3Title: "تحكم كامل من شريط القوائم",
+            .welcomeStep3Detail: "بدّل شكل القط أو جهة الحافة أو اللغة أو أخفِ القط في أي وقت من شريط القوائم.",
+            .welcomeStart: "ابدأ الاستخدام",
         ],
     ]
 }

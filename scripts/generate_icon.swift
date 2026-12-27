@@ -9,7 +9,7 @@ guard args.count >= 2 else {
 
 let outputICNS = URL(fileURLWithPath: args[1])
 let tempDir = FileManager.default.temporaryDirectory
-    .appendingPathComponent("VoidCatIcon-(UUID().uuidString)")
+    .appendingPathComponent("VoidCatIcon-\(UUID().uuidString)")
 let iconsetDir = tempDir.appendingPathComponent("AppIcon.iconset")
 
 try FileManager.default.createDirectory(at: iconsetDir, withIntermediateDirectories: true)

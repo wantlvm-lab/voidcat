@@ -245,6 +245,16 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
+    var shouldShowOnboarding: Bool {
+        !settings.hasCompletedOnboarding
+    }
+
+    func markOnboardingCompleted() {
+        guard !settings.hasCompletedOnboarding else { return }
+        settings.hasCompletedOnboarding = true
+        persistSettings()
+    }
+
     func toggleAutoCollapse() {
         setAutoCollapse(!settings.autoCollapse)
     }

@@ -163,6 +163,9 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public var catStyle: VoidCatStyle
     /// Optional security-scoped bookmark for the user-authorized screenshot folder (used under App Sandbox).
     public var screenshotDirectoryBookmark: Data?
+    /// True once the one-time first-launch welcome sheet has been dismissed (defaults to `false` on fresh install,
+    /// while legacy `settings.json` files decode as `true` so existing users are never re-prompted).
+    public var hasCompletedOnboarding: Bool
 
     /// Default vertical dock position in AppKit screen ratio (0 = bottom, 1 = top).
     /// 0.42 sits just slightly below vertical center with comfortable clearance above the Dock when expanded.
@@ -176,7 +179,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         autoCollapse: Bool = true,
         language: VoidLanguage = .system,
         catStyle: VoidCatStyle = .classicBlack,
-        screenshotDirectoryBookmark: Data? = nil
+        screenshotDirectoryBookmark: Data? = nil,
+        hasCompletedOnboarding: Bool = false
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
@@ -186,6 +190,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.language = language
         self.catStyle = catStyle
         self.screenshotDirectoryBookmark = screenshotDirectoryBookmark
+        self.hasCompletedOnboarding = hasCompletedOnboarding
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -197,6 +202,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case language
         case catStyle
         case screenshotDirectoryBookmark
+        case hasCompletedOnboarding
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -221,6 +227,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
             catStyle = .classicBlack
         }
         screenshotDirectoryBookmark = try? container.decodeIfPresent(Data.self, forKey: .screenshotDirectoryBookmark)
+        hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
     }
 }
 

@@ -1,0 +1,576 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		57500E11421F856D4874B4CE /* ScreenshotMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D082AE6F340EE68AF87EE4 /* ScreenshotMatcher.swift */; };
+		57D6EF75E6F3E89D6F0EA177 /* TextCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8692CE83462C0A174EBFE13D /* TextCleaner.swift */; };
+		A54D2148CB6C0FCE8C70ABAA /* VoidBookmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE3FD1EE36049D2C22AA90E8 /* VoidBookmark.swift */; };
+		066FFFDB04F83E940AF99966 /* VoidCatInteractionGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC05D47856BFBE374ECADCC /* VoidCatInteractionGeometry.swift */; };
+		BDCA95CF312535F7F23A16FB /* VoidCatPetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8690C2692C5B571062FB2DCF /* VoidCatPetting.swift */; };
+		FF4F7F3FD00674E78911A280 /* VoidGIF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0753273E2C4D2F4701EB16BA /* VoidGIF.swift */; };
+		34B73EEDC19EE042D77EFD37 /* VoidItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9B5F668F306DE0158FADC47 /* VoidItem.swift */; };
+		B7F0103B75F7EB85C52DBC65 /* VoidPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6FF3E7068000C8927FA515D /* VoidPersistence.swift */; };
+		E6C732A7505953E3224283E7 /* VoidShelfLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = F33DF09A8D49623EF4E12F99 /* VoidShelfLogic.swift */; };
+		4CFF7D8A47A93DC3FCA4B983 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 564FA924993A83F633D4939E /* AppDelegate.swift */; };
+		848C641ADA649151E1264011 /* CardActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FBFFDD467D01AA8C70243DA /* CardActions.swift */; };
+		B0D3C0B2BFA3B0260441335E /* ClipboardImageWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B871F5660240FF019A333B4 /* ClipboardImageWatcher.swift */; };
+		6A551EC4D41723AE077F4E48 /* DragSourceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4CB41FCAE63F44238B237B /* DragSourceView.swift */; };
+		C194B40E39164B41F04CFB95 /* EdgePanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8721F5F0FE2FD0CD5A152F2E /* EdgePanelController.swift */; };
+		21CE256007DFA2C7B271D4FF /* EdgeShelfRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE12593BBEEB350BB24DD79C /* EdgeShelfRootView.swift */; };
+		7E22695DD60DF693AF2BFA98 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399446CDC11EE4611280CF53 /* L10n.swift */; };
+		CA8963F66DE7B0F055793C83 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 836CCB9258CD8242DAE23A22 /* MenuBarController.swift */; };
+		2340F9B118F037405A34EBEF /* OrangeTabby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */; };
+		D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */; };
+		D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */; };
+		4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1661CBC87A82D0788375B813 /* SettingsWindowController.swift */; };
+		5CA0D16896C7A466B2F32C7C /* ShelfCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */; };
+		71959346DA56E48605E6C41A /* SnapshotRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */; };
+		BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35523423393FF7105766D26D /* SoundSynthesizer.swift */; };
+		FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91E06AC586400913BA0832F /* VoidCatFullBody.swift */; };
+		83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */; };
+		CDCC407F4AD02900028E0C9B /* VoidStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */; };
+		72E29C1024AE188AAE589370 /* WelcomeWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */; };
+		4C7238C6BBDF68977E1B1C5E /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 094EF5ACBC4BABBF7CF503C3 /* main.swift */; };
+		5F1096AAF5D91D9272192CA5 /* VoidCatCoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8935F8FAC744FF0E2F5B7941 /* VoidCatCoreTests.swift */; };
+		F26DFA4BD4CD694A0CB4AD74 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1A7D805F3BCE72E213E69ED5 /* PrivacyInfo.xcprivacy */; };
+		AF1F33BE6EADD4DD4BFEA364 /* libVoidCatCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 42205DA209B1856CEA7D292C /* libVoidCatCore.a */; };
+		A46A6070CC4A948B65C9BCD4 /* libVoidCatCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 42205DA209B1856CEA7D292C /* libVoidCatCore.a */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D5067187CCA17C86F415FD9F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8E59ABE117C43D73B11EF22A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 076094C34A6AFA87CB9070D3;
+			remoteInfo = VoidCatCore;
+		};
+		BF7C0415A674956BB8753765 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8E59ABE117C43D73B11EF22A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 076094C34A6AFA87CB9070D3;
+			remoteInfo = VoidCatCore;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		F7D082AE6F340EE68AF87EE4 /* ScreenshotMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotMatcher.swift"; sourceTree = "<group>"; };
+		8692CE83462C0A174EBFE13D /* TextCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TextCleaner.swift"; sourceTree = "<group>"; };
+		EE3FD1EE36049D2C22AA90E8 /* VoidBookmark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidBookmark.swift"; sourceTree = "<group>"; };
+		5BC05D47856BFBE374ECADCC /* VoidCatInteractionGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatInteractionGeometry.swift"; sourceTree = "<group>"; };
+		8690C2692C5B571062FB2DCF /* VoidCatPetting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatPetting.swift"; sourceTree = "<group>"; };
+		0753273E2C4D2F4701EB16BA /* VoidGIF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidGIF.swift"; sourceTree = "<group>"; };
+		D9B5F668F306DE0158FADC47 /* VoidItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidItem.swift"; sourceTree = "<group>"; };
+		D6FF3E7068000C8927FA515D /* VoidPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidPersistence.swift"; sourceTree = "<group>"; };
+		F33DF09A8D49623EF4E12F99 /* VoidShelfLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidShelfLogic.swift"; sourceTree = "<group>"; };
+		564FA924993A83F633D4939E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppDelegate.swift"; sourceTree = "<group>"; };
+		2FBFFDD467D01AA8C70243DA /* CardActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CardActions.swift"; sourceTree = "<group>"; };
+		9B871F5660240FF019A333B4 /* ClipboardImageWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClipboardImageWatcher.swift"; sourceTree = "<group>"; };
+		1F4CB41FCAE63F44238B237B /* DragSourceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DragSourceView.swift"; sourceTree = "<group>"; };
+		8721F5F0FE2FD0CD5A152F2E /* EdgePanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EdgePanelController.swift"; sourceTree = "<group>"; };
+		FE12593BBEEB350BB24DD79C /* EdgeShelfRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EdgeShelfRootView.swift"; sourceTree = "<group>"; };
+		399446CDC11EE4611280CF53 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n.swift"; sourceTree = "<group>"; };
+		836CCB9258CD8242DAE23A22 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarController.swift"; sourceTree = "<group>"; };
+		7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OrangeTabby.swift"; sourceTree = "<group>"; };
+		E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuickLookPreviewer.swift"; sourceTree = "<group>"; };
+		21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotWatcher.swift"; sourceTree = "<group>"; };
+		1661CBC87A82D0788375B813 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsWindowController.swift"; sourceTree = "<group>"; };
+		87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShelfCardView.swift"; sourceTree = "<group>"; };
+		F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SnapshotRenderer.swift"; sourceTree = "<group>"; };
+		35523423393FF7105766D26D /* SoundSynthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoundSynthesizer.swift"; sourceTree = "<group>"; };
+		C91E06AC586400913BA0832F /* VoidCatFullBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatFullBody.swift"; sourceTree = "<group>"; };
+		CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatMascotView.swift"; sourceTree = "<group>"; };
+		4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidStore.swift"; sourceTree = "<group>"; };
+		A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WelcomeWindowController.swift"; sourceTree = "<group>"; };
+		094EF5ACBC4BABBF7CF503C3 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "main.swift"; sourceTree = "<group>"; };
+		8935F8FAC744FF0E2F5B7941 /* VoidCatCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatCoreTests.swift"; sourceTree = "<group>"; };
+		17460D6D03FA56A85C024A40 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E887BE181887F31A68F107E8 /* VoidCat.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VoidCat.entitlements; sourceTree = "<group>"; };
+		1A7D805F3BCE72E213E69ED5 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		42205DA209B1856CEA7D292C /* libVoidCatCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libVoidCatCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		E179B93C7DF085442833B70C /* VoidCat.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VoidCat.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		84CF300F5D59AB9F65FE40BB /* VoidCatTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoidCatTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4FA1EF862B4915ED14AD9CEB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF1F33BE6EADD4DD4BFEA364 /* libVoidCatCore.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		11308CD6DA59D69E43A96221 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A46A6070CC4A948B65C9BCD4 /* libVoidCatCore.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D1CDEE29767B0E0284206CF9 = {
+			isa = PBXGroup;
+			children = (
+				28B3E8F3C38DE3E7D171C459 /* Sources */,
+				EAA113932B5B1965DD891C92 /* Tests */,
+				325A5CB8B1DD8CAA41B55EC8 /* Packaging */,
+				6E6771B77C395A4CD51DC68C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		28B3E8F3C38DE3E7D171C459 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				0F1C62B7A111D38876618A3C /* VoidCatCore */,
+				E8F7CF8AA4B4B0D672743C10 /* VoidCat */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		0F1C62B7A111D38876618A3C /* VoidCatCore */ = {
+			isa = PBXGroup;
+			children = (
+				F7D082AE6F340EE68AF87EE4 /* ScreenshotMatcher.swift */,
+				8692CE83462C0A174EBFE13D /* TextCleaner.swift */,
+				EE3FD1EE36049D2C22AA90E8 /* VoidBookmark.swift */,
+				5BC05D47856BFBE374ECADCC /* VoidCatInteractionGeometry.swift */,
+				8690C2692C5B571062FB2DCF /* VoidCatPetting.swift */,
+				0753273E2C4D2F4701EB16BA /* VoidGIF.swift */,
+				D9B5F668F306DE0158FADC47 /* VoidItem.swift */,
+				D6FF3E7068000C8927FA515D /* VoidPersistence.swift */,
+				F33DF09A8D49623EF4E12F99 /* VoidShelfLogic.swift */,
+			);
+			path = VoidCatCore;
+			sourceTree = "<group>";
+		};
+		E8F7CF8AA4B4B0D672743C10 /* VoidCat */ = {
+			isa = PBXGroup;
+			children = (
+				564FA924993A83F633D4939E /* AppDelegate.swift */,
+				2FBFFDD467D01AA8C70243DA /* CardActions.swift */,
+				9B871F5660240FF019A333B4 /* ClipboardImageWatcher.swift */,
+				1F4CB41FCAE63F44238B237B /* DragSourceView.swift */,
+				8721F5F0FE2FD0CD5A152F2E /* EdgePanelController.swift */,
+				FE12593BBEEB350BB24DD79C /* EdgeShelfRootView.swift */,
+				399446CDC11EE4611280CF53 /* L10n.swift */,
+				836CCB9258CD8242DAE23A22 /* MenuBarController.swift */,
+				7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */,
+				E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */,
+				21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */,
+				1661CBC87A82D0788375B813 /* SettingsWindowController.swift */,
+				87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */,
+				F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */,
+				35523423393FF7105766D26D /* SoundSynthesizer.swift */,
+				C91E06AC586400913BA0832F /* VoidCatFullBody.swift */,
+				CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */,
+				4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */,
+				A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */,
+				094EF5ACBC4BABBF7CF503C3 /* main.swift */,
+			);
+			path = VoidCat;
+			sourceTree = "<group>";
+		};
+		EAA113932B5B1965DD891C92 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				EDDDC00E58BD3AC7FEA91650 /* VoidCatTests */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		EDDDC00E58BD3AC7FEA91650 /* VoidCatTests */ = {
+			isa = PBXGroup;
+			children = (
+				8935F8FAC744FF0E2F5B7941 /* VoidCatCoreTests.swift */,
+			);
+			path = VoidCatTests;
+			sourceTree = "<group>";
+		};
+		325A5CB8B1DD8CAA41B55EC8 /* Packaging */ = {
+			isa = PBXGroup;
+			children = (
+				17460D6D03FA56A85C024A40 /* Info.plist */,
+				E887BE181887F31A68F107E8 /* VoidCat.entitlements */,
+				1A7D805F3BCE72E213E69ED5 /* PrivacyInfo.xcprivacy */,
+			);
+			path = Packaging;
+			sourceTree = "<group>";
+		};
+		6E6771B77C395A4CD51DC68C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				42205DA209B1856CEA7D292C /* libVoidCatCore.a */,
+				E179B93C7DF085442833B70C /* VoidCat.app */,
+				84CF300F5D59AB9F65FE40BB /* VoidCatTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		076094C34A6AFA87CB9070D3 /* VoidCatCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB9D4F0BBB73A263AA6EA3FA /* Build configuration list for PBXNativeTarget "VoidCatCore" */;
+			buildPhases = (
+				2DD4830ECD204F34396EF6DA /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VoidCatCore;
+			productName = VoidCatCore;
+			productReference = 42205DA209B1856CEA7D292C /* libVoidCatCore.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		A72ECCB43BEEF8E08AC148EC /* VoidCat */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 12C00022E982DE828759DB28 /* Build configuration list for PBXNativeTarget "VoidCat" */;
+			buildPhases = (
+				2CF398DD75EDFED3D452B6B0 /* Sources */,
+				4FA1EF862B4915ED14AD9CEB /* Frameworks */,
+				8EC1F48714977D37B2EF7E79 /* Resources */,
+				DC999AB8D2A5754B0478F679 /* Generate AppIcon.icns */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D0D58BC802157C05E6958238 /* PBXTargetDependency */,
+			);
+			name = VoidCat;
+			productName = VoidCat;
+			productReference = E179B93C7DF085442833B70C /* VoidCat.app */;
+			productType = "com.apple.product-type.application";
+		};
+		374638B52121A9BCFD4D2A71 /* VoidCatTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1486C0DDA2BAF2F5F0D8F0F5 /* Build configuration list for PBXNativeTarget "VoidCatTests" */;
+			buildPhases = (
+				74560B46C50756FE47C7846E /* Sources */,
+				11308CD6DA59D69E43A96221 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				46B3BEA5E854A2BD95ED27F9 /* PBXTargetDependency */,
+			);
+			name = VoidCatTests;
+			productName = VoidCatTests;
+			productReference = 84CF300F5D59AB9F65FE40BB /* VoidCatTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		8E59ABE117C43D73B11EF22A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					076094C34A6AFA87CB9070D3 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					A72ECCB43BEEF8E08AC148EC = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					374638B52121A9BCFD4D2A71 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 61AE8B446273A361E77E1631 /* Build configuration list for PBXProject "VoidCat" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = D1CDEE29767B0E0284206CF9;
+			productRefGroup = 6E6771B77C395A4CD51DC68C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A72ECCB43BEEF8E08AC148EC /* VoidCat */,
+				076094C34A6AFA87CB9070D3 /* VoidCatCore */,
+				374638B52121A9BCFD4D2A71 /* VoidCatTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8EC1F48714977D37B2EF7E79 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F26DFA4BD4CD694A0CB4AD74 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		DC999AB8D2A5754B0478F679 /* Generate AppIcon.icns */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/scripts/generate_icon.swift",
+			);
+			name = "Generate AppIcon.icns";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppIcon.icns",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "set -euo pipefail\nmkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\n/usr/bin/swift \"${SRCROOT}/scripts/generate_icon.swift\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AppIcon.icns\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2DD4830ECD204F34396EF6DA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				57500E11421F856D4874B4CE /* ScreenshotMatcher.swift */,
+				57D6EF75E6F3E89D6F0EA177 /* TextCleaner.swift */,
+				A54D2148CB6C0FCE8C70ABAA /* VoidBookmark.swift */,
+				066FFFDB04F83E940AF99966 /* VoidCatInteractionGeometry.swift */,
+				BDCA95CF312535F7F23A16FB /* VoidCatPetting.swift */,
+				FF4F7F3FD00674E78911A280 /* VoidGIF.swift */,
+				34B73EEDC19EE042D77EFD37 /* VoidItem.swift */,
+				B7F0103B75F7EB85C52DBC65 /* VoidPersistence.swift */,
+				E6C732A7505953E3224283E7 /* VoidShelfLogic.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2CF398DD75EDFED3D452B6B0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4CFF7D8A47A93DC3FCA4B983 /* AppDelegate.swift */,
+				848C641ADA649151E1264011 /* CardActions.swift */,
+				B0D3C0B2BFA3B0260441335E /* ClipboardImageWatcher.swift */,
+				6A551EC4D41723AE077F4E48 /* DragSourceView.swift */,
+				C194B40E39164B41F04CFB95 /* EdgePanelController.swift */,
+				21CE256007DFA2C7B271D4FF /* EdgeShelfRootView.swift */,
+				7E22695DD60DF693AF2BFA98 /* L10n.swift */,
+				CA8963F66DE7B0F055793C83 /* MenuBarController.swift */,
+				2340F9B118F037405A34EBEF /* OrangeTabby.swift */,
+				D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift */,
+				D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift */,
+				4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift */,
+				5CA0D16896C7A466B2F32C7C /* ShelfCardView.swift */,
+				71959346DA56E48605E6C41A /* SnapshotRenderer.swift */,
+				BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift */,
+				FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift */,
+				83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift */,
+				CDCC407F4AD02900028E0C9B /* VoidStore.swift */,
+				72E29C1024AE188AAE589370 /* WelcomeWindowController.swift */,
+				4C7238C6BBDF68977E1B1C5E /* main.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		74560B46C50756FE47C7846E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F1096AAF5D91D9272192CA5 /* VoidCatCoreTests.swift */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D0D58BC802157C05E6958238 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 076094C34A6AFA87CB9070D3 /* VoidCatCore */;
+			targetProxy = D5067187CCA17C86F415FD9F /* PBXContainerItemProxy */;
+		};
+		46B3BEA5E854A2BD95ED27F9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 076094C34A6AFA87CB9070D3 /* VoidCatCore */;
+			targetProxy = BF7C0415A674956BB8753765 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		61A58C31942649103E57DF79 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		469D1F10BA5CDC05AB1347B0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = "$(ARCHS_STANDARD)";
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				ONLY_ACTIVE_ARCH = NO;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A725419FF4407832F60DA9C6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = VoidCatCore;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		9ED4502EA3ECA724E9C1DC80 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_NAME = VoidCatCore;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		0C9D05B5933C717BD33125A1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Packaging/VoidCat.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wantlvmlab.voidcat;
+				PRODUCT_NAME = VoidCat;
+			};
+			name = Debug;
+		};
+		3C9C814E63F2F04A2EE47B32 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Packaging/VoidCat.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wantlvmlab.voidcat;
+				PRODUCT_NAME = VoidCat;
+			};
+			name = Release;
+		};
+		201A599FF9D5B3441212B70F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wantlvmlab.voidcat.tests;
+				PRODUCT_NAME = VoidCatTests;
+			};
+			name = Debug;
+		};
+		43BF58EA3035D105CDBEE7F9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wantlvmlab.voidcat.tests;
+				PRODUCT_NAME = VoidCatTests;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		61AE8B446273A361E77E1631 /* Build configuration list for PBXProject "VoidCat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61A58C31942649103E57DF79 /* Debug */,
+				469D1F10BA5CDC05AB1347B0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB9D4F0BBB73A263AA6EA3FA /* Build configuration list for PBXNativeTarget "VoidCatCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A725419FF4407832F60DA9C6 /* Debug */,
+				9ED4502EA3ECA724E9C1DC80 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		12C00022E982DE828759DB28 /* Build configuration list for PBXNativeTarget "VoidCat" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C9D05B5933C717BD33125A1 /* Debug */,
+				3C9C814E63F2F04A2EE47B32 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1486C0DDA2BAF2F5F0D8F0F5 /* Build configuration list for PBXNativeTarget "VoidCatTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				201A599FF9D5B3441212B70F /* Debug */,
+				43BF58EA3035D105CDBEE7F9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 8E59ABE117C43D73B11EF22A /* Project object */;
+}

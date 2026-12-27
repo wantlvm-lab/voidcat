@@ -181,6 +181,8 @@ enum SnapshotRenderer {
         try renderSettings(language: .en, to: outputDir.appendingPathComponent("08_settings_en.png"))
         try renderSettings(language: .de, to: outputDir.appendingPathComponent("09_settings_de.png"))
         try renderSettings(language: .ar, to: outputDir.appendingPathComponent("10_settings_ar.png"))
+        try renderWelcome(language: .zhHans, to: outputDir.appendingPathComponent("17_welcome_zh.png"))
+        try renderWelcome(language: .en, to: outputDir.appendingPathComponent("18_welcome_en.png"))
     }
 
     private static func renderBellyAndBurpStrip(to url: URL) throws {
@@ -572,6 +574,17 @@ enum SnapshotRenderer {
             throw NSError(domain: "VoidCatSnapshot", code: 8, userInfo: [NSLocalizedDescriptionKey: "Failed to encode settings"])
         }
         try data.write(to: url)
+    }
+
+    private static func renderWelcome(language: VoidLanguage, to url: URL) throws {
+        let tempBase = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoidCatWelcomeSnapshot-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+        let store = VoidStore(persistence: VoidPersistence(baseDirectory: tempBase))
+        store.settings.language = language
+        let view = WelcomeView(store: store, onGetStarted: {})
+            .environment(\.colorScheme, .dark)
+        try writeView(view, to: url)
     }
 
     /// A small colourful sample "screenshot" so the image miniature shows real pixels.
