@@ -501,9 +501,17 @@ struct VoidCatBodySkeleton {
         //   under gravity into the exact approved `拎起 · 0件` hanging arm when pulled off the screen edge!
         let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach)) * (1 - s)
         let effort = CGFloat(pose.effort) * (1 - s)
-        let aimRad = CGFloat(pose.pawAimY) * 0.24 * effort
+        let swatLunge = CGFloat(pose.pawSwat) * (1 - s)
+        let swatArc = CGFloat(pose.pawSwatArc) * (1 - s)
+        let palmOpen = max(effort, CGFloat(pose.pawOpen) * (1 - s))
+        let playfulness = CGFloat(pose.playfulness) * (1 - s)
+        let reachEase = pow(reach, 0.58)
+        // Negative sign maps canvas-down (+pawAimY) to downward angle (< π) and canvas-up (-pawAimY) to upward angle (> π)!
+        let aimTrackWeight = lerp(0.58, 1.0, max(reachEase, max(effort, playfulness)))
+        let aimRad = -CGFloat(pose.pawAimY) * 0.34 * aimTrackWeight - swatArc * 0.28
         let grabWave = sin(CGFloat(pose.strainPhase) * 5.2) * 0.08 * smoothstep(0.35, 1.0, effort)
-        let idleBreath = breath * 0.03 * (1 - s) * (1 - effort)
+            + sin(CGFloat(pose.strainPhase) * 4.4) * 0.04 * playfulness * (1 - min(1, abs(swatLunge)))
+        let idleBreath = breath * 0.03 * (1 - s) * (1 - max(effort, playfulness))
 
         let ffCarrySocket = CGPoint(x: shoulder.x - 16 - bellyBulge * 0.30, y: shoulder.y + 6)
         let nfCarrySocket = CGPoint(x: shoulder.x + 13 + bellyBulge * 0.08, y: shoulder.y + 8)
@@ -520,17 +528,19 @@ struct VoidCatBodySkeleton {
             2.03 + frontSwingRad * 1.25
         )
 
-        // 4a. FAR Front Arm (reaches generously forward when open / chasing mouse; tucked softly at idle peek).
+        // 4a. FAR Front Arm (always reaches out to track/chase the cursor, lunges & rakes playfully when cursor is nearby!).
         let ffDockSocket = CGPoint(
             x: chestOuter.x + 12 - bellyBulge * 0.40,
             y: headCenter.y + h * (0.255 + 0.016 * min(belly, 1))
         )
-        let reachEase = pow(reach, 0.58)
-        let ffDockLenScale = lerp(0.55, lerp(1.16, 1.32, effort), reachEase)
+        let baseLenScale = lerp(0.55, lerp(1.16, 1.32, effort), reachEase)
+        let ffDockLenScale = max(0.48, baseLenScale + swatLunge * 0.22)
+        let hookCurl = max(0, -swatLunge) * 0.48
+        let lungeExtend = max(0, swatLunge) * 0.14
         let ffDockA = (
-            lerp(2.42, lerp(3.00, 3.12, effort), reachEase) + aimRad * 0.85 + idleBreath,
-            lerp(2.84, lerp(3.12, 3.18, effort), reachEase) + aimRad + grabWave,
-            lerp(3.08, lerp(3.20, 3.22, effort), reachEase) + aimRad
+            lerp(2.42, lerp(3.00, 3.12, effort), reachEase) + aimRad * 0.78 + idleBreath - hookCurl * 0.48 + lungeExtend * 0.35,
+            lerp(2.84, lerp(3.12, 3.18, effort), reachEase) + aimRad * 1.02 + grabWave + hookCurl * 0.38 + lungeExtend * 0.20,
+            lerp(3.08, lerp(3.20, 3.22, effort), reachEase) + aimRad * 1.12 - hookCurl * 1.25 + lungeExtend * 0.16
         )
         let farFrontLeg = VoidCatLimb.fromFK(
             socket: lerpPoint(ffDockSocket, ffCarrySocket, s),
@@ -542,7 +552,7 @@ struct VoidCatBodySkeleton {
             angles: (lerp(ffDockA.0, ffCarryA.0, s), lerp(ffDockA.1, ffCarryA.1, s), lerp(ffDockA.2, ffCarryA.2, s)),
             rootHalfWidth: 9.0, midHalfWidth: 7.8, ankleHalfWidth: 6.5, pawHalfWidth: 7.8,
             pawTipStretch: 1.06, leftStrokeStartT: 0.08, rightStrokeStartT: 0.08,
-            effort: effort,
+            effort: palmOpen,
             detailVisibility: max(s, smoothstep(0.08, 0.30, reach)),
             blackInteriorRim: 0,
             visibility: max(smoothstep(0.03, 0.14, reach), smoothstep(0.05, 0.25, s)),
@@ -561,11 +571,11 @@ struct VoidCatBodySkeleton {
 
         let gripBlend = smoothstep(0.24, 0.62, lean)
         let nfDockSocket = CGPoint(
-            x: shoulder.x + lerp(-3, -2, gripBlend),
-            y: shoulder.y + lerp(11, 8, gripBlend)
+            x: shoulder.x + lerp(1, -1, gripBlend),
+            y: shoulder.y + lerp(10, 8, gripBlend)
         )
         let availableSpan = bezelX - nfDockSocket.x
-        let nearVisibility = max(smoothstep(8, 17, availableSpan), smoothstep(0.05, 0.22, s))
+        let nearVisibility = max(smoothstep(10, 15, availableSpan), smoothstep(0.05, 0.22, s))
 
         let minArmSpan: CGFloat = 37.0
         let gripTarget = CGPoint(

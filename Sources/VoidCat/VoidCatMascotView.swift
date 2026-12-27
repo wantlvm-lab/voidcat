@@ -134,6 +134,14 @@ struct VoidCatPose {
     var pawReach: Double = 0
     var effort: Double = 0
     var pawAimY: Double = 0
+    /// Playful mouse-snatch lunge (+ = dart forward to grab, - = hook & rake pull-back).
+    var pawSwat: Double = 0
+    /// Vertical cat-bat swing arc perpendicular to the lunge (-1..+1).
+    var pawSwatArc: Double = 0
+    /// Open palm / pink toe-bean visibility for playful grabs without triggering the straining face (0..1).
+    var pawOpen: Double = 0
+    /// 0..1 playful engagement when the cursor is teasing around the cat.
+    var playfulness: Double = 0
     var strainPhase: Double = 0
     var burpProgress: Double = 0
     var squashX: Double = 1
@@ -184,9 +192,14 @@ final class VoidCatRigController: ObservableObject {
     var edgeSide: VoidEdgeSide = .right
     var itemCount: Int = 0
 
-    private var emerge = RigSpring(0.24)
-    private var pawReach = RigSpring(0)
+    private var emerge = RigSpring(0.36)
+    private var pawReach = RigSpring(0.74)
     private var effort = RigSpring(0)
+    private var pawSwat = RigSpring(0)
+    private var pawSwatArc = RigSpring(0)
+    private var pawOpen = RigSpring(0)
+    private var playAttention = RigSpring(0)
+    private var pawAimY = RigSpring(0)
     private var squash = RigSpring(0)      // + = squashed wide, - = stretched tall
     private var belly = RigSpring(0)
     private var headTilt = RigSpring(0)
@@ -234,6 +247,16 @@ final class VoidCatRigController: ObservableObject {
     // Petting detection. Sampled from the real cursor each frame and limited to the visible cat body.
     private var petting = VoidCatPettingDetector()
     private var purrUntil: Double = -10
+
+    // Playful mouse-snatching ("抢鼠标") state when the cursor teases around the cat.
+    private var lastMouseScreen: NSPoint?
+    private var lastPlayMotionAt: Double = -10
+    private var swatStartAt: Double = -10
+    private var swatDuration: Double = 0.42
+    private var swatDir: Double = 1.0
+    private var swatComboLeft: Int = 0
+    private var nextSwatAllowedAt: Double = 0
+    private var swatCounter: Int = 0
 
     /// Called on click/poke: immediate squash-and-stretch impulse.
     func poke() {
@@ -351,8 +374,15 @@ final class VoidCatRigController: ObservableObject {
         var toMouseX: Double = 0   // interior-space, + = toward screen interior
         var toMouseY: Double = 0   // canvas-space, + = down
         var screenWidth: Double = 1440.0
+        var mouseSpeed: Double = 0
         if !headless && CatPointerTracker.panelFrame != .zero {
             let mouse = NSEvent.mouseLocation
+            if let prev = lastMouseScreen, dt > 0 {
+                let mdx = Double(mouse.x - prev.x)
+                let mdy = Double(mouse.y - prev.y)
+                mouseSpeed = (mdx * mdx + mdy * mdy).squareRoot() / max(dt, 1.0 / 120.0)
+            }
+            lastMouseScreen = mouse
             let head = headScreenPoint()
             let dxScreen = Double(mouse.x - head.x)
             let dyScreen = Double(mouse.y - head.y)
@@ -368,13 +398,13 @@ final class VoidCatRigController: ObservableObject {
         let prox = max(0, min(1, 1 - dist / 260.0))
         proximity.target = hovered ? max(prox, 0.6) : prox
 
-        // Screen-width-aware reach: never shrinks back when near; leans out smoothly as cursor crosses the screen,
+        // Screen-width-aware reach: always wants to grab the cursor; leans further out across the screen,
         // and triggers the straining expression only when cursor approaches the opposite screen edge!
-        let acrossRatio: Double = (!headless && !shelfOpen && !hovered)
+        let acrossRatio: Double = (!headless && !shelfOpen)
             ? Self.clamp(toMouseX / screenWidth, 0.0, 1.0)
             : 0.0
-        let farPeek: Double = Self.clamp((acrossRatio - 0.14) / 0.74, 0.0, 1.0)
-        let oppositeEdgeEffort: Double = Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0)
+        let farPeek: Double = Self.clamp((acrossRatio - 0.18) / 0.70, 0.0, 1.0)
+        let oppositeEdgeEffort: Double = (!hovered) ? Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0) : 0.0
 
         // Only an actual external drag immediately in front of the face or mouth triggers inhalation.
         var approachActive = false
@@ -413,8 +443,107 @@ final class VoidCatRigController: ObservableObject {
         let digestT: Double = (!headless && sinceDigest >= 0 && sinceDigest < digestDuration) ? (sinceDigest / digestDuration) : 0.0
         let isDigesting = digestT > 0.0
 
+        // Playful mouse-snatching ("抢鼠标") when the cursor is around the cat!
+        let buttonsDown = !headless && NSEvent.pressedMouseButtons != 0
+        let canPlayWithMouse = !headless
+            && !shelfOpen
+            && !swallowing
+            && !isSuckingBack
+            && !isBurpLocked
+            && !isDigesting
+            && !CatPointerTracker.carryActive
+            && !VoidDragCoordinator.isInternalDrag
+            && !buttonsDown
+            && purr.value < 0.28
+        let playZone: Double = (canPlayWithMouse && toMouseX > -35)
+            ? Self.clamp((300.0 - dist) / 145.0, 0.0, 1.0)
+            : 0.0
+        if playZone > 0.15 && mouseSpeed > 32 {
+            lastPlayMotionAt = clock
+        }
+        let mouseRecentlyMoved = (clock - lastPlayMotionAt) < 3.8
+        playAttention.target = playZone
+
+        // Launch playful single or double "bap-bap!" snatch lunges when the cursor teases nearby.
+        var swatTarget = 0.0
+        var swatArcTarget = 0.0
+        var pawOpenTarget = 0.0
+        if canPlayWithMouse && playZone > 0.15 {
+            let activeT = (clock - swatStartAt) / max(0.1, swatDuration)
+            if activeT >= 1.0 {
+                if swatComboLeft > 0 && clock >= swatStartAt + swatDuration + 0.05 {
+                    swatComboLeft -= 1
+                    swatStartAt = clock
+                    swatDuration = 0.36
+                    swatDir = -swatDir
+                    squash.velocity += 1.9
+                    earPerk.velocity += 2.6
+                } else if mouseSpeed > 38 && clock >= nextSwatAllowedAt {
+                    swatCounter += 1
+                    swatStartAt = clock
+                    swatDuration = 0.42
+                    if toMouseY < -24 {
+                        swatDir = -1.0
+                    } else if toMouseY > 24 {
+                        swatDir = 1.0
+                    } else {
+                        swatDir = (swatCounter % 2 == 0) ? 1.0 : -1.0
+                    }
+                    swatComboLeft = (playZone > 0.50 && swatCounter % 2 == 1) ? 1 : 0
+                    nextSwatAllowedAt = clock + (playZone > 0.58 ? 0.58 : 0.88)
+                    squash.velocity += 2.4
+                    earPerk.velocity += 3.2
+                } else if playZone > 0.52 && mouseRecentlyMoved && clock >= nextSwatAllowedAt + 0.35 {
+                    // Curious little poke when the cursor parks teasingly right in front of the paw!
+                    swatCounter += 1
+                    swatStartAt = clock
+                    swatDuration = 0.44
+                    swatDir = (swatCounter % 2 == 0) ? 1.0 : -1.0
+                    swatComboLeft = 0
+                    nextSwatAllowedAt = clock + 1.30
+                    squash.velocity += 1.6
+                    earPerk.velocity += 2.2
+                }
+            }
+
+            let t = (clock - swatStartAt) / max(0.1, swatDuration)
+            if t >= 0 && t < 1.0 {
+                if t < 0.17 {
+                    // Quick coil/wind-up anticipation before batting
+                    swatTarget = -0.28
+                    swatArcTarget = -0.52 * swatDir
+                    pawOpenTarget = 0.25
+                } else if t < 0.52 {
+                    // Fast forward snatch lunge with open pink toe beans!
+                    swatTarget = 1.12
+                    swatArcTarget = 0.68 * swatDir
+                    pawOpenTarget = 1.0
+                } else if t < 0.84 {
+                    // Hook & rake pull-back (trying to steal the mouse back!)
+                    swatTarget = -0.44
+                    swatArcTarget = 0.18 * swatDir
+                    pawOpenTarget = 0.0
+                } else {
+                    swatTarget = 0.0
+                    swatArcTarget = 0.0
+                    pawOpenTarget = 0.0
+                }
+            } else {
+                // Between swipes: eager, alive hover-bob poised to pounce on the cursor!
+                swatTarget = sin(clock * 3.8) * 0.08 * playZone
+                swatArcTarget = cos(clock * 2.9) * 0.14 * playZone
+            }
+        } else {
+            swatComboLeft = 0
+        }
+        pawSwat.target = swatTarget
+        pawSwatArc.target = swatArcTarget
+        pawOpen.target = pawOpenTarget
+
         // Targets ---------------------------------------------------------
-        let basePeek = 0.24
+        // Keep the cat comfortably peeking out with its reaching paw ALWAYS out to chase/snatch the cursor!
+        let basePeek = 0.36
+        let playLean = 0.14 * playAttention.value + 0.11 * max(0, pawSwat.value)
         var emergeTarget: Double
         if isDigesting {
             // Satisfied digestion pose: stay comfortably visible while slimming down & squinting happily
@@ -430,11 +559,21 @@ final class VoidCatRigController: ObservableObject {
         } else if swallowing {
             emergeTarget = 0.62
         } else {
-            // Stay at basePeek when mouse is near; lean further and further out as mouse moves away
-            emergeTarget = basePeek + 0.52 * farPeek
+            // Comfortably leaned out at all times; lunges forward when playing nearby or stretches out for far cursor
+            emergeTarget = max(basePeek + 0.40 * farPeek, basePeek + playLean)
         }
         emerge.target = min(1, emergeTarget)
-        pawReach.target = (isBurpLocked || isDigesting) ? 0.0 : (shelfOpen ? 0.85 : ((swallowing || isSuckingBack) ? 0.0 : farPeek))
+        // Reaching paw stays ALWAYS extended in normal & hover states (never retracted!);
+        // only brief swallow/burp/digest one-shot animations temporarily tuck it.
+        if isBurpLocked || isDigesting || swallowing || isSuckingBack {
+            pawReach.target = 0.0
+        } else if shelfOpen {
+            pawReach.target = 0.85
+        } else if purr.value > 0.35 {
+            pawReach.target = 0.68
+        } else {
+            pawReach.target = min(1.0, 0.74 + 0.26 * farPeek + 0.08 * playZone)
+        }
         effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurpLocked && !isDigesting) ? oppositeEdgeEffort : 0.0
 
         if isBurpLocked {
@@ -443,17 +582,20 @@ final class VoidCatRigController: ObservableObject {
             eyeWide.target = 1.0
         } else if shelfOpen {
             eyeWide.target = 1.0
+        } else if playZone > 0.15 {
+            eyeWide.target = max(0.76, 0.88 * playZone)
         } else if hovered {
-            eyeWide.target = 0.58
+            eyeWide.target = 0.74
         } else {
-            eyeWide.target = max(0.35 * proximity.target, 0.55 * farPeek)
+            eyeWide.target = max(0.62, max(0.35 * proximity.target, 0.82 * farPeek))
         }
         earPerk.target = isBurpLocked
             ? 0.55
             : min(
                 1.2,
                 (hovered ? 0.8 : 0)
-                    + proximity.target * 0.5
+                    + proximity.target * 0.45
+                    + playZone * 0.65
                     + farPeek * 0.75
                     + ((swallowing || isSuckingBack) ? 1.0 : 0)
                     + (shelfOpen ? 0.35 : 0)
@@ -492,32 +634,40 @@ final class VoidCatRigController: ObservableObject {
         updatePetting()
         purr.target = (clock < purrUntil || (isBurping && burpT < 0.88) || (isDigesting && digestT < 0.85)) ? 1 : 0
 
-        // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
+        // Head tilt: playful on hover/play, crane forward toward cursor, recoil when spitting
         var tilt = 0.0
         if hovered { tilt += -6 }
         tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1)
-        if !isBurpLocked { tilt += -9.0 * farPeek } // crane curiously toward distant mouse
+        if !isBurpLocked {
+            tilt += -9.0 * farPeek // crane curiously toward distant mouse
+            tilt += -5.0 * playAttention.value - 4.2 * max(0, pawSwat.value) + 5.0 * pawAimY.value * playAttention.value
+        }
         if swallowing { tilt += 5 }
         if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
         if purr.value > 0.1 { tilt += 4 * purr.value }
         if isDigesting { tilt += sin(digestT * .pi * 2.5) * 6.5 * (1.0 - digestT) }
         headTilt.target = tilt
 
-        // Pupils follow the real cursor BOTH horizontally & vertically!
+        // Pupils & vertical paw aim follow the real cursor tightly across the entire screen!
         // Note: in canonical canvas coords, the cat faces -x (interior). When edgeSide == .left,
         // .scaleEffect(x: -1) mirrors -x to screen +x (right). So toward interior is ALWAYS -x in canonical coords!
         if headless {
-            pupilX.target = shelfOpen || swallowing ? -0.7 : -0.2
-            pupilY.target = 0.1
+            pupilX.target = shelfOpen || swallowing ? -0.7 : -0.35
+            pupilY.target = 0.08
+            pawAimY.target = 0.0
         } else {
-            // Map horizontal position smoothly across the screen so moving left <-> right sweeps pupils clearly:
-            // toMouseX <= 0 (near/behind edge) -> +0.85 (look toward edge)
-            // toMouseX ~ 180 (front close) -> 0.0 (center)
-            // toMouseX >= 900 (far across screen) -> -1.0 (look far out into screen)
-            let horizNorm = Self.clamp((toMouseX - 160.0) / 420.0, -0.85, 1.0)
-            let vertNorm = Self.clamp(toMouseY / 260.0, -1.0, 1.0)
+            // Tighter eye tracking when cursor is right around the cat; smooth full-screen sweep when far.
+            let eyeHorizSpan = playZone > 0.1 ? 260.0 : 420.0
+            let eyeHorizCenter = playZone > 0.1 ? 85.0 : 160.0
+            let horizNorm = Self.clamp((toMouseX - eyeHorizCenter) / eyeHorizSpan, -0.85, 1.0)
+            let vertNorm = Self.clamp(toMouseY / (playZone > 0.1 ? 150.0 : 260.0), -1.0, 1.0)
             pupilX.target = -horizNorm
             pupilY.target = vertNorm
+            // Paw shoulder sits ~38pt below head center; aim directly at cursor height!
+            let pawVertSpan = playZone > 0.1 ? 115.0 : 240.0
+            pawAimY.target = (isBurpLocked || isDigesting || shelfOpen)
+                ? 0.0
+                : Self.clamp((toMouseY - 38.0) / pawVertSpan, -1.0, 1.0)
         }
         if swallowing && !headless { pupilX.target = -1 } // look toward the incoming file / vortex
 
@@ -574,7 +724,8 @@ final class VoidCatRigController: ObservableObject {
         // Integrate -------------------------------------------------------
         if headless {
             proximity.snap()
-            emerge.snap(); pawReach.snap(); effort.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
+            emerge.snap(); pawReach.snap(); effort.snap(); pawSwat.snap(); pawSwatArc.snap(); pawOpen.snap(); playAttention.snap(); pawAimY.snap()
+            squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
             earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
             carry.snap(); carrySwing.snap()
             spineSwing.snap(); hipSwing.snap(); frontPawSwing.snap(); hindLegSwing.snap(); tailSwing.snap(); scruffStretch.snap()
@@ -587,6 +738,11 @@ final class VoidCatRigController: ObservableObject {
             emerge.step(dt: dt, omega: emergeOmega, zeta: emergeZeta)
             pawReach.step(dt: dt, omega: 11.5, zeta: 0.92)
             effort.step(dt: dt, omega: 10.5, zeta: 0.90)
+            pawSwat.step(dt: dt, omega: 21.0, zeta: 0.56)
+            pawSwatArc.step(dt: dt, omega: 18.5, zeta: 0.52)
+            pawOpen.step(dt: dt, omega: 22.0, zeta: 0.78)
+            playAttention.step(dt: dt, omega: 9.5, zeta: 0.86)
+            pawAimY.step(dt: dt, omega: 15.0, zeta: 0.78)
             squash.step(dt: dt, omega: 14, zeta: 0.88)
             belly.step(dt: dt, omega: 16, zeta: 0.45)
             headTilt.step(dt: dt, omega: 11, zeta: 0.7)
@@ -629,7 +785,7 @@ final class VoidCatRigController: ObservableObject {
         let twitch = (twT >= 0 && twT < 0.3) ? sin(twT / 0.3 * .pi) : 0
 
         let happyTail = max(purr.value, burpT > 0.02 ? 0.75 : 0)
-        let excitement = max(happyTail, max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(proximity.value * 0.5, farPeek * 0.45))))
+        let excitement = max(happyTail, max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(playAttention.value * 0.85, max(proximity.value * 0.5, farPeek * 0.45)))))
         tailPhase += dt * (2.6 + 4.8 * excitement)
         let tailSway = (sin(tailPhase) + 0.35 * sin(tailPhase * 1.7 + 0.8)) * (10.0 + 10.0 * excitement)
 
@@ -640,7 +796,11 @@ final class VoidCatRigController: ObservableObject {
         pose.emerge = emerge.value
         pose.pawReach = Self.clamp(pawReach.value, 0, 1)
         pose.effort = Self.clamp(effort.value, 0, 1)
-        pose.pawAimY = Self.clamp(pupilY.value, -1, 1)
+        pose.pawAimY = Self.clamp(pawAimY.value, -1, 1)
+        pose.pawSwat = Self.clamp(pawSwat.value, -0.6, 1.35)
+        pose.pawSwatArc = Self.clamp(pawSwatArc.value, -1.2, 1.2)
+        pose.pawOpen = Self.clamp(pawOpen.value, 0, 1)
+        pose.playfulness = Self.clamp(playAttention.value, 0, 1)
         pose.strainPhase = headless ? 0.25 : clock
         pose.burpProgress = burpT
         let s = Self.clamp(squash.value, -0.25, 0.3)
@@ -649,8 +809,8 @@ final class VoidCatRigController: ObservableObject {
         pose.belly = max(0, belly.value)
         pose.headTilt = headTilt.value
         let horizHead = Self.clamp((toMouseX - 160.0) / 420.0, -0.6, 1.0)
-        pose.headShiftX = -4.5 * horizHead - 5.5 * farPeek
-        pose.headShiftY = 2.5 * Self.clamp(toMouseY / 300.0, -1, 1)
+        pose.headShiftX = -4.5 * horizHead - 5.5 * farPeek - 4.2 * max(0, pawSwat.value)
+        pose.headShiftY = 2.5 * Self.clamp(toMouseY / 300.0, -1, 1) + 1.8 * pawAimY.value * playAttention.value
         pose.eyeWide = Self.clamp(eyeWide.value, 0, 1)
         pose.blink = headless ? 0 : blink
         pose.purr = purr.value
@@ -1300,9 +1460,10 @@ enum VoidCatArtist {
             if m <= 0.10 { return }
         }
 
-        // Clean, cute minimal 'ω' cat mouth when sitting out (shelf open) or purring
+        // Clean, cute minimal 'ω' cat mouth when sitting out, playfully chasing the cursor, or purring
         let sitSmile = smoothstep(0.55, 0.92, CGFloat(pose.emerge)) * (1 - smoothstep(0.15, 0.45, effort))
-        let smileStrength = max(sitSmile * 0.92, CGFloat(max(0, (pose.purr - 0.45) / 0.35)))
+        let playSmile = smoothstep(0.20, 0.65, CGFloat(pose.playfulness)) * (1 - smoothstep(0.15, 0.45, effort))
+        let smileStrength = max(max(sitSmile * 0.92, playSmile * 0.86), CGFloat(max(0, (pose.purr - 0.45) / 0.35)))
         if smileStrength > 0.05 && m < 0.20 {
             let alpha = Double(min(1, smileStrength)) * Double(1 - smoothstep(0.08, 0.20, m))
             let my = cy + h * 0.064
