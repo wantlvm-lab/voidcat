@@ -1585,23 +1585,31 @@ enum VoidCatArtist {
             if m <= 0.10 { return }
         }
 
-        // Clean, cute minimal 'ω' cat mouth when sitting out, playfully chasing the cursor, or purring
-        let sitSmile = smoothstep(0.55, 0.92, CGFloat(pose.emerge)) * (1 - smoothstep(0.15, 0.45, effort))
-        let playSmile = smoothstep(0.20, 0.65, CGFloat(pose.playfulness)) * (1 - smoothstep(0.15, 0.45, effort))
-        let smileStrength = max(max(sitSmile * 0.92, playSmile * 0.86), CGFloat(max(0, (pose.purr - 0.45) / 0.35)))
+        // Always-visible cute minimal 'ω' cat mouth in resting/peeking/playing/lifted states
+        // (smoothly cross-fading out into the strained '^' mouth on far effort or open mouth on inhale/burp/fall).
+        let effortFade = 1 - smoothstep(0.15, 0.42, effort)
+        let carryDeadpan = smoothstep(0.35, 0.90, CGFloat(pose.carry)) * (1 - CGFloat(min(max(pose.freeFall, 0), 1)))
+        let happyBoost = max(
+            smoothstep(0.55, 0.92, CGFloat(pose.emerge)),
+            max(smoothstep(0.20, 0.65, CGFloat(pose.playfulness)), CGFloat(max(0, (pose.purr - 0.35) / 0.40)))
+        ) * (1 - carryDeadpan)
+        let smileStrength = lerp(0.84, 0.96, happyBoost) * effortFade
         if smileStrength > 0.05 && m < 0.20 {
             let alpha = Double(min(1, smileStrength)) * Double(1 - smoothstep(0.08, 0.20, m))
             let my = cy + h * 0.064
             let mx = cx - w * 0.015
+            let halfW = w * lerp(lerp(0.043, 0.048, happyBoost), 0.036, carryDeadpan)
+            let dipY = h * lerp(lerp(0.017, 0.023, happyBoost), 0.011, carryDeadpan)
+            let cornerLift = h * lerp(0.001, 0.004, happyBoost)
             var smile = Path()
-            smile.move(to: CGPoint(x: mx - w * 0.048, y: my - h * 0.003))
+            smile.move(to: CGPoint(x: mx - halfW, y: my - cornerLift))
             smile.addQuadCurve(
                 to: CGPoint(x: mx, y: my - h * 0.002),
-                control: CGPoint(x: mx - w * 0.024, y: my + h * 0.022)
+                control: CGPoint(x: mx - halfW * 0.50, y: my + dipY)
             )
             smile.addQuadCurve(
-                to: CGPoint(x: mx + w * 0.048, y: my - h * 0.003),
-                control: CGPoint(x: mx + w * 0.024, y: my + h * 0.022)
+                to: CGPoint(x: mx + halfW, y: my - cornerLift),
+                control: CGPoint(x: mx + halfW * 0.50, y: my + dipY)
             )
             headCtx.stroke(
                 smile,
