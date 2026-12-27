@@ -11,6 +11,8 @@ final class MenuBarController: NSObject {
     private var cancellables: Set<AnyCancellable> = []
     private var isCatHidden: Bool = false
     private var displayedCatStyle: VoidCatStyle = .classicBlack
+    private var headerPreviewCache: [VoidCatStyle: NSImage] = [:]
+    private var statusIconCache: [VoidCatStyle: NSImage] = [:]
 
     private static let repoURL = URL(string: "https://github.com/wantlvm-lab/voidcat")!
 
@@ -27,10 +29,28 @@ final class MenuBarController: NSObject {
 
     private func configureButton() {
         guard let button = statusItem.button else { return }
-        button.image = Self.makeMenuBarCatIcon()
+        displayedCatStyle = store.settings.catStyle
+        button.image = cachedStatusIcon(for: displayedCatStyle)
         button.imagePosition = .imageLeading
         button.toolTip = L10n.brand(store.settings.language)
         updateBadgeTitle(count: store.items.count)
+    }
+
+    private func cachedStatusIcon(for style: VoidCatStyle) -> NSImage {
+        if let cached = statusIconCache[style] { return cached }
+        let image = style == .orangeTabby ? Self.makeOrangeMenuBarCatIcon() : Self.makeMenuBarCatIcon()
+        statusIconCache[style] = image
+        return image
+    }
+
+    private func cachedHeaderPreview(for style: VoidCatStyle) -> NSImage? {
+        if let cached = headerPreviewCache[style] { return cached }
+        let renderer = ImageRenderer(content: VoidCatStylePreview(style: style, size: CGSize(width: 22, height: 22)))
+        renderer.scale = 2
+        guard let preview = renderer.nsImage else { return nil }
+        preview.size = NSSize(width: 22, height: 22)
+        headerPreviewCache[style] = preview
+        return preview
     }
 
     private func updateBadgeTitle(count: Int) {
@@ -40,23 +60,33 @@ final class MenuBarController: NSObject {
     private func observeStore() {
         // @Published emits on willSet, so reading store.items.count inside the sink
         // would see the previous value. Deliver on the next main-queue turn and use
-        // the emitted array so the badge and menu header match the live count.
+        // deduplicated emitted values so vertical cat drags / unrelated settings never rebuild the menu.
         store.$items
+            .map(\.count)
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] items in
-                self?.updateBadgeTitle(count: items.count)
-                self?.rebuildMenu(itemCount: items.count)
+            .sink { [weak self] count in
+                self?.updateBadgeTitle(count: count)
+                self?.rebuildMenu(itemCount: count)
             }
             .store(in: &cancellables)
 
+        struct MenuAppearance: Equatable {
+            let language: VoidLanguage
+            let catStyle: VoidCatStyle
+        }
+
         store.$settings
+            .map { MenuAppearance(language: $0.language, catStyle: $0.catStyle) }
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] settings in
-                self?.rebuildMenu(settings: settings)
+            .sink { [weak self] appearance in
+                self?.rebuildMenu(language: appearance.language, catStyle: appearance.catStyle)
             }
             .store(in: &cancellables)
 
         store.$isShelfOpen
+            .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] open in
                 self?.rebuildMenu(shelfOpen: open)
@@ -85,18 +115,21 @@ final class MenuBarController: NSObject {
         return item
     }
 
-    private func rebuildMenu(itemCount: Int? = nil, settings: VoidSettings? = nil, shelfOpen: Bool? = nil) {
+    private func rebuildMenu(
+        itemCount: Int? = nil,
+        language: VoidLanguage? = nil,
+        catStyle: VoidCatStyle? = nil,
+        shelfOpen: Bool? = nil
+    ) {
         let count = itemCount ?? store.items.count
-        let settings = settings ?? store.settings
+        let language = language ?? store.settings.language
+        let catStyle = catStyle ?? store.settings.catStyle
         let shelfOpen = shelfOpen ?? store.isShelfOpen
-        let language = settings.language
         func t(_ key: L10nKey) -> String { L10n.t(key, language: language) }
 
-        if displayedCatStyle != settings.catStyle {
-            displayedCatStyle = settings.catStyle
-            statusItem.button?.image = settings.catStyle == .orangeTabby
-                ? Self.makeOrangeMenuBarCatIcon()
-                : Self.makeMenuBarCatIcon()
+        if displayedCatStyle != catStyle {
+            displayedCatStyle = catStyle
+            statusItem.button?.image = cachedStatusIcon(for: catStyle)
         }
 
         let menu = NSMenu()
@@ -109,12 +142,7 @@ final class MenuBarController: NSObject {
             keyEquivalent: ""
         )
         header.isEnabled = false
-        let renderer = ImageRenderer(content: VoidCatStylePreview(style: settings.catStyle, size: CGSize(width: 22, height: 22)))
-        renderer.scale = 2
-        if let preview = renderer.nsImage {
-            preview.size = NSSize(width: 22, height: 22)
-            header.image = preview
-        }
+        header.image = cachedHeaderPreview(for: catStyle)
         menu.addItem(header)
         menu.addItem(.separator())
 

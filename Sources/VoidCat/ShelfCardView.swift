@@ -186,14 +186,11 @@ struct OrbitMiniatureView: View {
     }
 
     private var dragPayloadItems: [VoidItem] {
-        guard !isMissingFile else { return [] }
-        if isSelected {
-            let selected = store.selectedDraggableItems
-            if selected.count > 1 {
-                return [item] + selected.filter { $0.id != item.id }
-            }
-        }
-        return [item]
+        VoidShelfLogic.dragPayload(
+            grabbed: item,
+            selectedIDs: store.selectedItemIDs,
+            items: store.items
+        )
     }
 
     var body: some View {
@@ -698,25 +695,104 @@ struct OrbitMiniatureView: View {
     }
 }
 
-/// Native animated thumbnail for stored GIF files.
+/// Bounded thread-safe cache for animated GIF `NSImage` instances so reopening the shelf
+/// avoids re-reading & re-decoding multi-MB GIFs on the main thread.
+private final class GIFImageCache: @unchecked Sendable {
+    static let shared = GIFImageCache()
+
+    private let cache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 12
+        c.totalCostLimit = 36 * 1024 * 1024
+        return c
+    }()
+
+    private func cacheKey(for url: URL) -> NSString {
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+        return "\(url.path)|\(Int64(mtime * 1000))" as NSString
+    }
+
+    func cachedGIF(for url: URL) -> NSImage? {
+        cache.object(forKey: cacheKey(for: url))
+    }
+
+    func loadGIF(for url: URL, completion: @escaping @MainActor (NSImage?) -> Void) {
+        let key = cacheKey(for: url)
+        if let hit = cache.object(forKey: key) {
+            Task { @MainActor in completion(hit) }
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let data = try? Data(contentsOf: url),
+                  let image = NSImage(data: data) else {
+                Task { @MainActor in completion(nil) }
+                return
+            }
+            self?.cache.setObject(image, forKey: key, cost: max(data.count, 1))
+            Task { @MainActor in completion(image) }
+        }
+    }
+}
+
+/// Native animated thumbnail for stored GIF files: loads asynchronously off the main thread
+/// with an instant first-frame thumbnail fallback, caches decoded GIFs, and stops animation on unmount.
 private struct AnimatedGIFThumbnail: NSViewRepresentable {
     let url: URL
 
     final class PassthroughImageView: NSImageView {
+        var loadedPath: String?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
     func makeNSView(context: Context) -> PassthroughImageView {
         let view = PassthroughImageView()
         view.imageScaling = .scaleAxesIndependently
-        view.animates = true
-        view.image = NSImage(contentsOf: url)
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        loadIfNeeded(into: view)
         return view
     }
 
     func updateNSView(_ view: PassthroughImageView, context: Context) {
-        view.animates = true
+        loadIfNeeded(into: view)
+        let shouldAnimate = !CatPowerState.shared.isRenderPaused
+        if view.animates != shouldAnimate {
+            view.animates = shouldAnimate
+        }
+    }
+
+    static func dismantleNSView(_ view: PassthroughImageView, coordinator: ()) {
+        view.animates = false
+        view.image = nil
+        view.loadedPath = nil
+    }
+
+    private func loadIfNeeded(into view: PassthroughImageView) {
+        let targetPath = url.path
+        guard view.loadedPath != targetPath else { return }
+        view.loadedPath = targetPath
+
+        if let cached = GIFImageCache.shared.cachedGIF(for: url) {
+            view.image = cached
+            view.animates = !CatPowerState.shared.isRenderPaused
+            return
+        }
+
+        // Show an immediate downsampled first-frame preview so large GIFs never flash blank.
+        if let firstFrame = ThumbnailCache.shared.cachedImage(for: url)?.image {
+            view.image = firstFrame
+            view.animates = false
+        } else {
+            ThumbnailCache.shared.loadThumbnail(for: url, maxPixelSize: 200) { [weak view] thumb, _ in
+                guard let view, view.loadedPath == targetPath, view.image == nil else { return }
+                view.image = thumb
+            }
+        }
+
+        GIFImageCache.shared.loadGIF(for: url) { [weak view] gifImage in
+            guard let view, view.loadedPath == targetPath, let gifImage else { return }
+            view.image = gifImage
+            view.animates = !CatPowerState.shared.isRenderPaused
+        }
     }
 }

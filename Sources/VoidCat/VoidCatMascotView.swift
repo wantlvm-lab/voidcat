@@ -8,6 +8,35 @@ enum VoidCatMascotState: Equatable {
     case spitting
 }
 
+/// Reactive power & sleep state shared between `EdgePanelController` (system/display/lock observers),
+/// `VoidCatRigController` (idle deep-sleep), and `VoidCatMascotView` (`TimelineView` pause/FPS control).
+@MainActor
+final class CatPowerState: ObservableObject {
+    static let shared = CatPowerState()
+
+    /// True whenever rendering & pointer polling should be completely paused (0 fps, 0 timer wakeups).
+    @Published private(set) var isRenderPaused: Bool = false
+    /// True while the cat is in deep idle sleep (allows pointer polling to drop from 60Hz to 15Hz).
+    @Published var isCatDeepSleeping: Bool = false
+
+    var isPanelHidden: Bool = false { didSet { syncPaused() } }
+    var isSystemSleeping: Bool = false { didSet { syncPaused() } }
+    var isDisplaySleeping: Bool = false { didSet { syncPaused() } }
+    var isSessionLocked: Bool = false { didSet { syncPaused() } }
+
+    private func syncPaused() {
+        let paused = VoidShelfLogic.isPowerPaused(
+            panelHidden: isPanelHidden,
+            systemSleeping: isSystemSleeping,
+            displaySleeping: isDisplaySleeping,
+            sessionLocked: isSessionLocked
+        )
+        if paused != isRenderPaused {
+            isRenderPaused = paused
+        }
+    }
+}
+
 /// Shared lightweight bridge between AppKit (panel geometry, continuous pull-out drag) and the SwiftUI cat rig.
 @MainActor
 enum CatPointerTracker {
@@ -16,8 +45,11 @@ enum CatPointerTracker {
     static var edgeSide: VoidEdgeSide = .right
     /// True in --render-snapshots headless mode: no live mouse reads, deterministic poses.
     static var headless: Bool = false
-    /// True while the user hid the desktop cat from the menu bar (pauses 60fps rendering & timers).
-    static var isPanelHidden: Bool = false
+    /// True while the user hid the desktop cat from the menu bar (reactively pauses rendering & timers).
+    static var isPanelHidden: Bool {
+        get { CatPowerState.shared.isPanelHidden }
+        set { CatPowerState.shared.isPanelHidden = newValue }
+    }
     /// Mirrors `store.settings.soundEnabled` so rig & drop cues respect the user's audio toggle.
     static var soundEnabled: Bool = true
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
@@ -696,6 +728,9 @@ final class VoidCatRigController: ObservableObject {
         if deepSleepNow != isDeepSleeping {
             DispatchQueue.main.async { [weak self] in
                 self?.isDeepSleeping = deepSleepNow
+                if CatPowerState.shared.isCatDeepSleeping != deepSleepNow {
+                    CatPowerState.shared.isCatDeepSleeping = deepSleepNow
+                }
             }
         }
 
@@ -1443,6 +1478,7 @@ struct VoidCatMascotView: View {
     var carried: Bool = false
 
     @StateObject private var rig = VoidCatRigController()
+    @ObservedObject private var powerState = CatPowerState.shared
     private final class HoverFlag { var inside = false }
     private let hoverBox = HoverFlag()
 
@@ -1454,7 +1490,7 @@ struct VoidCatMascotView: View {
             TimelineView(
                 .animation(
                     minimumInterval: rig.isDeepSleeping ? (1.0 / 20.0) : (1.0 / 60.0),
-                    paused: CatPointerTracker.isPanelHidden
+                    paused: !CatPointerTracker.headless && powerState.isRenderPaused
                 )
             ) { timeline in
                 let pose: VoidCatPose = {

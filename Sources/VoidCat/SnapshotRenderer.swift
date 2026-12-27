@@ -101,6 +101,21 @@ enum SnapshotRenderer {
         )
         store.clearSelection()
 
+        // Compact closed state with duplicate-file toast (verifies zero top/side clipping in 200×228 panel)
+        store.isShelfOpen = false
+        store.toastMessage = L10n.t(.movedToTop, language: .zhHans)
+        try renderSnapshot(
+            store: store,
+            label: "16 Compact Toast (Unclipped)",
+            panelSize: CGSize(
+                width: EdgeShelfRootView.compactPanelWidth,
+                height: EdgeShelfRootView.compactPanelHeight
+            ),
+            to: outputDir.appendingPathComponent("16_compact_toast.png")
+        )
+        store.toastMessage = nil
+        store.isShelfOpen = true
+
         // Orange tabby: same live view, switched through the persisted setting.
         store.setCatStyle(.orangeTabby)
         store.isShelfOpen = true

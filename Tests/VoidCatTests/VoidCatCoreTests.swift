@@ -308,4 +308,87 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: freshOrphan.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: staleOrphan.path))
     }
+
+    func testShelfLogicMissingFilesAndFiltering() {
+        let validFile = VoidItem(kind: .file, title: "plan.pdf", filePath: "/existing/plan.pdf")
+        let missingFile = VoidItem(kind: .file, title: "gone.pdf", filePath: "/missing/gone.pdf")
+        let missingImage = VoidItem(kind: .image, title: "gone.png", filePath: "/missing/gone.png")
+        let note = VoidItem(kind: .text, title: "Note", textContent: "hello")
+        let link = VoidItem(kind: .url, title: "GitHub", urlString: "https://github.com/wantlvm-lab/voidcat")
+
+        let exists: (String) -> Bool = { $0.hasPrefix("/existing/") }
+        let items = [validFile, missingFile, missingImage, note, link]
+
+        XCTAssertFalse(VoidShelfLogic.isMissingFile(validFile, fileExists: exists))
+        XCTAssertTrue(VoidShelfLogic.isMissingFile(missingFile, fileExists: exists))
+        XCTAssertTrue(VoidShelfLogic.isMissingFile(missingImage, fileExists: exists))
+        XCTAssertFalse(VoidShelfLogic.isMissingFile(note, fileExists: exists))
+        XCTAssertFalse(VoidShelfLogic.isMissingFile(link, fileExists: exists))
+
+        XCTAssertEqual(VoidShelfLogic.missingItemIDs(in: items, fileExists: exists), [missingFile.id, missingImage.id])
+        XCTAssertEqual(
+            VoidShelfLogic.draggableItems(from: items, fileExists: exists).map(\.id),
+            [validFile.id, note.id, link.id]
+        )
+    }
+
+    func testShelfLogicPromoteExistingFileDeduplicatesAndPreservesPin() {
+        let first = VoidItem(kind: .file, title: "a.txt", filePath: "/tmp/a.txt", isPinned: false)
+        let second = VoidItem(kind: .file, title: "b.txt", filePath: "/tmp/b.txt", isPinned: true)
+        let third = VoidItem(kind: .text, title: "Note", textContent: "hi")
+        var items = [first, second, third]
+
+        XCTAssertTrue(VoidShelfLogic.promoteExistingFilePath("/tmp/b.txt", in: &items))
+        XCTAssertEqual(items.map(\.id), [second.id, first.id, third.id])
+        XCTAssertTrue(items[0].isPinned)
+
+        // Already at front: still returns true without duplicating
+        XCTAssertTrue(VoidShelfLogic.promoteExistingFilePath("/tmp/b.txt", in: &items))
+        XCTAssertEqual(items.count, 3)
+
+        // Non-existent path returns false
+        XCTAssertFalse(VoidShelfLogic.promoteExistingFilePath("/tmp/c.txt", in: &items))
+    }
+
+    func testShelfLogicMultiSelectAndDragPayloadOrder() {
+        let a = VoidItem(kind: .file, title: "a.png", filePath: "/ok/a.png")
+        let b = VoidItem(kind: .file, title: "b.pdf", filePath: "/ok/b.pdf")
+        let missing = VoidItem(kind: .file, title: "gone.pdf", filePath: "/gone/x.pdf")
+        let c = VoidItem(kind: .text, title: "Note", textContent: "memo")
+        let d = VoidItem(kind: .url, title: "Link", urlString: "https://example.com")
+        let items = [a, b, missing, c, d]
+        let exists: (String) -> Bool = { $0.hasPrefix("/ok/") }
+
+        var selected: Set<UUID> = []
+        VoidShelfLogic.toggleSelection(id: UUID(), in: &selected, items: items)
+        XCTAssertTrue(selected.isEmpty)
+
+        VoidShelfLogic.toggleSelection(id: a.id, in: &selected, items: items)
+        VoidShelfLogic.toggleSelection(id: missing.id, in: &selected, items: items)
+        VoidShelfLogic.toggleSelection(id: c.id, in: &selected, items: items)
+        XCTAssertEqual(VoidShelfLogic.selectedItems(in: items, selectedIDs: selected).map(\.id), [a.id, missing.id, c.id])
+
+        // Grabbing selected item `c` puts `c` first on top of the drag pile and skips missing files
+        let batchPayload = VoidShelfLogic.dragPayload(grabbed: c, selectedIDs: selected, items: items, fileExists: exists)
+        XCTAssertEqual(batchPayload.map(\.id), [c.id, a.id])
+
+        // Grabbing unselected item `d` drags only `d`
+        let singlePayload = VoidShelfLogic.dragPayload(grabbed: d, selectedIDs: selected, items: items, fileExists: exists)
+        XCTAssertEqual(singlePayload.map(\.id), [d.id])
+
+        // Grabbing a missing file produces an empty drag payload
+        XCTAssertTrue(VoidShelfLogic.dragPayload(grabbed: missing, selectedIDs: selected, items: items, fileExists: exists).isEmpty)
+
+        // Toggling `c` off leaves only `a` valid
+        VoidShelfLogic.toggleSelection(id: c.id, in: &selected, items: items)
+        XCTAssertEqual(VoidShelfLogic.dragPayload(grabbed: a, selectedIDs: selected, items: items, fileExists: exists).map(\.id), [a.id])
+    }
+
+    func testPowerPauseLogic() {
+        XCTAssertFalse(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: false, displaySleeping: false, sessionLocked: false))
+        XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: true, systemSleeping: false, displaySleeping: false, sessionLocked: false))
+        XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: true, displaySleeping: false, sessionLocked: false))
+        XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: false, displaySleeping: true, sessionLocked: false))
+        XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: false, displaySleeping: false, sessionLocked: true))
+    }
 }

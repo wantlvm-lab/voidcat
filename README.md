@@ -1,28 +1,31 @@
 # VoidCat (次元猫)
 
-A lightweight, zero-dependency native **macOS 13+** screen-edge magnetic pocket-dimension shelf built with **Swift + SwiftUI + AppKit**.
+A lightweight, zero-dependency native **macOS 13+** screen-edge magnetic drop shelf built with **Swift + SwiftUI + AppKit**.
 
-Drag files, images, URLs, or text to your screen edge—VoidCat opens a spiral void and swallows them whole. Click VoidCat whenever you need them, and it sits politely and spits them out as floating cards ready to drag into X, WeChat, Slack, Cursor, Finder, or any app.
+Drag files, images, animated GIFs, URLs, or text snippets to the edge of your screen—VoidCat opens a pocket void and swallows them whole. Click the cat whenever you need them, and your items float out along a frameless semicircle as miniature physical objects ready to drag into Finder, browsers, Slack, WeChat, Cursor, or any app.
 
 [简体中文说明 (README.zh-CN.md)](./README.zh-CN.md)
 
 ## Features
 
-- **3-State Pure Vector VoidCat Mascot**:
-  - **Idle / Peeking**: Peeks quietly from the right (or left) screen edge with deadpan half-closed eyes, subtle blinking, ear twitch, and a minimal item badge.
-  - **Swallowing**: Slides out with startled wide eyes and a rotating spiral void black hole whenever you drag items over it (with toggleable synthesized pop/swallow sound via `AVAudioEngine`).
-  - **Spitting / Shelf Open**: Transitions into its sitting pose with a tiny `o` mouth and pops out floating item cards.
-- **Floating Non-Activating Edge Panel**: Floats across all Spaces and full-screen apps without stealing focus. Drag VoidCat vertically along the edge to reposition, or switch between Right and Left edges.
-- **Universal Storage & Native Drag-Out**:
-  - Swallows local files/folders, images, web URLs, and text snippets (persisted in `~/Library/Application Support/VoidCat/`).
-  - Native AppKit `NSDraggingSource` drag-out so Finder, browsers, X, WeChat, Slack, and Cursor accept dragged files & images reliably, plus **Drag All** for batch dragging.
-  - **Swallow Clipboard** action from the shelf or menu bar.
-- **Auto-Catch New Screenshots**: Automatically detects new macOS screenshots (respecting `com.apple.screencapture` custom location or `~/Desktop`) and swallows them into the void.
-- **One-Click Card Actions**:
-  - **Images**: Copy image, Offline OCR (Apple `Vision`, Chinese + English) to clipboard, Compress/Convert to JPEG, Open/Preview.
-  - **Text & URLs**: Copy clean plain text, Open URL in browser.
-  - **All items**: Pin toggle (keep after dragging out), Remove, Clear Void.
-- **Menu Bar App (`LSUIElement`)**: Minimalist black-cat template icon with item count, edge switch, screenshot watcher toggle, sound toggle, and Launch at Login (`SMAppService`).
+### Unified Full-Body Vector Cat Mascot
+- **Two Built-in Skins**: **Classic Black** (default, crisp silhouette with moonlit contour for light & dark wallpapers) and **Orange Tabby** (warm stripes, cream belly, dark ink outlines).
+- **Live Physics & Expressive Interactions**:
+  - **6-Move Mouse-Hunting Repertoire**: When your cursor teases nearby, VoidCat cycles through ambush pounces, rapid flurries, curious taps, overhead slaps, scoop sweeps, and feint flutters with comic paw-swish VFX.
+  - **Petting Smile & Purr**: Stroke back and forth across the cat's body to make it smile and purr.
+  - **Scruff-Carry & Multi-Monitor Dragging**: Pull VoidCat out from the screen edge to reveal its full dangling body, carry it seamlessly across multi-monitor seams, turn smoothly near the opposite outer bezel, shake it mid-air for `@_@` dizzy stars, or release it in open air for a comedic vertical free-fall and side-edge re-emergence.
+  - **Growing Belly, Burp & Synthesized Audio**: Its belly rounds out as items accumulate (fullest at 6 items, triggering a burp the first time it fills up) and plays a satisfied digest wiggle on clear—paired with gentle synthesized sounds (`AVAudioEngine`, auto-pauses after 2.5s of silence).
+  - **Idle Sleep & Power Saving**: Gets drowsy after 18s of cursor stillness and curls into deep sleep at 25s (`◡ ◡` eyes, floating `Z z z`, drops to 20fps / 15Hz); completely pauses rendering and timers (0fps / 0Hz) when hidden, display asleep, screen locked, or system asleep.
+
+### Practical Cross-App Drop Shelf
+- **Frameless Orbiting Miniatures**: No toolbars or heavy card chrome—up to 6 miniature items float around the cat at once (scroll wheel rotates through more with a compact pager indicator), auto-collapsing on outside click or drag-out (configurable).
+- **Universal Inputs & True GIF Preservation**: Stores local files/folders (by path reference—no unnecessary copies, with duplicate promotion to top and broken-link indicators), images (async downsampled `ThumbnailCache`), URLs, plain text, and animated GIFs (preserves raw GIF bytes and converts X `tweet_video` MP4 clips into looping GIFs).
+- **Multi-Select & Native Batch Drag-Out**:
+  - Native AppKit `NSDraggingSource` drag-out compatible with Finder, browsers, chat apps, and IDEs;
+  - **`⌘ + Click` Multi-Select**: Select multiple floating items, then drag any selected item or the **Drag Selected / Drag All** pill to export them together with a real stacked miniature preview—or batch-delete them;
+  - **Quick Context Actions**: Native **Quick Look**, **Reveal in Finder**, offline Apple `Vision` OCR (Chinese + English), **Compress to JPEG**, Pin (keep after drag-out), and Remove.
+- **Optional Auto-Catch Screenshots**: Off by default; when enabled, captures both macOS screenshot files and clipboard screenshots (QQ, WeChat, Snipaste, system screenshot shortcuts).
+- **Menu Bar & 12 Languages**: Menu bar icon with live count, instant switching across Follow System + 12 languages (including RTL Arabic), Launch at Login (`SMAppService`), and temporary hide/show toggle.
 
 ## Build & Run (macOS 13+)
 
@@ -39,8 +42,12 @@ To also package a `.dmg` disk image:
 ./scripts/build_app.sh --dmg
 ```
 
-Run unit tests:
+## Tests & Visual Snapshots
 
 ```bash
+# Run XCTest suite
 swift test
+
+# Render offscreen verification snapshots to dist/snapshots
+./dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
 ```

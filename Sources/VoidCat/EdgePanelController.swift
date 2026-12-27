@@ -468,6 +468,8 @@ final class EdgePanelController {
     private var hostingView: NSHostingView<EdgeShelfRootView>!
     private var cancellables: Set<AnyCancellable> = []
     private var pointerTimer: Timer?
+    private var pointerTimerHz: Double = 0
+    private var lastPointerLocation: NSPoint = .zero
     private let pressMonitor = GlobalEventMonitorBox()
     private var capturedMousePress = false
     /// Whether the panel currently has the expanded frame (may lag behind isShelfOpen while closing).
@@ -573,6 +575,7 @@ final class EdgePanelController {
         layoutItemCount = store.items.count
         currentDockScreen = NSScreen.main ?? NSScreen.screens.first
         observeStore()
+        observePowerNotifications()
         installOutsideClickMonitor()
         installScrollMonitor()
         frameIsExpanded = store.isShelfOpen
@@ -586,15 +589,100 @@ final class EdgePanelController {
                 CatPointerTracker.beginPointerPress()
             }
         }
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        lastPointerLocation = NSEvent.mouseLocation
+        syncPointerTimer()
+        updatePointerPassthrough()
+    }
+
+    /// Dynamically adapts pointer-passthrough timer frequency to system/cat power state:
+    /// - Hidden / display asleep / system asleep / screen locked: 0 Hz (timer completely invalidated).
+    /// - Cat in deep idle sleep (25s+ cursor stillness): 15 Hz (75% fewer main-thread wakeups).
+    /// - Active desktop usage: 60 Hz with coalescing tolerance.
+    private func syncPointerTimer() {
+        let power = CatPowerState.shared
+        let targetHz: Double
+        if power.isRenderPaused {
+            targetHz = 0
+        } else if power.isCatDeepSleeping && !store.isShelfOpen && !dragSessionActive && !CatPointerTracker.carryActive {
+            targetHz = 15.0
+        } else {
+            targetHz = 60.0
+        }
+        guard targetHz != pointerTimerHz else { return }
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        pointerTimerHz = targetHz
+        guard targetHz > 0 else { return }
+
+        let interval = 1.0 / targetHz
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.updatePointerPassthrough()
             }
         }
+        timer.tolerance = targetHz >= 60.0 ? 0.004 : 0.02
         RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .eventTracking)
         pointerTimer = timer
-        updatePointerPassthrough()
+    }
+
+    private func observePowerNotifications() {
+        let ws = NSWorkspace.shared.notificationCenter
+        let dist = DistributedNotificationCenter.default()
+
+        ws.publisher(for: NSWorkspace.willSleepNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSystemSleeping = true }
+            .store(in: &cancellables)
+
+        ws.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSystemSleeping = false }
+            .store(in: &cancellables)
+
+        ws.publisher(for: NSWorkspace.screensDidSleepNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isDisplaySleeping = true }
+            .store(in: &cancellables)
+
+        ws.publisher(for: NSWorkspace.screensDidWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isDisplaySleeping = false }
+            .store(in: &cancellables)
+
+        ws.publisher(for: NSWorkspace.sessionDidResignActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSessionLocked = true }
+            .store(in: &cancellables)
+
+        ws.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSessionLocked = false }
+            .store(in: &cancellables)
+
+        dist.publisher(for: Notification.Name("com.apple.screenIsLocked"))
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSessionLocked = true }
+            .store(in: &cancellables)
+
+        dist.publisher(for: Notification.Name("com.apple.screenIsUnlocked"))
+            .receive(on: DispatchQueue.main)
+            .sink { _ in CatPowerState.shared.isSessionLocked = false }
+            .store(in: &cancellables)
+
+        Publishers.CombineLatest(
+            CatPowerState.shared.$isRenderPaused.removeDuplicates(),
+            CatPowerState.shared.$isCatDeepSleeping.removeDuplicates()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] paused, _ in
+            guard let self else { return }
+            self.syncPointerTimer()
+            if !paused {
+                self.updatePointerPassthrough()
+            }
+        }
+        .store(in: &cancellables)
     }
 
     private func shouldCapturePointer(at point: CGPoint) -> Bool {
@@ -623,11 +711,20 @@ final class EdgePanelController {
     }
 
     private func updatePointerPassthrough() {
-        CatPointerTracker.refreshDragDetection()
+        let mouse = NSEvent.mouseLocation
         let buttons = NSEvent.pressedMouseButtons
+        if pointerTimerHz < 60.0 && (mouse != lastPointerLocation || buttons != 0) {
+            // Wake pointer polling straight back to 60Hz the moment the user touches the mouse.
+            if CatPowerState.shared.isCatDeepSleeping {
+                CatPowerState.shared.isCatDeepSleeping = false
+            }
+            syncPointerTimer()
+        }
+        lastPointerLocation = mouse
+
+        CatPointerTracker.refreshDragDetection()
         if buttons == 0 { capturedMousePress = false }
 
-        let mouse = NSEvent.mouseLocation
         let frame = panel.frame
         let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
         let capture: Bool
@@ -727,16 +824,7 @@ final class EdgePanelController {
     func show() {
         CatPointerTracker.isPanelHidden = false
         cancelFreeFall(restoreAlpha: true)
-        if pointerTimer == nil {
-            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.updatePointerPassthrough()
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            RunLoop.main.add(timer, forMode: .eventTracking)
-            pointerTimer = timer
-        }
+        syncPointerTimer()
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         updatePointerPassthrough()
         panel.orderFrontRegardless()
@@ -745,8 +833,7 @@ final class EdgePanelController {
     func hide() {
         CatPointerTracker.isPanelHidden = true
         cancelFreeFall(restoreAlpha: true)
-        pointerTimer?.invalidate()
-        pointerTimer = nil
+        syncPointerTimer()
         if store.isShelfOpen {
             store.setShelfOpen(false)
         }

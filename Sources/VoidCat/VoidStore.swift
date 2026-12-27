@@ -165,16 +165,15 @@ final class VoidStore: ObservableObject {
     }
 
     func isMissingFile(for item: VoidItem) -> Bool {
-        guard item.kind == .file || item.kind == .image, let path = item.filePath else { return false }
-        return !FileManager.default.fileExists(atPath: path)
+        VoidShelfLogic.isMissingFile(item)
     }
 
     var hasMissingFiles: Bool {
-        items.contains { isMissingFile(for: $0) }
+        !VoidShelfLogic.missingItemIDs(in: items).isEmpty
     }
 
     var draggableItems: [VoidItem] {
-        items.filter { !isMissingFile(for: $0) }
+        VoidShelfLogic.draggableItems(from: items)
     }
 
     func isSelected(_ id: UUID) -> Bool {
@@ -182,12 +181,7 @@ final class VoidStore: ObservableObject {
     }
 
     func toggleSelection(id: UUID) {
-        guard items.contains(where: { $0.id == id }) else { return }
-        if selectedItemIDs.contains(id) {
-            selectedItemIDs.remove(id)
-        } else {
-            selectedItemIDs.insert(id)
-        }
+        VoidShelfLogic.toggleSelection(id: id, in: &selectedItemIDs, items: items)
     }
 
     func clearSelection() {
@@ -196,11 +190,11 @@ final class VoidStore: ObservableObject {
     }
 
     var selectedItems: [VoidItem] {
-        items.filter { selectedItemIDs.contains($0.id) }
+        VoidShelfLogic.selectedItems(in: items, selectedIDs: selectedItemIDs)
     }
 
     var selectedDraggableItems: [VoidItem] {
-        items.filter { selectedItemIDs.contains($0.id) && !isMissingFile(for: $0) }
+        VoidShelfLogic.draggableItems(from: selectedItems)
     }
 
     func removeSelectedItems() {
@@ -213,7 +207,7 @@ final class VoidStore: ObservableObject {
     }
 
     func removeMissingFiles() {
-        let missingIDs = items.filter { isMissingFile(for: $0) }.map(\.id)
+        let missingIDs = VoidShelfLogic.missingItemIDs(in: items)
         for id in missingIDs {
             removeItem(id: id, deleteManagedFileImmediately: true)
         }
@@ -531,11 +525,9 @@ final class VoidStore: ObservableObject {
         var promoted = 0
         for url in urls {
             let standardized = url.standardizedFileURL.path
-            if let existingIndex = items.firstIndex(where: { $0.filePath == standardized }) {
+            if items.contains(where: { $0.filePath == standardized }) {
                 if silentIfDuplicate { continue }
-                // Deduplicate: promote existing entry to the top (preserving pin state) instead of stacking copies!
-                let existing = items.remove(at: existingIndex)
-                items.insert(existing, at: 0)
+                VoidShelfLogic.promoteExistingFilePath(standardized, in: &items)
                 promoted += 1
                 continue
             }

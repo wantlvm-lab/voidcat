@@ -48,7 +48,7 @@ enum OrbitLayout {
     static let orbitPanelWidth: CGFloat = 386
     static let orbitPanelHeight: CGFloat = 432
     static let emptyOpenWidth: CGFloat = 200
-    static let emptyOpenHeight: CGFloat = 220
+    static let emptyOpenHeight: CGFloat = 228
     static let catSlotWidth: CGFloat = 200
     static let catSlotHeight: CGFloat = 188
     static let catInset: CGFloat = 100
@@ -128,7 +128,7 @@ struct EdgeShelfRootView: View {
     @StateObject private var emptyHint = EmptyHintState()
 
     static let compactPanelWidth: CGFloat = 200
-    static let compactPanelHeight: CGFloat = 188
+    static let compactPanelHeight: CGFloat = 228
     /// Upper bound of the expanded panel (orbit with items).
     static let expandedPanelWidth: CGFloat = OrbitLayout.orbitPanelWidth
     static let expandedPanelHeight: CGFloat = OrbitLayout.orbitPanelHeight
@@ -491,11 +491,11 @@ struct EdgeShelfRootView: View {
                 floatingText(L10n.t(.empty, language: store.settings.language))
                     .transition(.opacity.combined(with: .offset(y: 4)))
             } else if let toast = store.toastMessage {
-                floatingText(toast)
+                toastPill(toast)
                     .transition(.opacity.combined(with: .offset(y: 4)))
             }
         }
-        .position(x: catCenter.x, y: max(10, labelY))
+        .position(x: catCenter.x, y: max(14, labelY))
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: store.toastMessage)
         .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
@@ -687,6 +687,23 @@ struct EdgeShelfRootView: View {
             .fixedSize()
             .shadow(color: Color.black.opacity(0.55), radius: 1.5, y: 0.5)
             .shadow(color: Color.black.opacity(0.35), radius: 4, y: 1)
+    }
+
+    private func toastPill(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.96))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(Color.black.opacity(0.76))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.7))
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 4, y: 1.5)
+            .frame(maxWidth: 184)
     }
 }
 
