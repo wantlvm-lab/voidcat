@@ -46,8 +46,11 @@ enum PromoVideoRenderer {
                 ("kf_03_burp_six", 8.20),
                 ("kf_04_orbit_multiselect", 13.60),
                 ("kf_05_batch_drag_pile", 15.10),
-                ("kf_06_scruff_dizzy", 18.60),
-                ("kf_07_freefall", 20.15),
+                ("kf_06a_pull_grab", 16.28),
+                ("kf_06b_pull_mid", 16.75),
+                ("kf_06c_pull_clear", 17.18),
+                ("kf_06d_scruff_dizzy", 18.60),
+                ("kf_07_freefall", 20.12),
                 ("kf_08_pet_sleep", 24.60),
                 ("kf_09_dual_skins", 27.30),
                 ("kf_10_outro", 30.80),
@@ -374,6 +377,7 @@ private enum PromoDirector {
         return CGPoint(x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s)
     }
 
+    @MainActor
     static func evaluate(
         time t: Double,
         lang: PromoVideoRenderer.PromoLanguage,
@@ -673,16 +677,17 @@ private enum PromoDirector {
                         itemCount = 3
                     }
                 }
-                pose.emerge = 0.96
+                let closeRelax = smooth(5.95, 6.45, st)
+                pose.emerge = lerp(0.96, 0.52, closeRelax)
                 pose.belly = st >= 5.82 ? 0.50 : 0.85
-                pose.pawReach = 0.84
+                pose.pawReach = lerp(0.84, 0.78, closeRelax)
                 pose.pupilX = -0.45
-                pose.pupilY = 0.25
-                stageZoom = 1.02
+                pose.pupilY = 0.25 * (1.0 - closeRelax)
+                stageZoom = lerp(1.02, 1.0, closeRelax)
             }
         }
         // ============================================================
-        // SCENE 4 (16.0 – 21.5s): Scruff-Lift + Shake-to-Dizzy + Free-Fall!
+        // SCENE 4 (16.0 – 21.5s): Pull Straight Out From Left Edge + Shake-to-Dizzy + Free-Fall!
         // ============================================================
         else if t < 21.5 {
             let st = t - 16.0 // 0..5.5
@@ -695,73 +700,146 @@ private enum PromoDirector {
             itemCount = 3
             showHeadBadge = false
 
-            if st < 1.25 {
-                // Grab scruff and pull full body smoothly out from left bezel!
-                let pullT = smooth(0.15, 1.15, st)
+            // Exact docked scruff coordinate in stage space (472×524, 1.22x left-edge scale)
+            // matching EdgePanelController.beginUnifiedDrag for a 0.0pt jump pull-out from the left bezel!
+            var dockedBasePose = VoidCatPose()
+            dockedBasePose.emerge = 0.52
+            dockedBasePose.belly = 0.50
+            dockedBasePose.carry = 0.0
+            let slotHead = VoidCatArtist.dockedHeadPoint(pose: dockedBasePose)
+            let skel0 = VoidCatBodySkeleton.build(pose: dockedBasePose)
+            let slotScruff = CGPoint(
+                x: slotHead.x + (skel0.scruff.x - skel0.headCenter.x),
+                y: slotHead.y + (skel0.scruff.y - skel0.headCenter.y)
+            )
+            let catScale: CGFloat = 1.22
+            let dockedStageScruff = CGPoint(
+                x: (CatPointerTracker.slotWidth - slotScruff.x) * catScale,
+                y: catCenterY + (slotScruff.y - CatPointerTracker.slotHeight / 2.0) * catScale
+            )
+            let grabStart = CGPoint(x: dockedStageScruff.x - 4, y: dockedStageScruff.y + 2)
+            let liftedCenter = CGPoint(x: 245, y: 162)
+
+            if st < 0.32 {
+                // Cursor glides straight to the docked cat's scruff on the left bezel and pinches down!
                 mainCatCarried = true
-                let scruffPt = lerpPt(CGPoint(x: 68, y: 245), CGPoint(x: 245, y: 170), pullT)
+                mainCatAnchor = dockedStageScruff
+                let approachT = smooth(0.0, 0.24, st)
+                cursorPos = lerpPt(CGPoint(x: 215, y: 295), grabStart, approachT)
+                cursorClicking = st >= 0.25
+                clickRipple = st >= 0.25 ? clamp((st - 0.25) / 0.26) : 0
+
+                pose.carry = 0.0
+                pose.emerge = 0.52
+                pose.pawReach = 0.78
+                pose.belly = 0.50
+                pose.eyeWide = 0.80
+                pose.pupilX = -0.35
+                pose.facingScaleX = -1.0
+            } else if st < 1.55 {
+                // Continuous real-physics pull straight out from behind the left screen edge (x = 0)!
+                let pullT = smooth(0.32, 1.55, st)
+                mainCatCarried = true
+                cursorClicking = true
+                clickRipple = clamp((st - 0.25) / 0.26)
+
+                // Slight natural upward lift arc as the user yanks the cat out of the left side
+                let baseCursor = lerpPt(grabStart, liftedCenter, pullT)
+                let liftArc = CGFloat(-18.0 * sin(pullT * .pi))
+                cursorPos = CGPoint(x: baseCursor.x, y: baseCursor.y + liftArc)
+
+                // Mirror EdgePanelController.updateUnifiedDrag: ramp carry 0 → 1 over horizontal pull out from edge
+                let pullDeltaX = max(0.0, Double(cursorPos.x - grabStart.x))
+                let carryT = clamp((pullDeltaX - 6.0) / 132.0)
+                let smoothCarry = carryT * carryT * (3.0 - 2.0 * carryT)
+                let offsetKeep = CGFloat(1.0 - smoothCarry)
+                let grabOffsetX = grabStart.x - dockedStageScruff.x
+                let grabOffsetY = grabStart.y - dockedStageScruff.y
+                mainCatAnchor = CGPoint(
+                    x: cursorPos.x - grabOffsetX * offsetKeep,
+                    y: cursorPos.y - grabOffsetY * offsetKeep
+                )
+
+                // Rightward pull velocity causes hanging cat body & tail to lag LEFT (negative canonical swing)
+                let pullVelEnv = sin(pullT * .pi)
+                let pullLag = -16.0 * pullVelEnv * smoothCarry
+
+                pose.carry = carryT
+                pose.emerge = 0.52
+                pose.pawReach = 0.78
+                pose.belly = 0.50
+                pose.carrySwing = pullLag
+                pose.spineSwing = pullLag * 0.95
+                pose.hipSwing = pullLag * 1.38
+                pose.frontPawSwing = pullLag * 1.25
+                pose.hindLegSwing = pullLag * 1.62
+                pose.tailSwing = pullLag * 2.15
+                pose.scruffStretch = 0.055 * pullVelEnv * smoothCarry
+                pose.eyeWide = lerp(0.80, 0.54, smoothCarry)
+                pose.pupilX = lerp(-0.35, -0.10, smoothCarry)
+                pose.facingScaleX = -1.0
+            } else if st < 3.55 {
+                // Brisk left-right shaking -> staggered multi-spring whip + @_@ DIZZY SPIRALS + ORBITING STARS!
+                let shakeT = st - 1.55 // 0..2.0
+                let shakeEnv = smooth(0.0, 0.20, shakeT) * (1.0 - smooth(1.55, 1.95, shakeT))
+                let freq = 14.0
+                let dx = sin(shakeT * freq) * 62.0 * shakeEnv
+                let dy = cos(shakeT * freq * 0.5) * 9.0 * shakeEnv
+                let scruffPt = CGPoint(x: liftedCenter.x + CGFloat(dx), y: liftedCenter.y + CGFloat(dy))
+                mainCatCarried = true
                 mainCatAnchor = scruffPt
                 cursorPos = scruffPt
                 cursorClicking = true
 
-                pose.carry = pullT
-                pose.emerge = lerp(0.55, 0.90, pullT)
-                pose.belly = 0.52
-                pose.carrySwing = -14.0 * sin(pullT * .pi)
-                pose.eyeWide = lerp(0.80, 0.52, pullT)
-                pose.facingScaleX = -1.0 // facing right
-            } else if st < 3.45 {
-                // Brisk left-right shaking -> multi-spring swing + @_@ DIZZY SPIRALS + ORBITING STARS!
-                let shakeT = st - 1.25 // 0..2.2
-                let shakeEnv = smooth(0.0, 0.18, shakeT) * (1.0 - smooth(1.65, 2.05, shakeT))
-                let dx = sin(shakeT * 14.5) * 68.0 * shakeEnv
-                let dy = cos(shakeT * 7.2) * 10.0 * shakeEnv
-                let scruffPt = CGPoint(x: 245 + CGFloat(dx), y: 170 + CGFloat(dy))
-                mainCatCarried = true
-                mainCatAnchor = scruffPt
-                cursorPos = scruffPt
-                cursorClicking = true
-
-                let dizzyAmt = smooth(0.55, 1.05, shakeT)
+                let dizzyAmt = smooth(0.48, 0.98, shakeT)
                 pose.carry = 1.0
-                pose.belly = 0.52
-                pose.carrySwing = -cos(shakeT * 14.5) * 28.0 * shakeEnv
+                pose.belly = 0.50
+                pose.carrySwing = -cos(shakeT * freq - 0.15) * 24.0 * shakeEnv
+                pose.spineSwing = -cos(shakeT * freq - 0.15) * 22.0 * shakeEnv
+                pose.hipSwing = -cos(shakeT * freq - 0.35) * 32.0 * shakeEnv
+                pose.frontPawSwing = -cos(shakeT * freq - 0.22) * 28.0 * shakeEnv
+                pose.hindLegSwing = -cos(shakeT * freq - 0.48) * 38.0 * shakeEnv
+                pose.tailSwing = -cos(shakeT * freq - 0.65) * 48.0 * shakeEnv
                 pose.dizzy = dizzyAmt
                 pose.vortexAngle = t * 6.0
                 pose.strainPhase = t * 5.2
                 pose.eyeWide = 0.65
                 pose.facingScaleX = -1.0
                 stageZoom = 1.0
-            } else if st < 4.55 {
+            } else if st < 4.58 {
                 // Release in mid-air -> vertical gravity FREE-FALL off the bottom!
-                let ft = st - 3.45 // 0..1.10
-                cursorPos = CGPoint(x: 245, y: 170)
+                let ft = st - 3.55 // 0..1.03
+                cursorPos = liftedCenter
                 cursorClicking = false
                 mainCatCarried = true
-                let dropY = 170.0 + 540.0 * ft * ft
-                mainCatAnchor = CGPoint(x: 245, y: CGFloat(dropY))
-                mainCatAlpha = 1.0 - smooth(0.75, 1.02, ft)
+                let dropY = Double(liftedCenter.y) + 490.0 * ft * ft
+                mainCatAnchor = CGPoint(x: liftedCenter.x, y: CGFloat(dropY))
+                mainCatAlpha = 1.0 - smooth(0.82, 1.00, ft)
                 pose.carry = 1.0
-                pose.belly = 0.52
-                pose.freeFall = clamp(ft * 1.8)
-                pose.dizzy = 1.0 - smooth(0.0, 0.45, ft)
+                pose.belly = 0.50
+                pose.freeFall = clamp(ft * 2.2)
+                pose.dizzy = 1.0 - smooth(0.0, 0.35, ft)
                 pose.vortexAngle = t * 6.0
+                pose.strainPhase = t * 5.2
                 pose.eyeWide = 1.0
-                pose.mouthOpen = 0.35
+                pose.mouthOpen = 0.56
+                pose.pupilX = 0.0
+                pose.pupilY = 0.95
                 pose.facingScaleX = -1.0
             } else {
                 // Cheeky re-emergence from left screen edge!
-                let rt = st - 4.55 // 0..0.95
-                let pop = easeOutBack(clamp(rt / 0.55))
+                let rt = st - 4.58 // 0..0.92
+                let pop = easeOutBack(clamp(rt / 0.52))
                 mainCatCarried = false
                 cursorPos = CGPoint(x: 280, y: 210)
-                pose.emerge = 0.46 * pop
-                pose.pawReach = 0.72 * smooth(0.15, 0.55, rt)
-                pose.belly = 0.52
+                pose.emerge = 0.48 * pop
+                pose.edgeHide = 1.0 - smooth(0.0, 0.34, rt)
+                pose.pawReach = 0.72 * smooth(0.18, 0.56, rt)
+                pose.belly = 0.50
                 pose.eyeWide = 0.92
-                pose.earPerk = 0.6 * sin(clamp(rt / 0.55) * .pi)
+                pose.earPerk = 0.6 * sin(clamp(rt / 0.52) * .pi)
                 pose.pupilX = -0.35
-                showHeadBadge = rt > 0.30
+                showHeadBadge = rt > 0.36
             }
         }
         // ============================================================
@@ -778,18 +856,19 @@ private enum PromoDirector {
             itemCount = 3
 
             if st < 2.05 {
-                // Gentle back-and-forth petting strokes on cat head -> blissful smile!
-                let stroke = sin(st * 10.5)
-                cursorPos = CGPoint(x: 84 + CGFloat(stroke * 18.0), y: 248 + CGFloat(cos(st * 5.2) * 6.0))
-                let purrAmt = smooth(0.25, 0.75, st) * (1.0 - smooth(1.75, 2.05, st))
-                pose.emerge = 0.58
-                pose.pawReach = 0.60
-                pose.belly = 0.52
+                // Smoothly glide cursor onto cat head, then gentle back-and-forth petting strokes -> blissful smile!
+                let stroke = sin(max(0, st - 0.22) * 10.5)
+                let petTarget = CGPoint(x: 84 + CGFloat(stroke * 18.0), y: 244 + CGFloat(cos(max(0, st - 0.22) * 5.2) * 6.0))
+                cursorPos = lerpPt(CGPoint(x: 280, y: 210), petTarget, smooth(0.0, 0.24, st))
+                let purrAmt = smooth(0.32, 0.80, st) * (1.0 - smooth(1.75, 2.05, st))
+                pose.emerge = lerp(0.48, 0.58, smooth(0.0, 0.35, st))
+                pose.pawReach = lerp(0.72, 0.60, smooth(0.0, 0.35, st))
+                pose.belly = 0.50
                 pose.purr = purrAmt
                 pose.headTilt = 6.5 * purrAmt + 2.5 * stroke * purrAmt
                 pose.tailSway = sin(t * 4.5) * 14.0
                 purrSparkles = purrAmt
-                stageZoom = 1.08
+                stageZoom = CGFloat(lerp(1.0, 1.08, smooth(0.0, 0.35, st)))
                 stageFocus = .zero
             } else {
                 // Cursor parks away -> drowsy -> curled deep sleep with floating Z z z!
@@ -1077,19 +1156,35 @@ private struct PromoStageView: View {
                 promoOrbitLayer
             }
 
-            // Left-edge Main VoidCat (docked OR full-body carried/falling)
+            // Left-edge Main VoidCat (docked OR full-body pulled-out/carried/falling)
             if state.mainCatVisible {
                 if state.mainCatCarried {
                     Canvas { ctx, _ in
+                        // Match the docked left-edge cat's exact 1.22x scale and horizontal mirror (facing RIGHT)
+                        // so grabbing at the bezel pulls the real full body seamlessly out from behind x = 0!
+                        let catScale: CGFloat = 1.22
+                        var renderPose = state.mainCatPose
+                        renderPose.flipGlyphsX = true
+                        let rawCarry = CGFloat(min(max(renderPose.carry, 0), 1))
+                        let carryS = rawCarry * rawCarry * (3.0 - 2.0 * rawCarry)
+                        let headRelX = (-34.0 + 20.0 * carryS)
+                            + CGFloat(renderPose.headShiftX) * 0.85 * (1.0 - carryS * 0.7)
+                            - (2.0 + 14.0 * carryS)
+                        let bezelFromHead = state.mainCatAnchor.x / catScale - headRelX
+
+                        var g = ctx
+                        g.translateBy(x: state.mainCatAnchor.x, y: state.mainCatAnchor.y)
+                        g.scaleBy(x: -catScale, y: catScale)
                         VoidCatFullBodyArtist.draw(
-                            pose: state.mainCatPose,
-                            in: &ctx,
-                            anchor: state.mainCatAnchor,
+                            pose: renderPose,
+                            in: &g,
+                            anchor: .zero,
                             alignToScruff: true,
                             showDockedRestLimb: true,
-                            bezelFromHead: nil
+                            bezelFromHead: bezelFromHead
                         )
                     }
+                    .frame(width: PromoDirector.stageW, height: PromoDirector.stageH)
                     .shadow(color: Color.white.opacity(0.55), radius: 1.0)
                     .shadow(color: Color.black.opacity(0.24), radius: 6, y: 4)
                     .opacity(state.mainCatAlpha)
@@ -1681,9 +1776,11 @@ private enum PromoAudioBuilder {
         mixSwish(t0: 14.35, gain: 0.20, left: &left, right: &right)
         mixSpit(t0: 15.32, left: &left, right: &right)
 
-        // Scene 4: dizzy swirl (17.85s) + free-fall whistle (19.45s) + re-emerge pop (20.60s)
-        mixDizzy(t0: 17.85, left: &left, right: &right)
-        mixFall(t0: 19.48, left: &left, right: &right)
+        // Scene 4: grab click (16.26s) + pull-out swish (16.58s) + dizzy swirl (18.05s) + free-fall whistle (19.55s) + re-emerge pop (20.62s)
+        mixClick(t0: 16.26, pitch: 0.92, left: &left, right: &right)
+        mixSwish(t0: 16.58, gain: 0.20, left: &left, right: &right)
+        mixDizzy(t0: 18.05, left: &left, right: &right)
+        mixFall(t0: 19.55, left: &left, right: &right)
         mixSpit(t0: 20.62, left: &left, right: &right)
 
         // Scene 5: warm petting purr (21.85s)
