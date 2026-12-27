@@ -193,10 +193,8 @@ final class VoidCatRigController: ObservableObject {
     private var burpAt: Double = -10
     private var hasBurpedForFull: Bool = false
 
-    // Petting detection
-    private var lastHoverPoint: CGPoint?
-    private var lastHoverDir: Double = 0
-    private var reversals: [Double] = []
+    // Petting detection. Sampled from the real cursor each frame and limited to the visible cat body.
+    private var petting = VoidCatPettingDetector()
     private var purrUntil: Double = -10
 
     /// Called on click/poke: immediate squash-and-stretch impulse.
@@ -205,27 +203,35 @@ final class VoidCatRigController: ObservableObject {
         earPerk.velocity += 6
     }
 
-    /// Called when the pointer moves over the cat; detects gentle back-and-forth petting.
-    func hoverMoved(to point: CGPoint) {
-        defer { lastHoverPoint = point }
-        guard let last = lastHoverPoint else { return }
-        let dx = Double(point.x - last.x)
-        guard abs(dx) > 1.2 else { return }
-        let dir: Double = dx > 0 ? 1.0 : -1.0
-        if lastHoverDir != 0 && dir != lastHoverDir {
-            reversals.append(clock)
+    /// Sample the cursor in panel coordinates and smile only for a stroke on the visible cat body.
+    private func updatePetting() {
+        guard !CatPointerTracker.headless, CatPointerTracker.panelFrame != .zero else {
+            petting.reset()
+            return
         }
-        lastHoverDir = dir
-        reversals.removeAll { clock - $0 > 1.3 }
-        if reversals.count >= 2 {
+        let frame = CatPointerTracker.panelFrame
+        let mouse = NSEvent.mouseLocation
+        let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+        // Drawing applies 85% of the pose head shift; match that so the hit region stays on the visible head.
+        let pose = CatPointerTracker.currentPose
+        let geometry = VoidCatInteractionGeometry(
+            panelSize: frame.size,
+            edgeSide: edgeSide,
+            emerge: emerge.value,
+            belly: belly.value,
+            headShiftX: pose.headShiftX * 0.85,
+            headShiftY: pose.headShiftY * 0.85
+        )
+        let buttonsDown = NSEvent.pressedMouseButtons != 0
+        let dragging = buttonsDown
+            || dragTargeted
+            || CatPointerTracker.externalDragActive
+            || CatPointerTracker.isVerticalDragging
+            || VoidDragCoordinator.isInternalDrag
+        let insideCat = geometry.containsPettingBody(point, pawReach: pawReach.value)
+        if petting.observe(panelPoint: point, time: clock, insideCat: insideCat, dragging: dragging) {
             purrUntil = clock + 1.4
-            reversals.removeAll()
         }
-    }
-
-    func hoverEnded() {
-        lastHoverPoint = nil
-        lastHoverDir = 0
     }
 
     private static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
@@ -445,6 +451,7 @@ final class VoidCatRigController: ObservableObject {
         }
         mouth.target = mouthTarget
 
+        updatePetting()
         purr.target = (clock < purrUntil || (isBurping && burpT < 0.88) || (isDigesting && digestT < 0.85)) ? 1 : 0
 
         // Head tilt: playful on hover, crane forward when mouse is far away, recoil when spitting
@@ -665,16 +672,14 @@ struct VoidCatMascotView: View {
         .onChange(of: edgeSide) { _ in syncInputs() }
         .onContinuousHover { phase in
             switch phase {
-            case .active(let location):
+            case .active:
                 if !hoverBox.inside {
                     hoverBox.inside = true
                     rig.hovered = true
                 }
-                rig.hoverMoved(to: location)
             case .ended:
                 hoverBox.inside = false
                 rig.hovered = false
-                rig.hoverEnded()
             }
         }
 
