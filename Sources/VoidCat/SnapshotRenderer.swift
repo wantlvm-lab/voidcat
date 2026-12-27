@@ -589,6 +589,13 @@ enum SnapshotRenderer {
             dizzySheet,
             to: outputDir.appendingPathComponent("fullbody_07_dizzy.png")
         )
+
+        // Sheet 8: Idle cursor sleep lifecycle (Drowsy → Deep Sleep Zzz on Pure Light / Pure Dark / Split → Wake-up).
+        let sleepSheet = SleepAndWakeSheet()
+        try writeView(
+            sleepSheet,
+            to: outputDir.appendingPathComponent("fullbody_08_sleep.png")
+        )
     }
 
     private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
@@ -1358,6 +1365,89 @@ private struct DizzyAndTurnaroundSheet: View {
                                 .shadow(color: Color.black.opacity(0.14), radius: 3.0, y: 2)
                             }
                             .frame(width: 200, height: 245)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.95, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct SleepAndWakeSheet: View {
+    private func drowsyPose(_ style: VoidCatStyle) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.emerge = 0.30
+        p.pawReach = 0.38
+        p.drowsy = 0.85
+        p.eyeWide = 0.20
+        p.headTilt = 5.5
+        p.belly = 0.25
+        return p
+    }
+
+    private func sleepPose(_ style: VoidCatStyle, phase: Double = 0.72) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.emerge = 0.24
+        p.pawReach = 0.0
+        p.drowsy = 1.0
+        p.sleep = 1.0
+        p.eyeWide = 0.0
+        p.earPerk = -0.14
+        p.headTilt = 7.5
+        p.headShiftY = 3.2
+        p.strainPhase = phase
+        p.belly = 0.30
+        return p
+    }
+
+    private func wakePose(_ style: VoidCatStyle) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.emerge = 0.42
+        p.pawReach = 0.78
+        p.eyeWide = 1.0
+        p.earPerk = 0.32
+        p.pupilX = -0.75
+        p.belly = 0.25
+        return p
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("鼠标静止自动入睡（18s 犯困眯眼 → 25s 蜷起呼呼大睡 + 飘浮 Zzz + 20fps 节能 → 动鼠标立刻精神唤醒）")
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach([VoidCatStyle.classicBlack, VoidCatStyle.orangeTabby], id: \.self) { style in
+                let orange = style == .orangeTabby
+                let cards: [(String, VoidCatPose, Color, Color)] = [
+                    ("1. 犯困打盹 (18~25s)", drowsyPose(style), Color(red: 0.93, green: 0.95, blue: 0.98), Color(red: 0.10, green: 0.11, blue: 0.14)),
+                    ("2. 深睡 Zzz · 纯白", sleepPose(style, phase: 0.72), Color(red: 0.97, green: 0.97, blue: 0.98), Color(red: 0.97, green: 0.97, blue: 0.98)),
+                    ("3. 深睡 Zzz · 深色", sleepPose(style, phase: 1.45), Color(red: 0.09, green: 0.10, blue: 0.13), Color(red: 0.09, green: 0.10, blue: 0.13)),
+                    ("4. 深睡 Zzz · 对半", sleepPose(style, phase: 2.15), Color(red: 0.93, green: 0.95, blue: 0.98), Color(red: 0.10, green: 0.11, blue: 0.14)),
+                    ("5. 动鼠标立刻唤醒!", wakePose(style), Color(red: 0.93, green: 0.95, blue: 0.98), Color(red: 0.10, green: 0.11, blue: 0.14)),
+                ]
+                HStack(spacing: 10) {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                        VStack(spacing: 5) {
+                            Text(card.0)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.18))
+                            ZStack(alignment: .trailing) {
+                                VStack(spacing: 0) { card.2; card.3 }
+                                Canvas { ctx, size in
+                                    VoidCatArtist.draw(pose: card.1, in: &ctx, size: size)
+                                }
+                                .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                            }
+                            .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
                         }

@@ -724,14 +724,28 @@ final class EdgePanelController {
     }
 
     func show() {
+        CatPointerTracker.isPanelHidden = false
         cancelFreeFall(restoreAlpha: true)
+        if pointerTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.updatePointerPassthrough()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            pointerTimer = timer
+        }
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         updatePointerPassthrough()
         panel.orderFrontRegardless()
     }
 
     func hide() {
+        CatPointerTracker.isPanelHidden = true
         cancelFreeFall(restoreAlpha: true)
+        pointerTimer?.invalidate()
+        pointerTimer = nil
         if store.isShelfOpen {
             store.setShelfOpen(false)
         }

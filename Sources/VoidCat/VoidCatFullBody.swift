@@ -886,6 +886,14 @@ enum VoidCatFullBodyArtist {
             h: h,
             headCenter: skel.headCenter
         )
+        VoidCatArtist.drawSleepVFX(
+            pose: headPose,
+            in: g,
+            headCtx: headCtx,
+            w: w,
+            h: h,
+            headCenter: skel.headCenter
+        )
     }
 
     // MARK: - Torso
