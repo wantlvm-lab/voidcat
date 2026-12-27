@@ -279,4 +279,29 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertNil(VoidGIF.source(for: "https://x.com/user/status/123"))
         XCTAssertNil(VoidGIF.source(for: "https://video.twimg.com/ext_tw_video/ABC.mp4"))
     }
+
+    func testPruneOrphanedStorageFilesRespectsReferencesAndGracePeriod() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoidCatOrphanTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let persistence = VoidPersistence(baseDirectory: tempDir)
+        let referenced = try persistence.saveStorageFile(data: Data("GIF89a1234567".utf8), fileExtension: "gif")
+        let freshOrphan = try persistence.saveStorageFile(data: Data("GIF89a1234567".utf8), fileExtension: "gif")
+        let staleOrphan = try persistence.saveStorageFile(data: Data("GIF89a1234567".utf8), fileExtension: "gif")
+
+        let past = Date().addingTimeInterval(-600)
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: referenced.path)
+        try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: staleOrphan.path)
+
+        persistence.pruneOrphanedStorageFiles(
+            referencedPaths: [referenced.path],
+            olderThan: 120,
+            now: Date()
+        )
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: referenced.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: freshOrphan.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staleOrphan.path))
+    }
 }

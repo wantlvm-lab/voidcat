@@ -74,4 +74,32 @@ public struct VoidPersistence: Sendable {
         let storagePath = storageDirectory.standardizedFileURL.path
         return standardized.hasPrefix(storagePath + "/")
     }
+
+    /// Removes stale orphaned files in `Storage/` that are no longer referenced by any item
+    /// (for example, managed GIFs/PNGs whose deferred drag-out cleanup was interrupted by app quit).
+    /// Files newer than `olderThan` are preserved so in-flight drops or clipboard exports are never disrupted.
+    public func pruneOrphanedStorageFiles(
+        referencedPaths: Set<String>,
+        olderThan age: TimeInterval = 120,
+        now: Date = Date()
+    ) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: storageDirectory,
+            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey],
+            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]
+        ) else { return }
+
+        let referenced = Set(referencedPaths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        for url in urls {
+            let standardized = url.standardizedFileURL.path
+            guard isManagedStorageFile(standardized), !referenced.contains(standardized) else { continue }
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey]),
+                  values.isRegularFile == true else { continue }
+            let timestamp = values.contentModificationDate ?? values.creationDate ?? now
+            if now.timeIntervalSince(timestamp) >= age {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
 }

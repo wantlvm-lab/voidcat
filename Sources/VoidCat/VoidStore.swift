@@ -30,7 +30,12 @@ final class VoidStore: ObservableObject {
     init(persistence: VoidPersistence = .defaultApplicationSupport()) {
         self.persistence = persistence
         self.settings = persistence.loadSettings()
-        self.items = persistence.loadItems()
+        let loaded = persistence.loadItems()
+        self.items = loaded
+        persistence.pruneOrphanedStorageFiles(
+            referencedPaths: Set(loaded.compactMap(\.filePath)),
+            olderThan: 120
+        )
     }
 
     var mascotState: VoidCatMascotState {
@@ -168,16 +173,43 @@ final class VoidStore: ObservableObject {
         persistItems()
     }
 
-    func removeItem(id: UUID) {
+    /// Grace window before unlinking a dragged-out managed storage file so asynchronous receivers
+    /// (Electron apps, browsers, chat clients, Finder copies) can finish reading the dropped `.fileURL`.
+    nonisolated static let dragOutFileCleanupDelay: TimeInterval = 30.0
+
+    func removeItem(id: UUID, deleteManagedFileImmediately: Bool = true) {
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         let removed = items.remove(at: idx)
         if let path = removed.filePath, persistence.isManagedStorageFile(path) {
-            try? FileManager.default.removeItem(atPath: path)
+            if deleteManagedFileImmediately {
+                let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+                deferredCleanupTasks[standardized]?.cancel()
+                deferredCleanupTasks[standardized] = nil
+                try? FileManager.default.removeItem(atPath: standardized)
+            } else {
+                scheduleManagedFileCleanup(path: path)
+            }
         }
         persistItems()
         // Never leave an empty floating box behind when the last item is deleted
         if items.isEmpty {
             isShelfOpen = false
+        }
+    }
+
+    private func scheduleManagedFileCleanup(path: String, delay: TimeInterval = dragOutFileCleanupDelay) {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        deferredCleanupTasks[standardized]?.cancel()
+        deferredCleanupTasks[standardized] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.deferredCleanupTasks[standardized] = nil
+            let stillReferenced = self.items.contains {
+                guard let existing = $0.filePath else { return false }
+                return URL(fileURLWithPath: existing).standardizedFileURL.path == standardized
+            }
+            guard !stillReferenced, self.persistence.isManagedStorageFile(standardized) else { return }
+            try? FileManager.default.removeItem(atPath: standardized)
         }
     }
 
@@ -200,11 +232,14 @@ final class VoidStore: ObservableObject {
 
     private var dragOutCollapseTask: Task<Void, Never>?
     private var gifTasks: [UUID: Task<Void, Never>] = [:]
+    private var deferredCleanupTasks: [String: Task<Void, Never>] = [:]
 
     func handleDraggedOut(itemIDs: [UUID]) {
         for id in itemIDs {
             if let item = items.first(where: { $0.id == id }), !item.isPinned {
-                removeItem(id: id)
+                // Keep the managed file readable on disk briefly after NSDraggingSession finishes
+                // because Electron/browser/chat receivers read dropped file URLs asynchronously.
+                removeItem(id: id, deleteManagedFileImmediately: false)
             }
         }
         // Dragging an item out cleanly tucks the shelf back into VoidCat (when auto-collapse is on).
