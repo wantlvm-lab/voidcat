@@ -73,8 +73,8 @@ enum ScruffCarryArtist {
             root: root,
             control: control,
             tip: tip,
-            w: refW,
-            h: refH,
+            w: refW * 1.28,
+            h: refH * 1.22,
             effort: 0,
             reach: 1
         )
@@ -102,18 +102,18 @@ enum ScruffCarryArtist {
     private static func drawFrontLegs(orange: Bool, belly: CGFloat, far: Bool, in ctx: GraphicsContext) {
         let leg: VoidCatForeleg
         if far {
-            // Far front leg hangs just behind the near one, slightly shorter.
+            // Far front leg stays tucked just behind the near paw, shorter and slightly bent.
             leg = limb(
-                root: CGPoint(x: 158, y: 188),
-                control: CGPoint(x: 138, y: 236),
-                tip: CGPoint(x: 132, y: 286)
+                root: CGPoint(x: 162, y: 186),
+                control: CGPoint(x: 150, y: 214),
+                tip: CGPoint(x: 146, y: 246)
             )
         } else {
-            // Near front paw hangs forward of the chest, softly bent, clear of the belly.
+            // Near front paw drops from the chest, softly bent forward, still the original chubby paw.
             leg = limb(
-                root: CGPoint(x: 148, y: 184),
-                control: CGPoint(x: 122, y: 232),
-                tip: CGPoint(x: 114, y: 300)
+                root: CGPoint(x: 150, y: 182),
+                control: CGPoint(x: 128, y: 214),
+                tip: CGPoint(x: 122, y: 252)
             )
         }
         paintLeg(leg, orange: orange, far: far, in: ctx)
@@ -123,16 +123,18 @@ enum ScruffCarryArtist {
         let drop = belly * 10
         let leg: VoidCatForeleg
         if far {
+            // Far hind leg hangs a little behind, shorter, with a soft backward bend.
             leg = limb(
-                root: CGPoint(x: 292, y: 330 + drop * 0.3),
-                control: CGPoint(x: 318, y: 368 + drop),
-                tip: CGPoint(x: 304, y: 404 + drop)
+                root: CGPoint(x: 294, y: 326 + drop * 0.35),
+                control: CGPoint(x: 312, y: 350 + drop),
+                tip: CGPoint(x: 302, y: 376 + drop)
             )
         } else {
+            // Near hind leg drops under the rump, slightly forward, softly bent.
             leg = limb(
-                root: CGPoint(x: 268, y: 342 + drop * 0.3),
-                control: CGPoint(x: 250, y: 382 + drop),
-                tip: CGPoint(x: 262, y: 418 + drop)
+                root: CGPoint(x: 270, y: 338 + drop * 0.35),
+                control: CGPoint(x: 254, y: 364 + drop),
+                tip: CGPoint(x: 262, y: 392 + drop)
             )
         }
         paintLeg(leg, orange: orange, far: far, in: ctx)
