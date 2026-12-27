@@ -12,8 +12,8 @@ enum OrangeTabby {
     static let nose = Color(red: 0.875, green: 0.475, blue: 0.455)
 }
 
-/// A tapered foreleg that emerges from the front of the chest, below the chin.
-struct OrangeTabbyArm {
+/// Shared tapered foreleg for both cat styles, emerging from the front of the chest below the chin.
+struct VoidCatForeleg {
     var root: CGPoint
     var control: CGPoint
     var tip: CGPoint
@@ -131,7 +131,7 @@ extension VoidCatArtist {
         backCtrl2: CGPoint,
         napeTop: CGPoint,
         headCenter: CGPoint,
-        arm: OrangeTabbyArm? = nil
+        arm: VoidCatForeleg? = nil
     ) {
         var outline = Path()
         outline.move(to: throatTop)
@@ -239,7 +239,7 @@ extension VoidCatArtist {
         outlineCtx.stroke(outline, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
     }
 
-    static func drawOrangeArm(in ctx: GraphicsContext, arm: OrangeTabbyArm) {
+    static func drawOrangeArm(in ctx: GraphicsContext, arm: VoidCatForeleg) {
         let shape = arm.shape
         let paw = arm.paw
         let w = arm.w

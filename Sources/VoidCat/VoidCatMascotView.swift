@@ -760,70 +760,12 @@ enum VoidCatArtist {
         body.addLine(to: backEdgeTop)
         body.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
         body.closeSubpath()
-        // Orange foreleg: anchored to the actual chest contour and drawn behind the torso,
-        // so it emerges from the shoulder/chest without a closed outline across the belly.
-        let orangeReach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach))
-        var orangeArm: OrangeTabbyArm? = nil
-        if pose.catStyle == .orangeTabby && orangeReach > 0.01 {
-            let effort = CGFloat(pose.effort)
-            let aimY = CGFloat(pose.pawAimY) * h * 0.065 * effort
-            let grabPulse = sin(CGFloat(pose.strainPhase) * 5.2) * w * 0.018 * smoothstep(0.35, 1.0, effort)
-            let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.8 * smoothstep(0.50, 1.0, effort)
-            let idleWave = CGFloat(pose.breath) * 1.5 * orangeReach * (1 - effort)
-
-            func frontPoint(_ t: CGFloat) -> CGPoint {
-                let u = 1 - t
-                let a = u * u * u
-                let b = 3 * u * u * t
-                let c = 3 * u * t * t
-                let d = t * t * t
-                return CGPoint(
-                    x: a * throatTop.x + b * chestCtrl1.x + c * chestCtrl2.x + d * bellyEdgeBottom.x,
-                    y: a * throatTop.y + b * chestCtrl1.y + c * chestCtrl2.y + d * bellyEdgeBottom.y
-                )
-            }
-
-            // Shoulder sits well below the chin and follows the growing belly outward.
-            let shoulderY = headCenter.y + h * (0.255 + 0.015 * min(belly, 1))
-            var anchor = frontPoint(0.2)
-            var best = CGFloat.greatestFiniteMagnitude
-            for i in 0...120 {
-                let q = frontPoint(CGFloat(i) / 120 * 0.65)
-                let distance = abs(q.y - shoulderY)
-                if distance < best {
-                    best = distance
-                    anchor = q
-                }
-            }
-
-            let root = CGPoint(x: anchor.x + w * 0.13, y: anchor.y + h * 0.025)
-            let target = CGPoint(
-                x: anchor.x - w * lerp(0.205, 0.285, effort) - grabPulse,
-                y: anchor.y - h * lerp(0.030, 0.060, effort) + aimY - idleWave + strainJitter
-            )
-            let tucked = CGPoint(x: anchor.x + w * 0.035, y: anchor.y + h * 0.010)
-            let tip = CGPoint(
-                x: lerp(tucked.x, target.x, orangeReach),
-                y: lerp(tucked.y, target.y, orangeReach)
-            )
-            let control = CGPoint(
-                x: lerp(root.x, tip.x, 0.52),
-                y: lerp(root.y, tip.y, 0.52) + h * lerp(0.025, 0.010, effort)
-            )
-            var foreleg = OrangeTabbyArm(
-                root: root, control: control, tip: tip,
-                w: w, h: h, effort: effort, reach: orangeReach
-            )
-            for i in 0...60 {
-                let t = CGFloat(i) / 60
-                if !body.contains(foreleg.center(t)) {
-                    foreleg.exitT = t
-                    break
-                }
-                if i == 60 { foreleg.exitT = 1 }
-            }
-            orangeArm = foreleg
-        }
+        // Both skins share one foreleg, drawn behind the torso and hidden at the root.
+        let foreleg = makeForeleg(
+            pose: pose, body: body, w: w, h: h, belly: belly, headCenter: headCenter,
+            throatTop: throatTop, chestCtrl1: chestCtrl1, chestCtrl2: chestCtrl2,
+            bellyEdgeBottom: bellyEdgeBottom
+        )
 
         if pose.catStyle == .orangeTabby {
             drawOrangeBody(
@@ -831,61 +773,92 @@ enum VoidCatArtist {
                 throatTop: throatTop, chestCtrl1: chestCtrl1, chestCtrl2: chestCtrl2,
                 bellyEdgeBottom: bellyEdgeBottom, backEdgeTop: backEdgeTop,
                 backCtrl1: backCtrl1, backCtrl2: backCtrl2, napeTop: napeTop,
-                headCenter: headCenter, arm: orangeArm
+                headCenter: headCenter, arm: foreleg
             )
         } else {
+            if let foreleg = foreleg {
+                // Seamless pure-black silhouette: no outline, stripes, or paw pads.
+                ctx.fill(foreleg.shape, with: .color(.black))
+                ctx.fill(foreleg.paw, with: .color(.black))
+            }
             ctx.fill(body, with: .color(.black))
         }
 
-        // Expressive front paw:
-        // - When chasing a distant mouse (effort > 0): stretches straight forward & aims toward the cursor, straining to grab it!
-        // - When shelf is open (effort == 0): relaxed gentle reach toward the orbiting items.
+    }
+
+    /// Shared foreleg geometry for every cat style, anchored to the current chest contour.
+    private static func makeForeleg(
+        pose: VoidCatPose,
+        body: Path,
+        w: CGFloat,
+        h: CGFloat,
+        belly: CGFloat,
+        headCenter: CGPoint,
+        throatTop: CGPoint,
+        chestCtrl1: CGPoint,
+        chestCtrl2: CGPoint,
+        bellyEdgeBottom: CGPoint
+    ) -> VoidCatForeleg? {
         let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach))
-        if reach > 0.01 && pose.catStyle != .orangeTabby {
-            let effort = CGFloat(pose.effort)
-            let aimY = CGFloat(pose.pawAimY) * h * 0.09 * effort
-            let grabPulse = sin(CGFloat(pose.strainPhase) * 5.2) * w * 0.022 * smoothstep(0.35, 1.0, effort)
-            let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.9 * smoothstep(0.50, 1.0, effort)
-            let idleWave = CGFloat(pose.breath) * 1.8 * reach * (1 - effort)
+        guard reach > 0.01 else { return nil }
+        let effort = CGFloat(pose.effort)
+        let aimY = CGFloat(pose.pawAimY) * h * 0.065 * effort
+        let grabPulse = sin(CGFloat(pose.strainPhase) * 5.2) * w * 0.018 * smoothstep(0.35, 1.0, effort)
+        let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.8 * smoothstep(0.50, 1.0, effort)
+        let idleWave = CGFloat(pose.breath) * 1.5 * reach * (1 - effort)
 
-            // Push shoulder & paw reach outward with belly fullness so a plump belly never swallows the paw
-            let bellyPush = bellyBulge * 0.85
-            let shoulder = CGPoint(x: headCenter.x + w * 0.02 - bellyBulge * 0.35, y: headCenter.y + h * 0.20)
-            // Compact, natural cat-paw reach — stubby and cute, never spindly
-            let targetX = lerp(headCenter.x - w * 0.23, headCenter.x - w * 0.31, effort) - bellyPush - grabPulse * 0.75
-            let targetY = lerp(headCenter.y + h * 0.16, headCenter.y + h * 0.13 + aimY * 0.75, effort) - idleWave + strainJitter * 0.7
-
-            let tip = CGPoint(
-                x: lerp(shoulder.x - w * 0.03, targetX, reach),
-                y: lerp(shoulder.y + h * 0.02, targetY, reach)
+        func frontPoint(_ t: CGFloat) -> CGPoint {
+            let u = 1 - t
+            let a = u * u * u
+            let b = 3 * u * u * t
+            let c = 3 * u * t * t
+            let d = t * t * t
+            return CGPoint(
+                x: a * throatTop.x + b * chestCtrl1.x + c * chestCtrl2.x + d * bellyEdgeBottom.x,
+                y: a * throatTop.y + b * chestCtrl1.y + c * chestCtrl2.y + d * bellyEdgeBottom.y
             )
-            let elbow = CGPoint(
-                x: lerp(shoulder.x, (shoulder.x + tip.x) * 0.52, reach),
-                y: lerp(shoulder.y + h * 0.04, lerp(shoulder.y + h * 0.07, (shoulder.y + tip.y) * 0.52, effort), reach)
-            )
-
-            var arm = Path()
-            arm.move(to: shoulder)
-            arm.addQuadCurve(to: tip, control: elbow)
-            if pose.catStyle != .orangeTabby {
-                ctx.stroke(
-                    arm,
-                    with: .color(.black),
-                    style: StrokeStyle(lineWidth: w * 0.082, lineCap: .round, lineJoin: .round)
-                )
-            }
-
-            // Clean minimalist rounded PopCat mitten paw (no weird spiky claws)
-            let pawW = w * 0.118
-            let pawH = h * 0.076
-            let pawEllipse = Path(ellipseIn: CGRect(
-                x: tip.x - pawW * 0.56,
-                y: tip.y - pawH * 0.50,
-                width: pawW,
-                height: pawH
-            ))
-            ctx.fill(pawEllipse, with: .color(.black))
         }
+
+        // Shoulder sits well below the chin and follows the growing belly outward.
+        let shoulderY = headCenter.y + h * (0.255 + 0.015 * min(belly, 1))
+        var anchor = frontPoint(0.2)
+        var best = CGFloat.greatestFiniteMagnitude
+        for i in 0...120 {
+            let q = frontPoint(CGFloat(i) / 120 * 0.65)
+            let distance = abs(q.y - shoulderY)
+            if distance < best {
+                best = distance
+                anchor = q
+            }
+        }
+
+        let root = CGPoint(x: anchor.x + w * 0.13, y: anchor.y + h * 0.025)
+        let target = CGPoint(
+            x: anchor.x - w * lerp(0.205, 0.285, effort) - grabPulse,
+            y: anchor.y - h * lerp(0.030, 0.060, effort) + aimY - idleWave + strainJitter
+        )
+        let tucked = CGPoint(x: anchor.x + w * 0.035, y: anchor.y + h * 0.010)
+        let tip = CGPoint(
+            x: lerp(tucked.x, target.x, reach),
+            y: lerp(tucked.y, target.y, reach)
+        )
+        let control = CGPoint(
+            x: lerp(root.x, tip.x, 0.52),
+            y: lerp(root.y, tip.y, 0.52) + h * lerp(0.025, 0.010, effort)
+        )
+        var foreleg = VoidCatForeleg(
+            root: root, control: control, tip: tip,
+            w: w, h: h, effort: effort, reach: reach
+        )
+        for i in 0...60 {
+            let t = CGFloat(i) / 60
+            if !body.contains(foreleg.center(t)) {
+                foreleg.exitT = t
+                break
+            }
+            if i == 60 { foreleg.exitT = 1 }
+        }
+        return foreleg
     }
 
     private static func drawHead(
