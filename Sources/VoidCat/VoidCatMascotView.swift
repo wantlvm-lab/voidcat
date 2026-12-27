@@ -8,7 +8,7 @@ enum VoidCatMascotState: Equatable {
     case spitting
 }
 
-/// Shared lightweight bridge between AppKit (panel geometry, vertical drags) and the SwiftUI cat rig.
+/// Shared lightweight bridge between AppKit (panel geometry, continuous pull-out drag) and the SwiftUI cat rig.
 @MainActor
 enum CatPointerTracker {
     /// Current edge panel frame in AppKit screen coordinates (origin bottom-left).
@@ -19,10 +19,15 @@ enum CatPointerTracker {
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
-    /// True while the cat has been pulled off the docked edge and is held by the scruff.
+    /// True while the full-body drag canvas (`420×420`) is active (from drag start through snap completion).
     static var carryActive: Bool = false
-    /// Horizontal pointer speed in pt/s, positive when moving right. Drives the pendulum.
+    /// Continuous carry posture target (0 = horizontal docked along edge, 1 = vertically lifted by scruff).
+    static var carryTarget: Double = 0
+    /// Target scruff position inside the canonical 420×420 drag canvas (right-edge orientation; x = 420 is screen edge).
+    static var carryCanvasScruff: CGPoint = VoidCatCarryLayout.scruff
+    /// Horizontal & vertical pointer speed in pt/s, driving the multi-spring dangling physics.
     static var carryVelocityX: CGFloat = 0
+    static var carryVelocityY: CGFloat = 0
     static var carryVelocityTime: TimeInterval = 0
     /// Headless snapshot overrides.
     static var snapshotCarry: Double = 0
@@ -152,10 +157,20 @@ struct VoidCatPose {
     var suctionPhase: Double = 0
     var puffPhase: Double = 0
     var catStyle: VoidCatStyle = .classicBlack
-    /// 0 = docked peek, 1 = fully lifted by the scruff.
+    /// 0 = docked horizontal peek, 1 = fully lifted by the scruff.
     var carry: Double = 0
-    /// Pendulum angle in degrees around the scruff.
+    /// Base pendulum angle in degrees (used by static snapshots; live rig drives independent springs below).
     var carrySwing: Double = 0
+    /// Independent multi-spring dangling physics channels (degrees / stretch ratio).
+    var spineSwing: Double = 0
+    var hipSwing: Double = 0
+    var frontPawSwing: Double = 0
+    var hindLegSwing: Double = 0
+    var tailSwing: Double = 0
+    var scruffStretch: Double = 0
+    /// Live scruff anchor in canonical 420×420 carry canvas coordinates (smoothly springs back on release).
+    var carryAnchorX: Double = Double(VoidCatCarryLayout.scruff.x)
+    var carryAnchorY: Double = Double(VoidCatCarryLayout.scruff.y)
 }
 
 /// 60fps physics controller for the single unified VoidCat rig.
@@ -185,6 +200,15 @@ final class VoidCatRigController: ObservableObject {
     private var dragTilt = RigSpring(0)
     private var carry = RigSpring(0)
     private var carrySwing = RigSpring(0)
+    private var spineSwing = RigSpring(0)
+    private var hipSwing = RigSpring(0)
+    private var frontPawSwing = RigSpring(0)
+    private var hindLegSwing = RigSpring(0)
+    private var tailSwing = RigSpring(0)
+    private var scruffStretch = RigSpring(0)
+    private var carryAnchorX = RigSpring(Double(VoidCatCarryLayout.scruff.x))
+    private var carryAnchorY = RigSpring(Double(VoidCatCarryLayout.scruff.y))
+    private var wasCarryActive = false
 
     private var lastDate: Date?
     private var clock: Double = 0
@@ -505,14 +529,39 @@ final class VoidCatRigController: ObservableObject {
             dragTilt.target = Self.clamp(Double(CatPointerTracker.verticalDragVelocity) / 2.2, -9, 9)
         }
 
-        carry.target = CatPointerTracker.carryActive ? 1 : 0
+        carry.target = CatPointerTracker.carryActive ? CatPointerTracker.carryTarget : 0
         if CatPointerTracker.carryActive {
             let age = Date().timeIntervalSinceReferenceDate - CatPointerTracker.carryVelocityTime
-            let vx = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityX)
-            // Dragging right makes the body lag to the left.
-            carrySwing.target = Self.clamp(-vx / 55.0, -16, 16)
+            let rawVx = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityX)
+            let rawVy = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityY)
+            // Mirror sign on left edge so the hanging body ALWAYS lags physically behind cursor motion!
+            let canonicalVx = edgeSide == .left ? -rawVx : rawVx
+            let drive = Self.clamp(canonicalVx / 48.0, -18, 18) * carry.target
+            carrySwing.target = drive
+            spineSwing.target = drive * 0.95
+            hipSwing.target = drive * 1.42
+            frontPawSwing.target = drive * 1.30
+            hindLegSwing.target = drive * 1.68
+            tailSwing.target = drive * 2.25
+            // Vertical lift/drop gives a soft liquid-cat elastic stretch/compress bounce!
+            scruffStretch.target = Self.clamp(rawVy / 1400.0, -0.07, 0.09) * carry.target
+            carryAnchorX.target = Double(CatPointerTracker.carryCanvasScruff.x)
+            carryAnchorY.target = Double(CatPointerTracker.carryCanvasScruff.y)
+            if !wasCarryActive {
+                // Snap anchor on the very first frame of drag so there is zero slide-in lag at pickup.
+                carryAnchorX.snap()
+                carryAnchorY.snap()
+                wasCarryActive = true
+            }
         } else {
+            wasCarryActive = false
             carrySwing.target = 0
+            spineSwing.target = 0
+            hipSwing.target = 0
+            frontPawSwing.target = 0
+            hindLegSwing.target = 0
+            tailSwing.target = 0
+            scruffStretch.target = 0
         }
 
         // Belly roundness grows with stored items and caps at max roundness at 6 items (storage itself is unlimited!)
@@ -528,6 +577,8 @@ final class VoidCatRigController: ObservableObject {
             emerge.snap(); pawReach.snap(); effort.snap(); squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
             earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
             carry.snap(); carrySwing.snap()
+            spineSwing.snap(); hipSwing.snap(); frontPawSwing.snap(); hindLegSwing.snap(); tailSwing.snap(); scruffStretch.snap()
+            carryAnchorX.snap(); carryAnchorY.snap()
             if swallowing { vortexAngle = 35 }
         } else {
             proximity.step(dt: dt, omega: 9, zeta: 0.9)
@@ -546,8 +597,17 @@ final class VoidCatRigController: ObservableObject {
             pupilX.step(dt: dt, omega: 16, zeta: 0.85)
             pupilY.step(dt: dt, omega: 16, zeta: 0.85)
             dragTilt.step(dt: dt, omega: 10, zeta: 0.6)
-            carry.step(dt: dt, omega: 14, zeta: 0.86)
-            carrySwing.step(dt: dt, omega: 7.5, zeta: 0.62)
+            carry.step(dt: dt, omega: 13.0, zeta: 0.84)
+            carrySwing.step(dt: dt, omega: 8.0, zeta: 0.58)
+            // Staggered spring frequencies create organic follow-through from spine → hips → paws → tail!
+            spineSwing.step(dt: dt, omega: 8.5, zeta: 0.56)
+            hipSwing.step(dt: dt, omega: 6.4, zeta: 0.48)
+            frontPawSwing.step(dt: dt, omega: 9.2, zeta: 0.45)
+            hindLegSwing.step(dt: dt, omega: 5.8, zeta: 0.42)
+            tailSwing.step(dt: dt, omega: 4.9, zeta: 0.36)
+            scruffStretch.step(dt: dt, omega: 14.0, zeta: 0.52)
+            carryAnchorX.step(dt: dt, omega: 24.0, zeta: 0.95)
+            carryAnchorY.step(dt: dt, omega: 24.0, zeta: 0.95)
         }
 
         // Idle rhythms ----------------------------------------------------
@@ -603,8 +663,16 @@ final class VoidCatRigController: ObservableObject {
             pose.carry = CatPointerTracker.snapshotCarry
             pose.carrySwing = CatPointerTracker.snapshotSwing
         } else {
-            pose.carry = carry.value
+            pose.carry = max(0, min(1, carry.value))
             pose.carrySwing = carrySwing.value
+            pose.spineSwing = spineSwing.value
+            pose.hipSwing = hipSwing.value
+            pose.frontPawSwing = frontPawSwing.value
+            pose.hindLegSwing = hindLegSwing.value
+            pose.tailSwing = tailSwing.value
+            pose.scruffStretch = scruffStretch.value
+            pose.carryAnchorX = carryAnchorX.value
+            pose.carryAnchorY = carryAnchorY.value
         }
         pose.breath = headless ? 0 : sin(clock * 1.9)
         pose.pupilX = pupilX.value
@@ -698,13 +766,13 @@ struct VoidCatMascotView: View {
                 }
             }
             .frame(
-                width: carried ? ScruffCarryLayout.canvasWidth : Self.slotWidth,
-                height: carried ? ScruffCarryLayout.canvasHeight : Self.slotHeight
+                width: carried ? VoidCatCarryLayout.canvasWidth : Self.slotWidth,
+                height: carried ? VoidCatCarryLayout.canvasHeight : Self.slotHeight
             )
         }
         .frame(
-            width: carried ? ScruffCarryLayout.canvasWidth : Self.slotWidth,
-            height: carried ? ScruffCarryLayout.canvasHeight : Self.slotHeight
+            width: carried ? VoidCatCarryLayout.canvasWidth : Self.slotWidth,
+            height: carried ? VoidCatCarryLayout.canvasHeight : Self.slotHeight
         )
         .fixedSize()
         .onAppear { syncInputs() }
@@ -759,39 +827,49 @@ enum VoidCatArtist {
         return CGPoint(x: min(max(16, finalX), size.width - 16), y: canonicalY)
     }
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
-        let carry = max(0, min(1, pose.carry))
-        if carry > 0.001 {
-            if carry < 0.999 {
-                var docked = ctx
-                docked.opacity = 1 - carry
-                drawDocked(pose: pose, in: &docked, size: size)
+        // Unified full-body VoidCat renderer for EVERY state (docked peek, open two-paw reach,
+        // continuous screen-edge pull-out, and scruff-lifted pendulum) — zero cross-fade!
+        // Always clip past `x = size.width` (the physical screen bezel in canonical right-edge coords)
+        // while keeping open-side shadows, ears, and whiskers unclipped.
+        let bezelClip = Path(CGRect(x: -48, y: -48, width: size.width + 48, height: size.height + 96))
+
+        if size.width > 300 {
+            // Full-body drag/carry canvas (`420×420`): anchor scruff at live tracked coordinate.
+            let anchor = CGPoint(x: pose.carryAnchorX, y: pose.carryAnchorY)
+            var base = ctx
+            base.clip(to: bezelClip)
+            if pose.carry < 0.15 {
+                let edgeWeight = CGFloat(1 - pose.carry / 0.15)
+                let breathY = 1 + 0.010 * CGFloat(pose.breath) * edgeWeight
+                base.translateBy(x: anchor.x, y: anchor.y)
+                base.rotate(by: .degrees(pose.dragTilt * 0.65 * Double(edgeWeight)))
+                base.scaleBy(x: 1 + (CGFloat(pose.squashX) - 1) * edgeWeight, y: (1 + (CGFloat(pose.squashY) - 1) * edgeWeight) * breathY)
+                base.translateBy(x: -anchor.x, y: -anchor.y)
             }
-            var lifted = ctx
-            lifted.opacity = carry
-            ScruffCarryArtist.draw(pose: pose, in: &lifted, size: size)
+            VoidCatFullBodyArtist.draw(
+                pose: pose,
+                in: &base,
+                anchor: anchor,
+                alignToScruff: true
+            )
             return
         }
-        drawDocked(pose: pose, in: &ctx, size: size)
-    }
 
-    private static func drawDocked(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
-        // Keep the cat's body scale consistent (158pt reference width) anchored flush to the bezel at x = size.width,
-        // leaving extra unclipped open-side margin when size.width > 132 so the outstretched grabbing paw never clips.
+        // Docked slot (`196×180`, x = size.width is the screen bezel):
+        // Place the exact same full-body cat behind the edge so the bezel naturally clips its hind half!
         let refW = min(size.width, 158.0)
         let extraFront = max(0, size.width - refW)
         let w = refW
         let h = size.height
         let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
-        // Smooth lean-out progress: 0 = shy edge peek, 1 = leaning far out while gripping the screen edge
         let lean = smoothstep(0.04, 0.96, e)
 
-        // Silky level glide from behind the bezel — back stays rooted at x = w (never floats off the edge)
         let shiftX = lerp(w * 0.28, w * 0.02, lean)
         let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
 
         var base = ctx
+        base.clip(to: bezelClip)
         base.translateBy(x: extraFront + shiftX, y: 0)
-        // Gentle body pivot anchored right at the screen bezel
         base.translateBy(x: pivot.x, y: pivot.y)
         let leanAngle = Double(-lean) * 2.4
         base.rotate(by: .degrees(pose.dragTilt * 0.70 + leanAngle))
@@ -799,38 +877,35 @@ enum VoidCatArtist {
         base.scaleBy(x: CGFloat(pose.squashX), y: CGFloat(pose.squashY) * breathY)
         base.translateBy(x: -pivot.x, y: -pivot.y)
 
-        // Live head center: leans naturally outward from the bezel as lean goes 0 -> 1
         let baseHeadX = lerp(w * 0.56, w * 0.42, lean)
         let baseHeadY = lerp(h * 0.41, h * 0.37, lean)
-        let hx = baseHeadX + CGFloat(pose.headShiftX) * 0.85
-        let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
-        let headCenter = CGPoint(x: hx, y: hy)
+        let headAnchor = CGPoint(
+            x: baseHeadX + CGFloat(pose.headShiftX) * 0.85,
+            y: baseHeadY + CGFloat(pose.headShiftY) * 0.85
+        )
+        var dockedPose = pose
+        dockedPose.carry = 0
+        VoidCatFullBodyArtist.draw(
+            pose: dockedPose,
+            in: &base,
+            anchor: headAnchor,
+            alignToScruff: false
+        )
+    }
 
-        // Tail sits behind the torso so its root stays tucked into the lower rear hip.
-        drawHangingTail(pose: pose, in: base, w: w, h: h, lean: lean)
-
-        let bodyForeleg = drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
-
-        // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
-        let inhalePower = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen))
-        let strainPower = smoothstep(0.45, 1.0, CGFloat(pose.effort))
-        let trembleX = sin(CGFloat(pose.vortexAngle) * 0.35) * 1.15 * inhalePower
-            + sin(CGFloat(pose.strainPhase) * 26.0) * 0.95 * strainPower
-        let trembleY = cos(CGFloat(pose.vortexAngle) * 0.52) * 0.85 * inhalePower
-            + cos(CGFloat(pose.strainPhase) * 31.0) * 0.70 * strainPower
-        var head = base
-        let neckPivot = CGPoint(x: hx + w * 0.04, y: hy + h * 0.11)
-        head.translateBy(x: neckPivot.x + trembleX, y: neckPivot.y + trembleY)
-        head.rotate(by: .degrees(pose.headTilt * 0.85 + Double(-lean) * 3.0))
-        head.translateBy(x: -neckPivot.x, y: -neckPivot.y)
-        var whiskerPaw: Path? = nil
-        if pose.catStyle == .classicBlack, let bodyForeleg = bodyForeleg {
-            let mapping = base.transform.concatenating(head.transform.inverted())
-            whiskerPaw = bodyForeleg.paw.applying(mapping)
-        }
-        drawHead(pose: pose, in: head, w: w, h: h, headCenter: headCenter, sit: lean, whiskerPaw: whiskerPaw)
-
-        drawMouthAndSuctionVFX(pose: pose, in: base, headCtx: head, w: w, h: h, headCenter: headCenter)
+    /// Canonical docked head & scruff positions inside the 196×180 slot (used for zero-jump drag handoff).
+    static func dockedHeadPoint(pose: VoidCatPose, slotSize: CGSize = CGSize(width: 196, height: 180)) -> CGPoint {
+        let refW = min(slotSize.width, 158.0)
+        let extraFront = max(0, slotSize.width - refW)
+        let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
+        let lean = smoothstep(0.04, 0.96, e)
+        let shiftX = lerp(refW * 0.28, refW * 0.02, lean)
+        let baseHeadX = lerp(refW * 0.56, refW * 0.42, lean)
+        let baseHeadY = lerp(slotSize.height * 0.41, slotSize.height * 0.37, lean)
+        return CGPoint(
+            x: extraFront + shiftX + baseHeadX + CGFloat(pose.headShiftX) * 0.85,
+            y: baseHeadY + CGFloat(pose.headShiftY) * 0.85
+        )
     }
 
     private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
@@ -838,312 +913,6 @@ enum VoidCatArtist {
     private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
         let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
         return t * t * (3 - 2 * t)
-    }
-
-
-    /// Soft cartoon tail: one continuous curve that slips out from the rear hip,
-    /// sweeps down in a plump J, and lifts the tip inward. Drawn with round caps.
-    private static func drawHangingTail(
-        pose: VoidCatPose,
-        in ctx: GraphicsContext,
-        w: CGFloat,
-        h: CGFloat,
-        lean: CGFloat
-    ) {
-        let belly = CGFloat(min(max(pose.belly, 0), 1.35))
-        let sway = CGFloat(pose.tailSway)
-        // Root is buried in the rear hip, toward the bezel and behind the torso,
-        // so the visible tail leaves from the back-lower side instead of the belly center.
-        // Follow the rounding belly downward so a full belly does not swallow the tail,
-        // but keep the lowest stroke above the panel bottom.
-        let bellyShift = belly * h * 0.038
-        let root = CGPoint(
-            x: lerp(w * 0.88, w * 0.86, lean),
-            y: lerp(h * 0.70, h * 0.68, lean) + bellyShift * 0.55
-        )
-        let c1 = CGPoint(
-            x: lerp(w * 0.84, w * 0.80, lean),
-            y: min(h * 0.93, lerp(h * 0.90, h * 0.88, lean) + bellyShift)
-        )
-        let c2 = CGPoint(
-            x: lerp(w * 0.58, w * 0.54, lean) + sway * 0.04,
-            y: min(h * 0.955, h * 0.935 + bellyShift * 0.7)
-        )
-        let tip = CGPoint(
-            x: lerp(w * 0.40, w * 0.36, lean) + sway * 0.12,
-            y: min(h * 0.90, h * 0.835 + bellyShift * 0.45) - sway * 0.008
-        )
-
-        var path = Path()
-        path.move(to: root)
-        path.addCurve(to: tip, control1: c1, control2: c2)
-
-        let tailWidth: CGFloat = 13.5
-        let round = StrokeStyle(lineWidth: tailWidth, lineCap: .round, lineJoin: .round)
-
-        if pose.catStyle == .orangeTabby {
-            ctx.stroke(
-                path,
-                with: .color(OrangeTabby.ink),
-                style: StrokeStyle(lineWidth: tailWidth + 4, lineCap: .round, lineJoin: .round)
-            )
-            ctx.stroke(path, with: .color(OrangeTabby.fur), style: round)
-
-            let outline = path.strokedPath(round)
-            var clipped = ctx
-            clipped.clip(to: outline)
-
-            let marks: [CGFloat] = [0.42, 0.58, 0.74]
-            for t in marks {
-                let pt = cubic(root, c1, c2, tip, t)
-                let ahead = cubic(root, c1, c2, tip, min(1, t + 0.02))
-                let behind = cubic(root, c1, c2, tip, max(0, t - 0.02))
-                var tx = ahead.x - behind.x
-                var ty = ahead.y - behind.y
-                let len = max(0.001, hypot(tx, ty))
-                tx /= len
-                ty /= len
-                let nx = -ty
-                let ny = tx
-                let reach = tailWidth * 0.72
-                var band = Path()
-                band.move(to: CGPoint(x: pt.x + nx * reach, y: pt.y + ny * reach))
-                band.addLine(to: CGPoint(x: pt.x - nx * reach, y: pt.y - ny * reach))
-                clipped.stroke(
-                    band,
-                    with: .color(OrangeTabby.stripe),
-                    style: StrokeStyle(lineWidth: 3.2, lineCap: .butt, lineJoin: .round)
-                )
-            }
-
-            let tipStart: CGFloat = 0.86
-            let tipRoot = cubic(root, c1, c2, tip, tipStart)
-            let tipC1 = cubic(root, c1, c2, tip, tipStart + 0.05)
-            var tipPath = Path()
-            tipPath.move(to: tipRoot)
-            tipPath.addCurve(to: tip, control1: tipC1, control2: tip)
-            clipped.stroke(tipPath, with: .color(OrangeTabby.cream), style: round)
-        } else {
-            ctx.stroke(path, with: .color(.black), style: round)
-        }
-    }
-
-    private static func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, _ t: CGFloat) -> CGPoint {
-        let u = 1 - t
-        let x = u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x
-        let y = u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y
-        return CGPoint(x: x, y: y)
-    }
-
-    /// Grounded edge-clinging upper body + smooth rounded back/belly + cute paws gripping the bezel.
-    @discardableResult
-    private static func drawSeamlessEdgeClingBody(
-        pose: VoidCatPose,
-        in ctx: GraphicsContext,
-        w: CGFloat,
-        h: CGFloat,
-        lean: CGFloat,
-        headCenter: CGPoint
-    ) -> VoidCatForeleg? {
-        let belly = CGFloat(min(max(pose.belly, 0), 1.35))
-        // Noticeable, adorable round belly growth from 0 -> 6 items (max roundness at belly == 1.0)
-        let bellyBulge = belly * w * 0.20
-        let bellyDrop = belly * h * 0.075
-
-        let throatTop = CGPoint(x: headCenter.x - w * 0.10, y: headCenter.y + h * 0.08)
-        let napeTop = CGPoint(x: headCenter.x + w * 0.15, y: headCenter.y + h * 0.03)
-        let offEdgeX = w + 38.0
-
-        // Smooth rounded chest & chubby belly leaning outward from the bezel, sweeping back into the screen edge
-        let chestCtrl1 = CGPoint(
-            x: lerp(headCenter.x - w * 0.06, headCenter.x - w * 0.16, lean) - bellyBulge * 0.75,
-            y: lerp(headCenter.y + h * 0.20, headCenter.y + h * 0.25, lean) + bellyDrop * 0.25
-        )
-        let chestCtrl2 = CGPoint(
-            x: lerp(w * 0.68, w * 0.36, lean) - bellyBulge * 1.35,
-            y: lerp(h * 0.74, h * 0.80, lean) + bellyDrop
-        )
-        let bellyEdgeBottom = CGPoint(
-            x: offEdgeX,
-            y: min(h * 0.97, lerp(h * 0.88, h * 0.90, lean) + bellyDrop * 0.70)
-        )
-
-        // Smooth, natural convex back curve into the bezel (no upward fin/spike)
-        let backEdgeTop = CGPoint(
-            x: offEdgeX,
-            y: lerp(h * 0.45, h * 0.43, lean)
-        )
-        let backCtrl1 = CGPoint(
-            x: lerp(w * 0.86, w * 0.76, lean),
-            y: lerp(h * 0.44, h * 0.42, lean)
-        )
-        let backCtrl2 = CGPoint(
-            x: offEdgeX,
-            y: lerp(h * 0.45, h * 0.43, lean)
-        )
-
-        var body = Path()
-        body.move(to: throatTop)
-        body.addCurve(to: bellyEdgeBottom, control1: chestCtrl1, control2: chestCtrl2)
-        body.addLine(to: backEdgeTop)
-        body.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
-        body.closeSubpath()
-        // Both skins share one foreleg, drawn behind the torso and hidden at the root.
-        let foreleg = makeForeleg(
-            pose: pose, body: body, w: w, h: h, belly: belly, headCenter: headCenter,
-            throatTop: throatTop, chestCtrl1: chestCtrl1, chestCtrl2: chestCtrl2,
-            bellyEdgeBottom: bellyEdgeBottom
-        )
-
-        if pose.catStyle == .orangeTabby {
-            drawOrangeBody(
-                in: ctx, body: body, w: w, h: h, belly: belly,
-                throatTop: throatTop, chestCtrl1: chestCtrl1, chestCtrl2: chestCtrl2,
-                bellyEdgeBottom: bellyEdgeBottom, backEdgeTop: backEdgeTop,
-                backCtrl1: backCtrl1, backCtrl2: backCtrl2, napeTop: napeTop,
-                headCenter: headCenter, arm: foreleg
-            )
-        } else {
-            if let foreleg = foreleg {
-                // Seamless pure-black silhouette with only a small detail on the paw.
-                ctx.fill(foreleg.shape, with: .color(.black))
-                ctx.fill(foreleg.paw, with: .color(.black))
-                drawClassicPawDetails(in: ctx, arm: foreleg)
-            }
-            ctx.fill(body, with: .color(.black))
-        }
-        return foreleg
-    }
-
-    static func drawClassicPawDetails(in ctx: GraphicsContext, arm: VoidCatForeleg) {
-        let b = arm.paw.boundingRect
-        let visibility = smoothstep(0.18, 0.48, arm.reach)
-        guard visibility > 0 else { return }
-        // A short, continuous crossfade keeps the paw from becoming blank mid-turn.
-        let palm = smoothstep(0.26, 0.40, arm.effort)
-        let toeFade = 1 - palm
-
-        var detail = ctx
-        detail.clip(to: arm.paw)
-
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: b.minX + b.width * x, y: b.minY + b.height * y)
-        }
-
-        // Two delicate curved toe divisions, slightly finer than the white ω smile.
-        if toeFade > 0 {
-            var toes = Path()
-            toes.move(to: pt(0.14, 0.33))
-            toes.addQuadCurve(to: pt(0.41, 0.37), control: pt(0.27, 0.32))
-            toes.move(to: pt(0.14, 0.67))
-            toes.addQuadCurve(to: pt(0.41, 0.63), control: pt(0.27, 0.68))
-            detail.stroke(
-                toes,
-                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92).opacity(Double(0.80 * visibility * toeFade))),
-                style: StrokeStyle(lineWidth: 1.30 * arm.w / 158, lineCap: .round, lineJoin: .round)
-            )
-        }
-
-        // The reaching paw turns outward to reveal a small, muted pink paw print.
-        if palm > 0 {
-            let padColor = Color(red: 0.91, green: 0.66, blue: 0.68)
-            let color = padColor.opacity(Double(0.94 * visibility * palm))
-
-            // Main pad: rounded, with a softly indented lower edge.
-            var main = Path()
-            main.move(to: pt(0.50, 0.43))
-            main.addCurve(to: pt(0.72, 0.70), control1: pt(0.60, 0.43), control2: pt(0.72, 0.58))
-            main.addCurve(to: pt(0.50, 0.77), control1: pt(0.72, 0.83), control2: pt(0.59, 0.81))
-            main.addCurve(to: pt(0.28, 0.70), control1: pt(0.41, 0.81), control2: pt(0.28, 0.83))
-            main.addCurve(to: pt(0.50, 0.43), control1: pt(0.28, 0.58), control2: pt(0.40, 0.43))
-            main.closeSubpath()
-            detail.fill(main, with: .color(color))
-
-            for (x, y) in [(CGFloat(0.23), CGFloat(0.40)), (CGFloat(0.50), CGFloat(0.25)), (CGFloat(0.77), CGFloat(0.40))] {
-                let c = pt(x, y)
-                let rw = b.width * 0.085
-                let rh = b.height * 0.115
-                detail.fill(
-                    Path(ellipseIn: CGRect(x: c.x - rw, y: c.y - rh, width: rw * 2, height: rh * 2)),
-                    with: .color(color)
-                )
-            }
-        }
-    }
-
-    /// Shared foreleg geometry for every cat style, anchored to the current chest contour.
-    private static func makeForeleg(
-        pose: VoidCatPose,
-        body: Path,
-        w: CGFloat,
-        h: CGFloat,
-        belly: CGFloat,
-        headCenter: CGPoint,
-        throatTop: CGPoint,
-        chestCtrl1: CGPoint,
-        chestCtrl2: CGPoint,
-        bellyEdgeBottom: CGPoint
-    ) -> VoidCatForeleg? {
-        let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach))
-        guard reach > 0.01 else { return nil }
-        let effort = CGFloat(pose.effort)
-        let aimY = CGFloat(pose.pawAimY) * h * 0.065 * effort
-        let grabPulse = sin(CGFloat(pose.strainPhase) * 5.2) * w * 0.018 * smoothstep(0.35, 1.0, effort)
-        let strainJitter = sin(CGFloat(pose.strainPhase) * 28.0) * 0.8 * smoothstep(0.50, 1.0, effort)
-        let idleWave = CGFloat(pose.breath) * 1.5 * reach * (1 - effort)
-
-        func frontPoint(_ t: CGFloat) -> CGPoint {
-            let u = 1 - t
-            let a = u * u * u
-            let b = 3 * u * u * t
-            let c = 3 * u * t * t
-            let d = t * t * t
-            return CGPoint(
-                x: a * throatTop.x + b * chestCtrl1.x + c * chestCtrl2.x + d * bellyEdgeBottom.x,
-                y: a * throatTop.y + b * chestCtrl1.y + c * chestCtrl2.y + d * bellyEdgeBottom.y
-            )
-        }
-
-        // Shoulder sits well below the chin and follows the growing belly outward.
-        let shoulderY = headCenter.y + h * (0.255 + 0.015 * min(belly, 1))
-        var anchor = frontPoint(0.2)
-        var best = CGFloat.greatestFiniteMagnitude
-        for i in 0...120 {
-            let q = frontPoint(CGFloat(i) / 120 * 0.65)
-            let distance = abs(q.y - shoulderY)
-            if distance < best {
-                best = distance
-                anchor = q
-            }
-        }
-
-        let root = CGPoint(x: anchor.x + w * 0.13, y: anchor.y + h * 0.025)
-        let target = CGPoint(
-            x: anchor.x - w * lerp(0.205, 0.285, effort) - grabPulse,
-            y: anchor.y - h * lerp(0.030, 0.060, effort) + aimY - idleWave + strainJitter
-        )
-        let tucked = CGPoint(x: anchor.x + w * 0.035, y: anchor.y + h * 0.010)
-        let tip = CGPoint(
-            x: lerp(tucked.x, target.x, reach),
-            y: lerp(tucked.y, target.y, reach)
-        )
-        let control = CGPoint(
-            x: lerp(root.x, tip.x, 0.52),
-            y: lerp(root.y, tip.y, 0.52) + h * lerp(0.025, 0.010, effort)
-        )
-        var foreleg = VoidCatForeleg(
-            root: root, control: control, tip: tip,
-            w: w, h: h, effort: effort, reach: reach
-        )
-        for i in 0...60 {
-            let t = CGFloat(i) / 60
-            if !body.contains(foreleg.center(t)) {
-                foreleg.exitT = t
-                break
-            }
-            if i == 60 { foreleg.exitT = 1 }
-        }
-        return foreleg
     }
 
     static func drawHead(

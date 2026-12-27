@@ -1,0 +1,1134 @@
+import SwiftUI
+import VoidCatCore
+
+/// Unified full-body drag & carry layout.
+/// `scruff.x` sits at exact horizontal center (`210`) so mirroring for left-edge docking
+/// keeps the pinch point directly under the user's cursor on both sides.
+enum VoidCatCarryLayout {
+    static let canvasWidth: CGFloat = 420
+    static let canvasHeight: CGFloat = 420
+    static let panelWidth: CGFloat = 420
+    static let panelHeight: CGFloat = 420
+    static let scruff = CGPoint(x: 210, y: 108)
+}
+
+/// A single articulated 4-joint cartoon cat limb (shoulder/hip → elbow/knee → wrist/ankle → paw tip)
+/// built via Forward Kinematics from fixed bone lengths + joint angles, rendered as ONE continuous
+/// organic silhouette (no bolted-on oval paw ball, no wrist collar seam).
+struct VoidCatLimb {
+    var p0: CGPoint  // shoulder / hip socket (inside torso)
+    var p1: CGPoint  // elbow / knee
+    var p2: CGPoint  // wrist / ankle
+    var p3: CGPoint  // paw tip center
+
+    var rootHalfWidth: CGFloat
+    var midHalfWidth: CGFloat
+    var ankleHalfWidth: CGFloat
+    var pawHalfWidth: CGFloat
+    /// Soft rounded mitten cap projection along the tip tangent (relative to pawHalfWidth).
+    var pawTipStretch: CGFloat = 1.06
+
+    /// Where the continuous open-root ink outline starts on each side (0 = root, 1 = paw tip).
+    /// Coordinate rule: normal(t) = (-tg.y, tg.x).
+    /// - Downward limb (tg ≈ (0, +1)): `left` is FRONT (-x), `right` is BACK (+x).
+    /// - Leftward limb (tg ≈ (-1, 0)): `left` is TOP (-y), `right` is BOTTOM (+y).
+    var leftStrokeStartT: CGFloat = 0.18
+    var rightStrokeStartT: CGFloat = 0.38
+
+    /// 0 = resting toe ticks, 1 = open palm showing pink toe beans (when reaching hard).
+    var effort: CGFloat = 0
+    /// 0..1 visibility of black-cat interior toe details.
+    var detailVisibility: CGFloat = 1
+    /// 0..1 subtle off-white contour hint on pure-black near limbs overlapping the black torso.
+    var blackInteriorRim: CGFloat = 0
+    /// 0..1 overall limb visibility.
+    var visibility: CGFloat = 1
+    var isFar: Bool = false
+    /// Where along t (0..1) the orange tabby cream sock begins.
+    var sockStartT: CGFloat = 0.72
+    /// Subtle tabby stripes on the limb.
+    var stripeCount: Int = 2
+
+    /// Pure Forward Kinematics constructor: exact bone lengths stay invariant across every pose!
+    static func fromFK(
+        socket: CGPoint,
+        lengths: (CGFloat, CGFloat, CGFloat),
+        angles: (CGFloat, CGFloat, CGFloat),
+        rootHalfWidth: CGFloat,
+        midHalfWidth: CGFloat,
+        ankleHalfWidth: CGFloat,
+        pawHalfWidth: CGFloat,
+        pawTipStretch: CGFloat = 1.06,
+        leftStrokeStartT: CGFloat = 0.18,
+        rightStrokeStartT: CGFloat = 0.38,
+        effort: CGFloat = 0,
+        detailVisibility: CGFloat = 1,
+        blackInteriorRim: CGFloat = 0,
+        visibility: CGFloat = 1,
+        isFar: Bool = false,
+        sockStartT: CGFloat = 0.72,
+        stripeCount: Int = 2
+    ) -> VoidCatLimb {
+        let p0 = socket
+        let p1 = CGPoint(x: p0.x + cos(angles.0) * lengths.0, y: p0.y + sin(angles.0) * lengths.0)
+        let p2 = CGPoint(x: p1.x + cos(angles.1) * lengths.1, y: p1.y + sin(angles.1) * lengths.1)
+        let p3 = CGPoint(x: p2.x + cos(angles.2) * lengths.2, y: p2.y + sin(angles.2) * lengths.2)
+        return VoidCatLimb(
+            p0: p0, p1: p1, p2: p2, p3: p3,
+            rootHalfWidth: rootHalfWidth,
+            midHalfWidth: midHalfWidth,
+            ankleHalfWidth: ankleHalfWidth,
+            pawHalfWidth: pawHalfWidth,
+            pawTipStretch: pawTipStretch,
+            leftStrokeStartT: leftStrokeStartT,
+            rightStrokeStartT: rightStrokeStartT,
+            effort: effort,
+            detailVisibility: detailVisibility,
+            blackInteriorRim: blackInteriorRim,
+            visibility: visibility,
+            isFar: isFar,
+            sockStartT: sockStartT,
+            stripeCount: stripeCount
+        )
+    }
+
+    func center(_ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let a = u * u * u
+        let b = 3 * u * u * t
+        let c = 3 * u * t * t
+        let d = t * t * t
+        return CGPoint(
+            x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+            y: a * p0.y + b * p1.y + c * p2.y + d * p3.y
+        )
+    }
+
+    func tangent(_ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let dx = 3 * u * u * (p1.x - p0.x) + 6 * u * t * (p2.x - p1.x) + 3 * t * t * (p3.x - p2.x)
+        let dy = 3 * u * u * (p1.y - p0.y) + 6 * u * t * (p2.y - p1.y) + 3 * t * t * (p3.y - p2.y)
+        let len = max(0.001, hypot(dx, dy))
+        return CGPoint(x: dx / len, y: dy / len)
+    }
+
+    func normal(_ t: CGFloat) -> CGPoint {
+        let tg = tangent(t)
+        return CGPoint(x: -tg.y, y: tg.x)
+    }
+
+    func halfWidth(_ t: CGFloat) -> CGFloat {
+        if t < 0.45 {
+            let k = smoothstep(0, 0.45, t)
+            return lerp(rootHalfWidth, midHalfWidth, k)
+        } else if t < 0.80 {
+            let k = smoothstep(0.45, 0.80, t)
+            return lerp(midHalfWidth, ankleHalfWidth, k)
+        } else {
+            let k = smoothstep(0.80, 1.0, t)
+            return lerp(ankleHalfWidth, pawHalfWidth, k)
+        }
+    }
+
+    var tipTangent: CGPoint { tangent(0.995) }
+    var tipAngle: CGFloat {
+        let tg = tipTangent
+        return atan2(tg.y, tg.x)
+    }
+
+    private func sampledPoints(steps: Int = 32) -> (left: [CGPoint], cap: [CGPoint], right: [CGPoint]) {
+        var left: [CGPoint] = []
+        var right: [CGPoint] = []
+        left.reserveCapacity(steps + 1)
+        right.reserveCapacity(steps + 1)
+        for i in 0...steps {
+            let t = CGFloat(i) / CGFloat(steps)
+            let c = center(t)
+            let n = normal(t)
+            let hw = halfWidth(t)
+            left.append(CGPoint(x: c.x + n.x * hw, y: c.y + n.y * hw))
+            right.append(CGPoint(x: c.x - n.x * hw, y: c.y - n.y * hw))
+        }
+
+        let tip = p3
+        let tg = tipTangent
+        let n = CGPoint(x: -tg.y, y: tg.x)
+        let r = halfWidth(1)
+        let capSteps = 14
+        var cap: [CGPoint] = []
+        cap.reserveCapacity(capSteps - 1)
+        for j in 1..<capSteps {
+            let phi = CGFloat(j) / CGFloat(capSteps) * .pi
+            let along = sin(phi) * r * pawTipStretch
+            let across = cos(phi) * r
+            cap.append(CGPoint(
+                x: tip.x + tg.x * along + n.x * across,
+                y: tip.y + tg.y * along + n.y * across
+            ))
+        }
+        return (left, cap, right)
+    }
+
+    var silhouettePath: Path {
+        let (left, cap, right) = sampledPoints()
+        var p = Path()
+        p.move(to: left[0])
+        for q in left.dropFirst() { p.addLine(to: q) }
+        for q in cap { p.addLine(to: q) }
+        for q in right.reversed() { p.addLine(to: q) }
+        p.closeSubpath()
+        return p
+    }
+
+    func openContourPath(leftStart: CGFloat? = nil, rightStart: CGFloat? = nil) -> Path {
+        let steps = 32
+        let (left, cap, right) = sampledPoints(steps: steps)
+        let ls = leftStart ?? leftStrokeStartT
+        let rs = rightStart ?? rightStrokeStartT
+        let lIdx = min(steps - 1, max(0, Int((ls * CGFloat(steps)).rounded())))
+        let rIdx = min(steps - 1, max(0, Int((rs * CGFloat(steps)).rounded())))
+        var p = Path()
+        p.move(to: left[lIdx])
+        for i in (lIdx + 1)...steps { p.addLine(to: left[i]) }
+        for q in cap { p.addLine(to: q) }
+        for i in stride(from: steps, through: rIdx, by: -1) { p.addLine(to: right[i]) }
+        return p
+    }
+
+    var sockPath: Path {
+        let c0 = center(sockStartT)
+        let n0 = normal(sockStartT)
+        let tg0 = tangent(sockStartT)
+        let hw0 = halfWidth(sockStartT) * 1.45
+
+        let tip = p3
+        let tg = tipTangent
+        let n = CGPoint(x: -tg.y, y: tg.x)
+        let farTip = CGPoint(
+            x: tip.x + tg.x * (pawHalfWidth * pawTipStretch + 6),
+            y: tip.y + tg.y * (pawHalfWidth * pawTipStretch + 6)
+        )
+        let r = pawHalfWidth * 1.6
+
+        var p = Path()
+        let startL = CGPoint(x: c0.x + n0.x * hw0, y: c0.y + n0.y * hw0)
+        let startR = CGPoint(x: c0.x - n0.x * hw0, y: c0.y - n0.y * hw0)
+        let archCtrl = CGPoint(x: c0.x - tg0.x * 3.0, y: c0.y - tg0.y * 3.0)
+
+        p.move(to: startL)
+        p.addQuadCurve(to: startR, control: archCtrl)
+        p.addLine(to: CGPoint(x: farTip.x - n.x * r, y: farTip.y - n.y * r))
+        p.addLine(to: CGPoint(x: farTip.x + n.x * r, y: farTip.y + n.y * r))
+        p.closeSubpath()
+        return p
+    }
+
+    private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+    private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+}
+
+/// Canonical Forward-Kinematics full-body VoidCat skeleton, anchored directly to the
+/// approved vertical 3/4 cat proportions (`拎起 · 0件`). Every action (docked peek,
+/// open two-paw reach, distant mouse grab, continuous pull-out, scruff dangle, and
+/// multi-spring swing) is pure joint-angle & belly-roundness animation on this ONE skeleton.
+struct VoidCatBodySkeleton {
+    static let refW: CGFloat = 158
+    static let refH: CGFloat = 180
+
+    /// Canonical bone lengths (invariant across all poses!).
+    private static let farFrontLengths: (CGFloat, CGFloat, CGFloat) = (23.5, 18.5, 14.0)
+    private static let nearFrontLengths: (CGFloat, CGFloat, CGFloat) = (20.0, 18.5, 15.5)
+    private static let farHindLengths: (CGFloat, CGFloat, CGFloat) = (23.0, 18.0, 14.0)
+    private static let nearHindLengths: (CGFloat, CGFloat, CGFloat) = (24.0, 21.5, 17.0)
+
+    var shoulder: CGPoint
+    var midTorso: CGPoint
+    var lowerBelly: CGPoint
+    var hip: CGPoint
+
+    var scruff: CGPoint
+    var headCenter: CGPoint
+    var headAngleDeg: Double
+
+    var throat: CGPoint
+    var nape: CGPoint
+    var chestOuter: CGPoint
+    var bellyMid: CGPoint
+    var bellyLower: CGPoint
+    var rumpBottom: CGPoint
+    var rumpBack: CGPoint
+    var backLower: CGPoint
+    var backMid: CGPoint
+    var backUpper: CGPoint
+
+    var torsoPath: Path
+
+    var farFrontLeg: VoidCatLimb
+    var nearFrontLeg: VoidCatLimb
+    var farHindLeg: VoidCatLimb
+    var nearHindLeg: VoidCatLimb
+
+    var tailRoot: CGPoint
+    var tailC1: CGPoint
+    var tailC2: CGPoint
+    var tailTip: CGPoint
+
+    var carry: CGFloat
+    var belly: CGFloat
+
+    static func build(pose: VoidCatPose) -> VoidCatBodySkeleton {
+        let w = refW
+        let h = refH
+        let rawCarry = CGFloat(min(max(pose.carry, 0), 1))
+        let s = smoothstep(0, 1, rawCarry)
+        let belly = CGFloat(min(max(pose.belly, 0), 1.35))
+        let lean = smoothstep(0.04, 0.96, CGFloat(min(max(pose.emerge, 0), 1)))
+        let sway = CGFloat(pose.tailSway)
+        let breath = CGFloat(pose.breath)
+
+        // Independent multi-spring swing channels (fall back cleanly to cascaded `carrySwing` when unset).
+        let baseSwing = CGFloat(pose.carrySwing)
+        let upperSwingDeg = abs(pose.spineSwing) > 0.0001 ? CGFloat(pose.spineSwing) : baseSwing
+        let lowerSwingDeg = abs(pose.hipSwing) > 0.0001 ? CGFloat(pose.hipSwing) : baseSwing * 1.42
+        let frontSwingDeg = abs(pose.frontPawSwing) > 0.0001 ? CGFloat(pose.frontPawSwing) : baseSwing * 1.28
+        let hindSwingDeg = abs(pose.hindLegSwing) > 0.0001 ? CGFloat(pose.hindLegSwing) : baseSwing * 1.65
+        let tailSwingDeg = abs(pose.tailSwing) > 0.0001 ? CGFloat(pose.tailSwing) : baseSwing * 2.15
+        let stretch = CGFloat(min(max(pose.scruffStretch, -0.10), 0.14)) * s
+
+        let upperSwingRad = upperSwingDeg * .pi / 180.0
+        let lowerSwingRad = lowerSwingDeg * .pi / 180.0
+        let frontSwingRad = frontSwingDeg * .pi / 180.0
+        let hindSwingRad = hindSwingDeg * .pi / 180.0
+        let tailSwingRad = tailSwingDeg * .pi / 180.0
+
+        // 1. Canonical 4-joint FK spine rooted at shoulder = (0, 0).
+        // Exact bone lengths from the approved `拎起 · 0件` base (subtle ~6% gravity stretch when lifted).
+        let stretchMul = 1 + stretch
+        let l1 = lerp(42, 45, s) * stretchMul
+        let l2 = lerp(41, 44, s) * stretchMul
+        let l3 = lerp(29, 30, s) * stretchMul
+
+        let a1 = lerp(0.07, 1.40, s) + upperSwingRad * 0.95 * s
+        let a2 = lerp(0.01, 1.56, s) + lerp(upperSwingRad, lowerSwingRad, 0.72) * s
+        let a3 = lerp(-0.06, 1.70, s) + lowerSwingRad * 1.18 * s
+
+        let shoulder = CGPoint.zero
+        let midTorso = CGPoint(x: shoulder.x + cos(a1) * l1, y: shoulder.y + sin(a1) * l1)
+        let lowerBelly = CGPoint(x: midTorso.x + cos(a2) * l2, y: midTorso.y + sin(a2) * l2)
+        let hip = CGPoint(x: lowerBelly.x + cos(a3) * l3, y: lowerBelly.y + sin(a3) * l3)
+
+        func dorsal(_ a: CGFloat) -> CGPoint { CGPoint(x: sin(a), y: -cos(a)) }
+        func ventral(_ a: CGFloat) -> CGPoint { CGPoint(x: -sin(a), y: cos(a)) }
+
+        let d1 = dorsal(a1)
+        let v1 = ventral(a1)
+        let d2 = dorsal((a1 + a2) * 0.5)
+        let v2 = ventral((a1 + a2) * 0.5)
+        let d3 = dorsal((a2 + a3) * 0.5)
+        let v3 = ventral((a2 + a3) * 0.5)
+        let tHip = CGPoint(x: cos(a3), y: sin(a3))
+        let dHip = dorsal(a3)
+        let vHip = ventral(a3)
+
+        // 2. Head & smooth tapered Scruff Pinch (identical head scale everywhere).
+        let headBaseX = lerp(-34, -14, s) + CGFloat(pose.headShiftX) * 0.85 * (1 - s * 0.7)
+        let headBaseY = lerp(-38, -20, s) + CGFloat(pose.headShiftY) * 0.85 * (1 - s * 0.7)
+        let headCenter = CGPoint(x: headBaseX, y: headBaseY)
+
+        let scruff = CGPoint(
+            x: lerp(2, 16, s),
+            y: lerp(-28, -38, s)
+        )
+        let headAngleDeg = pose.headTilt * 0.85 * Double(1 - s)
+            + Double(-lean) * 2.8 * Double(1 - s)
+            + Double(s) * (-5.5)
+            + Double(upperSwingDeg) * 0.35 * Double(s)
+
+        // 3. Soft plush torso silhouette around the spine (exact `拎起 · 0件` base + 0→6 belly roundness).
+        let bellyBulge = belly * lerp(25, 24, s)
+        let breathExpand = breath * 1.1
+
+        let throat = CGPoint(
+            x: headCenter.x - w * lerp(0.09, 0.06, s),
+            y: headCenter.y + h * lerp(0.08, 0.10, s)
+        )
+        let nape = CGPoint(
+            x: headCenter.x + w * lerp(0.14, 0.12, s),
+            y: headCenter.y + h * lerp(0.01, -0.06, s)
+        )
+
+        let chestR: CGFloat = lerp(28, 23, s) + bellyBulge * 0.28 + breathExpand
+        let midBellyR: CGFloat = lerp(37, 34, s) + bellyBulge * 0.92 + breathExpand
+        let lowBellyR: CGFloat = lerp(38, 39, s) + bellyBulge * 0.96 + breathExpand
+        let rumpR: CGFloat = lerp(31, 31, s) + bellyBulge * 0.28
+
+        let upperBackR: CGFloat = lerp(27, 24, s)
+        let midBackR: CGFloat = lerp(30, 32, s) + belly * 4.0
+        let lowBackR: CGFloat = lerp(30, 35, s) + belly * 5.0
+
+        let chestOuter = CGPoint(
+            x: shoulder.x + v1.x * chestR - lerp(12, 1, s) - bellyBulge * lerp(0.26, 0.05, s),
+            y: shoulder.y + v1.y * chestR + lerp(5, 8, s)
+        )
+        let bellyMid = CGPoint(x: midTorso.x + v2.x * midBellyR, y: midTorso.y + v2.y * midBellyR)
+        let bellyLower = CGPoint(x: lowerBelly.x + v3.x * lowBellyR, y: lowerBelly.y + v3.y * lowBellyR)
+        let rumpBottom = CGPoint(
+            x: hip.x + vHip.x * (rumpR * 0.70) + tHip.x * (rumpR * 0.74),
+            y: hip.y + vHip.y * (rumpR * 0.70) + tHip.y * (rumpR * 0.74)
+        )
+        let rumpBack = CGPoint(
+            x: hip.x + dHip.x * (rumpR * 0.96) + tHip.x * (rumpR * 0.56),
+            y: hip.y + dHip.y * (rumpR * 0.96) + tHip.y * (rumpR * 0.56)
+        )
+        let backLower = CGPoint(x: lowerBelly.x + d3.x * lowBackR, y: lowerBelly.y + d3.y * lowBackR)
+        let backMid = CGPoint(x: midTorso.x + d2.x * midBackR, y: midTorso.y + d2.y * midBackR)
+        let backUpper = CGPoint(
+            x: shoulder.x + d1.x * upperBackR + lerp(5, 3, s),
+            y: shoulder.y + d1.y * upperBackR - lerp(0, 4, s)
+        )
+
+        var torso = Path()
+        torso.move(to: throat)
+        torso.addCurve(
+            to: bellyMid,
+            control1: CGPoint(
+                x: lerp(throat.x - 4, chestOuter.x, 0.65),
+                y: lerp(throat.y + 8, chestOuter.y, 0.66)
+            ),
+            control2: CGPoint(
+                x: lerp(chestOuter.x, bellyMid.x, 0.50) + v2.x * 2.5 - bellyBulge * 0.12,
+                y: lerp(chestOuter.y, bellyMid.y, 0.56) + v2.y * 2.5
+            )
+        )
+        torso.addCurve(
+            to: bellyLower,
+            control1: CGPoint(
+                x: bellyMid.x + cos(a2) * (l2 * 0.48) + v2.x * (3.5 + bellyBulge * 0.12),
+                y: bellyMid.y + sin(a2) * (l2 * 0.48) + v2.y * (3.5 + bellyBulge * 0.12)
+            ),
+            control2: CGPoint(
+                x: bellyLower.x - cos(a2) * (l2 * 0.42) + v3.x * 2.5,
+                y: bellyLower.y - sin(a2) * (l2 * 0.42) + v3.y * 2.5
+            )
+        )
+        torso.addCurve(
+            to: rumpBottom,
+            control1: CGPoint(
+                x: bellyLower.x + cos(a3) * (l3 * 0.78) + v3.x * 5,
+                y: bellyLower.y + sin(a3) * (l3 * 0.78) + v3.y * 5
+            ),
+            control2: CGPoint(
+                x: rumpBottom.x + vHip.x * 18 - tHip.x * 3,
+                y: rumpBottom.y + vHip.y * 18 - tHip.y * 3
+            )
+        )
+        torso.addCurve(
+            to: rumpBack,
+            control1: CGPoint(
+                x: hip.x + tHip.x * (rumpR * 1.18) + vHip.x * 4,
+                y: hip.y + tHip.y * (rumpR * 1.18) + vHip.y * 4
+            ),
+            control2: CGPoint(
+                x: hip.x + tHip.x * (rumpR * 1.04) + dHip.x * (rumpR * 0.74),
+                y: hip.y + tHip.y * (rumpR * 1.04) + dHip.y * (rumpR * 0.74)
+            )
+        )
+        torso.addCurve(
+            to: backLower,
+            control1: CGPoint(
+                x: rumpBack.x - tHip.x * (l3 * 0.46) + dHip.x * 5,
+                y: rumpBack.y - tHip.y * (l3 * 0.46) + dHip.y * 5
+            ),
+            control2: CGPoint(
+                x: backLower.x + cos(a3) * (l3 * 0.36),
+                y: backLower.y + sin(a3) * (l3 * 0.36)
+            )
+        )
+        torso.addCurve(
+            to: backMid,
+            control1: CGPoint(x: backLower.x - cos(a2) * (l2 * 0.44), y: backLower.y - sin(a2) * (l2 * 0.44)),
+            control2: CGPoint(x: backMid.x + cos(a2) * (l2 * 0.44), y: backMid.y + sin(a2) * (l2 * 0.44))
+        )
+        torso.addCurve(
+            to: backUpper,
+            control1: CGPoint(x: backMid.x - cos(a1) * (l1 * 0.46), y: backMid.y - sin(a1) * (l1 * 0.46)),
+            control2: CGPoint(x: backUpper.x + cos(a1) * (l1 * 0.42), y: backUpper.y + sin(a1) * (l1 * 0.42))
+        )
+        if s > 0.01 {
+            torso.addCurve(
+                to: scruff,
+                control1: CGPoint(
+                    x: lerp(backUpper.x - 10, backUpper.x - 2, s),
+                    y: lerp(backUpper.y, lerp(backUpper.y, scruff.y, 0.42), s)
+                ),
+                control2: CGPoint(
+                    x: lerp(scruff.x + 12, scruff.x + 6, s),
+                    y: scruff.y + lerp(2, 6, s)
+                )
+            )
+            torso.addCurve(
+                to: nape,
+                control1: CGPoint(x: scruff.x - lerp(10, 7, s), y: scruff.y + lerp(1, 2, s)),
+                control2: CGPoint(x: nape.x + 8, y: nape.y - lerp(3, 6, s))
+            )
+        } else {
+            torso.addCurve(
+                to: nape,
+                control1: CGPoint(x: backUpper.x - 18, y: backUpper.y - 1),
+                control2: CGPoint(x: nape.x + 18, y: nape.y - 2)
+            )
+        }
+        torso.addCurve(
+            to: throat,
+            control1: CGPoint(x: headCenter.x + 4, y: headCenter.y + 8),
+            control2: CGPoint(x: throat.x + 10, y: throat.y - 4)
+        )
+        torso.closeSubpath()
+
+        // 4. PURE FORWARD-KINEMATICS LIMBS (anchored to the exact `拎起 · 0件` bone lengths & left/right sockets!).
+        let reach = smoothstep(0.04, 0.96, CGFloat(pose.pawReach)) * (1 - s)
+        let effort = CGFloat(pose.effort) * (1 - s)
+        let aimRad = CGFloat(pose.pawAimY) * 0.24 * effort
+        let grabWave = sin(CGFloat(pose.strainPhase) * 5.2) * 0.08 * smoothstep(0.35, 1.0, effort)
+        let idleBreath = breath * 0.03 * (1 - s) * (1 - effort)
+
+        // 4a. FAR Front Arm (left side of chest, behind torso).
+        // Socket shifts smoothly with belly so a 6-item round belly pushes the left arm gently outward!
+        let ffDockSocket = CGPoint(
+            x: chestOuter.x + 12,
+            y: headCenter.y + h * (0.28 + 0.022 * min(belly, 1))
+        )
+        let ffCarrySocket = CGPoint(
+            x: shoulder.x - 16 - bellyBulge * 0.30,
+            y: shoulder.y + 6
+        )
+        let ffSocket = lerpPoint(ffDockSocket, ffCarrySocket, s)
+
+        // Elbow bends softly when docked idle, unbends smoothly to reach/grab, and relaxes down when lifted!
+        let ffDockA0 = lerp(2.18, lerp(2.86, 3.04, effort), reach) + aimRad * 0.8 + idleBreath
+        let ffDockA1 = lerp(2.96, lerp(3.08, 3.14, effort), reach) + aimRad + grabWave
+        let ffDockA2 = lerp(3.18, lerp(3.16, 3.16, effort), reach) + aimRad
+
+        let ffBellyOut = belly * 0.14
+        let ffCarryA0 = 2.33 + ffBellyOut + frontSwingRad * 0.70
+        let ffCarryA1 = 1.89 + ffBellyOut * 0.45 + frontSwingRad * 1.05
+        let ffCarryA2 = 1.50 - ffBellyOut * 0.20 + frontSwingRad * 1.25
+
+        let farFrontLeg = VoidCatLimb.fromFK(
+            socket: ffSocket,
+            lengths: farFrontLengths,
+            angles: (
+                lerp(ffDockA0, ffCarryA0, s),
+                lerp(ffDockA1, ffCarryA1, s),
+                lerp(ffDockA2, ffCarryA2, s)
+            ),
+            rootHalfWidth: 8.8,
+            midHalfWidth: 7.6,
+            ankleHalfWidth: 6.4,
+            pawHalfWidth: 7.4,
+            pawTipStretch: 1.05,
+            leftStrokeStartT: 0.08,
+            rightStrokeStartT: 0.08,
+            effort: effort,
+            detailVisibility: 1.0,
+            blackInteriorRim: 0,
+            visibility: 1.0,
+            isFar: true,
+            sockStartT: 0.72,
+            stripeCount: 2
+        )
+
+        // 4b. NEAR Front Arm (right/near orange shoulder — cream chest glows cleanly BETWEEN left & right arms!).
+        let nfDockSocket = CGPoint(
+            x: shoulder.x + 12,
+            y: shoulder.y + 8 + belly * 3
+        )
+        let nfCarrySocket = CGPoint(
+            x: shoulder.x + 13 + bellyBulge * 0.08,
+            y: shoulder.y + 8
+        )
+        let nfSocket = lerpPoint(nfDockSocket, nfCarrySocket, s)
+
+        let nfDockA0 = lerp(1.78, lerp(2.38, 2.66, effort), reach) + aimRad * 0.75 - idleBreath
+        let nfDockA1 = lerp(2.68, lerp(2.96, 3.08, effort), reach) + aimRad * 0.90 + grabWave * 0.8
+        let nfDockA2 = lerp(3.10, lerp(3.14, 3.16, effort), reach) + aimRad
+
+        let nfBellyOut = belly * 0.08
+        let nfCarryA0 = 1.47 - nfBellyOut + frontSwingRad * 0.70
+        let nfCarryA1 = 1.84 - nfBellyOut * 0.30 + frontSwingRad * 1.05
+        let nfCarryA2 = 2.03 + frontSwingRad * 1.25
+
+        let nearFrontLeg = VoidCatLimb.fromFK(
+            socket: nfSocket,
+            lengths: nearFrontLengths,
+            angles: (
+                lerp(nfDockA0, nfCarryA0, s),
+                lerp(nfDockA1, nfCarryA1, s),
+                lerp(nfDockA2, nfCarryA2, s)
+            ),
+            rootHalfWidth: lerp(10.0, 10.6, s),
+            midHalfWidth: lerp(8.0, 8.4, s),
+            ankleHalfWidth: lerp(6.6, 6.8, s),
+            pawHalfWidth: lerp(7.8, 7.8, s),
+            pawTipStretch: 1.05,
+            leftStrokeStartT: lerp(0.24, 0.16, s),
+            rightStrokeStartT: lerp(0.18, 0.38, s),
+            effort: effort,
+            detailVisibility: 1.0,
+            blackInteriorRim: lerp(0.42, 0.62, s),
+            visibility: 1.0,
+            isFar: false,
+            sockStartT: 0.72,
+            stripeCount: 2
+        )
+
+        // 4c. FAR Hind Leg (left/far hip, behind torso — aligned right beneath far front arm!).
+        let fhDockSocket = CGPoint(x: hip.x - 4, y: hip.y + 8 + belly * 4)
+        let fhCarrySocket = CGPoint(x: hip.x - 12 - bellyBulge * 0.24, y: hip.y - 10)
+        let fhSocket = lerpPoint(fhDockSocket, fhCarrySocket, s)
+
+        let fhCarryA0 = 1.96 + belly * 0.08 + hindSwingRad * 0.75
+        let fhCarryA1 = 1.63 + hindSwingRad * 1.05
+        let fhCarryA2 = 1.71 + hindSwingRad * 1.25
+
+        let farHindLeg = VoidCatLimb.fromFK(
+            socket: fhSocket,
+            lengths: farHindLengths,
+            angles: (
+                lerp(2.26, fhCarryA0, s),
+                lerp(2.74, fhCarryA1, s),
+                lerp(3.10, fhCarryA2, s)
+            ),
+            rootHalfWidth: 12.0,
+            midHalfWidth: 9.0,
+            ankleHalfWidth: 6.6,
+            pawHalfWidth: 7.7,
+            pawTipStretch: 1.08,
+            leftStrokeStartT: 0.08,
+            rightStrokeStartT: 0.08,
+            effort: 0,
+            detailVisibility: smoothstep(0.18, 0.45, s),
+            blackInteriorRim: 0,
+            visibility: smoothstep(0.05, 0.30, s),
+            isFar: true,
+            sockStartT: 0.74,
+            stripeCount: 1
+        )
+
+        // 4d. NEAR Hind Leg (right/near plush orange haunch — aligned right beneath near front arm!).
+        let nhDockSocket = CGPoint(x: hip.x + 12, y: hip.y + 6 + belly * 4)
+        let nhCarrySocket = CGPoint(x: hip.x + 12, y: hip.y - 16)
+        let nhSocket = lerpPoint(nhDockSocket, nhCarrySocket, s)
+
+        let nhCarryA0 = 1.53 + hindSwingRad * 0.75
+        let nhCarryA1 = 1.66 + hindSwingRad * 1.05
+        let nhCarryA2 = 1.80 + hindSwingRad * 1.25
+
+        let nearHindLeg = VoidCatLimb.fromFK(
+            socket: nhSocket,
+            lengths: nearHindLengths,
+            angles: (
+                lerp(2.08, nhCarryA0, s),
+                lerp(2.62, nhCarryA1, s),
+                lerp(3.10, nhCarryA2, s)
+            ),
+            rootHalfWidth: lerp(13.2, 15.0, s),
+            midHalfWidth: lerp(9.4, 10.6, s),
+            ankleHalfWidth: lerp(6.8, 7.2, s),
+            pawHalfWidth: lerp(8.0, 8.3, s),
+            pawTipStretch: 1.08,
+            leftStrokeStartT: lerp(0.30, 0.18, s),
+            rightStrokeStartT: lerp(0.42, 0.50, s),
+            effort: 0,
+            detailVisibility: smoothstep(0.18, 0.45, s),
+            blackInteriorRim: lerp(0.0, 0.38, s),
+            visibility: 1.0,
+            isFar: false,
+            sockStartT: 0.74,
+            stripeCount: 1
+        )
+
+        // 5. Soft, Plump, FK-driven Tail (rooted genuinely inside rear rump, cascading follow-through!).
+        let tailRoot = CGPoint(
+            x: hip.x + dHip.x * 16 + tHip.x * 12,
+            y: hip.y + dHip.y * 16 + tHip.y * 12
+        )
+        let tailDockC1 = CGPoint(x: hip.x + 54, y: hip.y + 12)
+        let tailDockC2 = CGPoint(x: hip.x + 48 + sway * 0.08, y: hip.y + 56 + belly * 6)
+        let tailDockTip = CGPoint(x: hip.x + 14 + sway * 0.14, y: hip.y + 54 + belly * 6)
+
+        let tailBaseSweepX = -sin(tailSwingRad) * 24 * s
+        let tailCarryC1 = CGPoint(x: tailRoot.x + 38 + tailBaseSweepX * 0.42, y: tailRoot.y + 14)
+        let tailCarryC2 = CGPoint(x: tailRoot.x + 50 + tailBaseSweepX * 1.10 + sway * 0.10, y: tailRoot.y + 58)
+        let tailCarryTip = CGPoint(x: tailRoot.x + 22 + tailBaseSweepX * 1.65 + sway * 0.16, y: tailRoot.y + 72)
+
+        return VoidCatBodySkeleton(
+            shoulder: shoulder,
+            midTorso: midTorso,
+            lowerBelly: lowerBelly,
+            hip: hip,
+            scruff: scruff,
+            headCenter: headCenter,
+            headAngleDeg: headAngleDeg,
+            throat: throat,
+            nape: nape,
+            chestOuter: chestOuter,
+            bellyMid: bellyMid,
+            bellyLower: bellyLower,
+            rumpBottom: rumpBottom,
+            rumpBack: rumpBack,
+            backLower: backLower,
+            backMid: backMid,
+            backUpper: backUpper,
+            torsoPath: torso,
+            farFrontLeg: farFrontLeg,
+            nearFrontLeg: nearFrontLeg,
+            farHindLeg: farHindLeg,
+            nearHindLeg: nearHindLeg,
+            tailRoot: tailRoot,
+            tailC1: lerpPoint(tailDockC1, tailCarryC1, s),
+            tailC2: lerpPoint(tailDockC2, tailCarryC2, s),
+            tailTip: lerpPoint(tailDockTip, tailCarryTip, s),
+            carry: s,
+            belly: belly
+        )
+    }
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
+        a + (b - a) * t
+    }
+
+    private static func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        CGPoint(x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t))
+    }
+
+    private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+}
+
+/// Unified renderer for BOTH classic-black and orange-tabby skins from one `VoidCatBodySkeleton`.
+/// Invariant layer order from 0% docked to 100% lifted:
+/// Tail → Far Hind → Far Front → Torso → Near Hind → Near Front → Head!
+enum VoidCatFullBodyArtist {
+    static func draw(
+        pose: VoidCatPose,
+        in ctx: inout GraphicsContext,
+        anchor: CGPoint,
+        alignToScruff: Bool = true,
+        showDockedRestLimb: Bool = true
+    ) {
+        let skel = VoidCatBodySkeleton.build(pose: pose)
+        let origin = alignToScruff ? skel.scruff : skel.headCenter
+
+        var g = ctx
+        g.translateBy(x: anchor.x - origin.x, y: anchor.y - origin.y)
+
+        let orange = pose.catStyle == .orangeTabby
+
+        // 1. Tail behind torso.
+        drawTail(skel: skel, orange: orange, in: g)
+
+        // 2. Far limbs behind torso (left side of chest & lower belly).
+        if skel.farHindLeg.visibility > 0.02 {
+            drawLimb(skel.farHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+        }
+        if skel.farFrontLeg.visibility > 0.02 {
+            drawLimb(skel.farFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+        }
+
+        // 3. Unified torso.
+        drawTorso(skel: skel, orange: orange, in: g)
+
+        // 4. Near limbs on viewer-facing near shoulder & haunch.
+        drawLimb(skel.nearHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+        if skel.nearFrontLeg.visibility > 0.02 {
+            drawLimb(skel.nearFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+        }
+
+        // 5. Beloved original head, face, whiskers & mouth VFX (with live suction / strain tremble!).
+        let w = VoidCatBodySkeleton.refW
+        let h = VoidCatBodySkeleton.refH
+        let inhalePower = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen))
+        let strainPower = smoothstep(0.45, 1.0, CGFloat(pose.effort))
+        let trembleX = sin(CGFloat(pose.vortexAngle) * 0.35) * 1.15 * inhalePower
+            + sin(CGFloat(pose.strainPhase) * 26.0) * 0.95 * strainPower
+        let trembleY = cos(CGFloat(pose.vortexAngle) * 0.52) * 0.85 * inhalePower
+            + cos(CGFloat(pose.strainPhase) * 31.0) * 0.70 * strainPower
+
+        var headCtx = g
+        let neckPivot = CGPoint(x: skel.headCenter.x + w * 0.04, y: skel.headCenter.y + h * 0.11)
+        headCtx.translateBy(x: neckPivot.x + trembleX, y: neckPivot.y + trembleY)
+        headCtx.rotate(by: .degrees(skel.headAngleDeg))
+        headCtx.translateBy(x: -neckPivot.x, y: -neckPivot.y)
+
+        var headPose = pose
+        if skel.carry > 0.05 {
+            headPose.earPerk = min(pose.earPerk, Double(-0.22 * skel.carry))
+        }
+
+        var whiskerPaw: Path? = nil
+        if !orange {
+            let mapping = g.transform.concatenating(headCtx.transform.inverted())
+            var combined = Path()
+            combined.addPath(skel.nearFrontLeg.silhouettePath.applying(mapping))
+            combined.addPath(skel.farFrontLeg.silhouettePath.applying(mapping))
+            whiskerPaw = combined
+        }
+
+        VoidCatArtist.drawHead(
+            pose: headPose,
+            in: headCtx,
+            w: w,
+            h: h,
+            headCenter: skel.headCenter,
+            sit: max(CGFloat(pose.emerge), skel.carry),
+            whiskerPaw: whiskerPaw
+        )
+        VoidCatArtist.drawMouthAndSuctionVFX(
+            pose: headPose,
+            in: g,
+            headCtx: headCtx,
+            w: w,
+            h: h,
+            headCenter: skel.headCenter
+        )
+    }
+
+    // MARK: - Torso
+
+    private static func drawTorso(
+        skel: VoidCatBodySkeleton,
+        orange: Bool,
+        in ctx: GraphicsContext
+    ) {
+        let body = skel.torsoPath
+        if !orange {
+            ctx.fill(body, with: .color(.black))
+            return
+        }
+
+        ctx.fill(body, with: .color(OrangeTabby.fur))
+
+        var clipped = ctx
+        clipped.clip(to: body)
+
+        // Spine-anchored dorsal & flank tabby stripes.
+        let dorsalStations: [(CGPoint, CGPoint, CGFloat, CGFloat)] = [
+            (skel.backUpper, skel.shoulder, 0.54, 11.0),
+            (lerpPoint(skel.backUpper, skel.backMid, 0.52), lerpPoint(skel.shoulder, skel.midTorso, 0.52), 0.70, 12.2),
+            (skel.backMid, skel.midTorso, 0.62, 12.0),
+            (lerpPoint(skel.backMid, skel.backLower, 0.52), lerpPoint(skel.midTorso, skel.lowerBelly, 0.52), 0.72, 12.2),
+            (skel.backLower, skel.lowerBelly, 0.58, 11.5),
+            (lerpPoint(skel.backLower, skel.rumpBack, 0.55), skel.hip, 0.50, 10.5),
+        ]
+        for (idx, (outer, inner, depth, width)) in dorsalStations.enumerated() {
+            let dirX = inner.x - outer.x
+            let dirY = inner.y - outer.y
+            let root = CGPoint(x: outer.x - dirX * 0.14, y: outer.y - dirY * 0.14)
+            let tip = CGPoint(x: outer.x + dirX * depth, y: outer.y + dirY * depth)
+            let bend: CGFloat = idx % 2 == 0 ? 3.2 : -2.2
+            let mark = VoidCatArtist.tabbyMark(from: root, to: tip, width: width, bend: bend)
+            clipped.fill(mark, with: .color(OrangeTabby.stripe))
+        }
+
+        let flankStations: [(CGPoint, CGPoint, CGFloat)] = [
+            (lerpPoint(skel.midTorso, skel.backMid, 0.35), lerpPoint(skel.midTorso, skel.bellyMid, 0.22), 8.6),
+            (lerpPoint(skel.lowerBelly, skel.backLower, 0.35), lerpPoint(skel.lowerBelly, skel.bellyLower, 0.25), 9.0),
+        ]
+        for (start, end, width) in flankStations {
+            let mark = VoidCatArtist.tabbyMark(from: start, to: end, width: width, bend: 1.8)
+            clipped.fill(mark, with: .color(OrangeTabby.stripe.opacity(0.88)))
+        }
+
+        // Spine-anchored cream chest bib & soft rounded cream belly (smooth U-rounded bottom, no sharp V!).
+        let bellyWidthFactor: CGFloat = 0.45 + 0.18 * min(skel.belly, 1.2)
+        let innerChest = lerpPoint(skel.chestOuter, skel.shoulder, bellyWidthFactor)
+        let innerMid = lerpPoint(skel.bellyMid, skel.midTorso, bellyWidthFactor + 0.08)
+        let innerLow = lerpPoint(skel.bellyLower, skel.lowerBelly, bellyWidthFactor + 0.06)
+        let creamBottom = lerpPoint(skel.bellyLower, skel.rumpBottom, 0.56)
+
+        let outLow = CGPoint(
+            x: skel.bellyLower.x + (skel.bellyLower.x - skel.lowerBelly.x) * 0.45,
+            y: skel.bellyLower.y + (skel.bellyLower.y - skel.lowerBelly.y) * 0.45
+        )
+        let outMid = CGPoint(
+            x: skel.bellyMid.x + (skel.bellyMid.x - skel.midTorso.x) * 0.45,
+            y: skel.bellyMid.y + (skel.bellyMid.y - skel.midTorso.y) * 0.45
+        )
+        let outChest = CGPoint(
+            x: skel.chestOuter.x + (skel.chestOuter.x - skel.shoulder.x) * 0.45,
+            y: skel.chestOuter.y + (skel.chestOuter.y - skel.shoulder.y) * 0.45
+        )
+
+        var cream = Path()
+        cream.move(to: CGPoint(x: skel.throat.x - 10, y: skel.throat.y - 6))
+        cream.addLine(to: CGPoint(x: skel.headCenter.x + 14, y: skel.throat.y - 6))
+        cream.addCurve(
+            to: innerMid,
+            control1: CGPoint(x: innerChest.x + 6, y: innerChest.y - 8),
+            control2: CGPoint(x: innerMid.x + 10, y: lerp(innerChest.y, innerMid.y, 0.55))
+        )
+        cream.addCurve(
+            to: innerLow,
+            control1: CGPoint(x: lerp(innerMid.x, innerLow.x, 0.45) + 7, y: lerp(innerMid.y, innerLow.y, 0.45)),
+            control2: CGPoint(x: innerLow.x + 5, y: lerp(innerMid.y, innerLow.y, 0.85))
+        )
+        // Soft rounded U-bottom curving smoothly out past the lower belly edge (clipped cleanly by torso).
+        cream.addCurve(
+            to: outLow,
+            control1: CGPoint(x: lerp(innerLow.x, creamBottom.x, 0.65), y: lerp(innerLow.y, creamBottom.y, 0.92) + 8),
+            control2: CGPoint(x: lerp(creamBottom.x, outLow.x, 0.55), y: lerp(creamBottom.y, outLow.y, 0.72) + 8)
+        )
+        cream.addLine(to: outMid)
+        cream.addLine(to: outChest)
+        cream.closeSubpath()
+        clipped.fill(cream, with: .color(OrangeTabby.cream))
+
+        ctx.stroke(
+            body,
+            with: .color(OrangeTabby.ink),
+            style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+        )
+    }
+
+    // MARK: - Unified Seamless Limbs
+
+    private static func drawLimb(
+        _ limb: VoidCatLimb,
+        orange: Bool,
+        torsoPath: Path,
+        in ctx: GraphicsContext
+    ) {
+        let shape = limb.silhouettePath
+
+        if !orange {
+            ctx.fill(shape, with: .color(.black))
+            if !limb.isFar && limb.blackInteriorRim > 0.02 {
+                var innerRim = ctx
+                innerRim.clip(to: torsoPath)
+                innerRim.stroke(
+                    limb.openContourPath(
+                        leftStart: max(0.32, limb.leftStrokeStartT + 0.14),
+                        rightStart: max(0.46, limb.rightStrokeStartT + 0.10)
+                    ),
+                    with: .color(Color(red: 0.94, green: 0.94, blue: 0.92).opacity(Double(0.34 * limb.blackInteriorRim))),
+                    style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
+                )
+            }
+            drawBlackPawDetails(limb, in: ctx)
+            return
+        }
+
+        ctx.fill(shape, with: .color(OrangeTabby.fur))
+
+        var limbClip = ctx
+        limbClip.clip(to: shape)
+
+        let stripeStops: [(CGFloat, CGFloat)] = limb.stripeCount >= 2
+            ? [(0.36, 0.54), (0.58, 0.46)]
+            : [(0.42, 0.46)]
+        for (t, depth) in stripeStops {
+            let c = limb.center(t)
+            let n = limb.normal(t)
+            let hw = limb.halfWidth(t)
+            let side: CGFloat = abs(limb.tangent(t).y) > abs(limb.tangent(t).x) ? -1 : 1
+            let root = CGPoint(x: c.x + side * n.x * (hw + 1.5), y: c.y + side * n.y * (hw + 1.5))
+            let tip = CGPoint(x: c.x + side * n.x * hw * (1 - 2 * depth), y: c.y + side * n.y * hw * (1 - 2 * depth))
+            let mark = VoidCatArtist.tabbyMark(from: root, to: tip, width: 4.2, bend: -0.6)
+            limbClip.fill(mark, with: .color(OrangeTabby.stripe.opacity(0.92)))
+        }
+
+        limbClip.fill(limb.sockPath, with: .color(OrangeTabby.cream))
+        drawOrangePawDetails(limb, in: limbClip)
+
+        if limb.isFar {
+            limbClip.fill(shape, with: .color(OrangeTabby.stripe.opacity(0.15)))
+        }
+
+        let outlineStyle = StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+        if limb.isFar {
+            ctx.stroke(shape, with: .color(OrangeTabby.ink), style: outlineStyle)
+        } else {
+            ctx.stroke(limb.openContourPath(), with: .color(OrangeTabby.ink), style: outlineStyle)
+        }
+    }
+
+    private static func drawBlackPawDetails(_ limb: VoidCatLimb, in ctx: GraphicsContext) {
+        let vis = limb.detailVisibility
+        guard vis > 0.05 else { return }
+        let angle = limb.tipAngle
+        let r = limb.pawHalfWidth
+        let tipBase = limb.p3
+
+        var local = ctx
+        local.clip(to: limb.silhouettePath)
+        local.translateBy(x: tipBase.x, y: tipBase.y)
+        local.rotate(by: .radians(Double(angle)))
+
+        let palm = smoothstep(0.26, 0.40, limb.effort)
+        let toeFade = 1 - palm
+
+        if toeFade > 0.02 {
+            var toes = Path()
+            let tipX = r * limb.pawTipStretch * 0.90
+            let innerX = r * 0.24
+            toes.move(to: CGPoint(x: tipX, y: -r * 0.34))
+            toes.addQuadCurve(
+                to: CGPoint(x: innerX, y: -r * 0.26),
+                control: CGPoint(x: (tipX + innerX) * 0.5, y: -r * 0.36)
+            )
+            toes.move(to: CGPoint(x: tipX, y: r * 0.34))
+            toes.addQuadCurve(
+                to: CGPoint(x: innerX, y: r * 0.26),
+                control: CGPoint(x: (tipX + innerX) * 0.5, y: r * 0.36)
+            )
+            local.stroke(
+                toes,
+                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92).opacity(Double(0.74 * toeFade * vis * (limb.isFar ? 0.68 : 1.0)))),
+                style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
+            )
+        }
+
+        if palm > 0.02 {
+            let color = Color(red: 0.91, green: 0.66, blue: 0.68).opacity(Double(0.94 * palm))
+            local.fill(
+                Path(ellipseIn: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68)),
+                with: .color(color)
+            )
+            for (ox, oy) in [(CGFloat(0.42), CGFloat(-0.42)), (CGFloat(0.60), CGFloat(0.0)), (CGFloat(0.42), CGFloat(0.42))] {
+                let tr = r * 0.19
+                local.fill(
+                    Path(ellipseIn: CGRect(x: ox * r - tr, y: oy * r - tr, width: tr * 2, height: tr * 2)),
+                    with: .color(color)
+                )
+            }
+        }
+    }
+
+    private static func drawOrangePawDetails(_ limb: VoidCatLimb, in ctx: GraphicsContext) {
+        let angle = limb.tipAngle
+        let r = limb.pawHalfWidth
+        let tipBase = limb.p3
+
+        var local = ctx
+        local.translateBy(x: tipBase.x, y: tipBase.y)
+        local.rotate(by: .radians(Double(angle)))
+
+        if limb.effort > 0.18 {
+            let color = OrangeTabby.nose.opacity(0.88)
+            local.fill(
+                Path(ellipseIn: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68)),
+                with: .color(color)
+            )
+            for (ox, oy) in [(CGFloat(0.42), CGFloat(-0.42)), (CGFloat(0.60), CGFloat(0.0)), (CGFloat(0.42), CGFloat(0.42))] {
+                let tr = r * 0.18
+                local.fill(
+                    Path(ellipseIn: CGRect(x: ox * r - tr, y: oy * r - tr, width: tr * 2, height: tr * 2)),
+                    with: .color(color)
+                )
+            }
+        } else {
+            var toes = Path()
+            let tipX = r * limb.pawTipStretch * 0.92
+            let innerX = r * 0.34
+            for side in [CGFloat(-1), CGFloat(1)] {
+                toes.move(to: CGPoint(x: tipX, y: side * r * 0.32))
+                toes.addLine(to: CGPoint(x: innerX, y: side * r * 0.24))
+            }
+            local.stroke(
+                toes,
+                with: .color(OrangeTabby.ink.opacity(0.72)),
+                style: StrokeStyle(lineWidth: 1.05, lineCap: .round)
+            )
+        }
+    }
+
+    // MARK: - Tail
+
+    private static func drawTail(skel: VoidCatBodySkeleton, orange: Bool, in ctx: GraphicsContext) {
+        let root = skel.tailRoot
+        let c1 = skel.tailC1
+        let c2 = skel.tailC2
+        let tip = skel.tailTip
+
+        var path = Path()
+        path.move(to: root)
+        path.addCurve(to: tip, control1: c1, control2: c2)
+
+        let tailWidth: CGFloat = 13.5
+        let round = StrokeStyle(lineWidth: tailWidth, lineCap: .round, lineJoin: .round)
+
+        if !orange {
+            ctx.stroke(path, with: .color(.black), style: round)
+            return
+        }
+
+        ctx.stroke(
+            path,
+            with: .color(OrangeTabby.ink),
+            style: StrokeStyle(lineWidth: tailWidth + 3.6, lineCap: .round, lineJoin: .round)
+        )
+        ctx.stroke(path, with: .color(OrangeTabby.fur), style: round)
+
+        let outline = path.strokedPath(round)
+        var clipped = ctx
+        clipped.clip(to: outline)
+
+        for t in [CGFloat(0.28), CGFloat(0.46), CGFloat(0.64)] {
+            let pt = cubic(root, c1, c2, tip, t)
+            let ahead = cubic(root, c1, c2, tip, min(1, t + 0.02))
+            let behind = cubic(root, c1, c2, tip, max(0, t - 0.02))
+            var tx = ahead.x - behind.x
+            var ty = ahead.y - behind.y
+            let len = max(0.001, hypot(tx, ty))
+            tx /= len
+            ty /= len
+            let nx = -ty
+            let ny = tx
+            let reach = tailWidth * 0.72
+            var band = Path()
+            band.move(to: CGPoint(x: pt.x + nx * reach, y: pt.y + ny * reach))
+            band.addLine(to: CGPoint(x: pt.x - nx * reach, y: pt.y - ny * reach))
+            clipped.stroke(
+                band,
+                with: .color(OrangeTabby.stripe),
+                style: StrokeStyle(lineWidth: 3.4, lineCap: .butt, lineJoin: .round)
+            )
+        }
+
+        let tipStart: CGFloat = 0.82
+        let tipRoot = cubic(root, c1, c2, tip, tipStart)
+        let tipC1 = cubic(root, c1, c2, tip, tipStart + 0.06)
+        var tipPath = Path()
+        tipPath.move(to: tipRoot)
+        tipPath.addCurve(to: tip, control1: tipC1, control2: tip)
+        clipped.stroke(tipPath, with: .color(OrangeTabby.cream), style: round)
+    }
+
+    // MARK: - Math helpers
+
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
+        a + (b - a) * t
+    }
+
+    private static func lerpPoint(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+        CGPoint(x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t))
+    }
+
+    private static func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = max(0, min(1, (x - edge0) / max(0.0001, edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+
+    private static func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, _ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let x = u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x
+        let y = u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y
+        return CGPoint(x: x, y: y)
+    }
+}

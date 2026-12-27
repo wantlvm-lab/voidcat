@@ -169,8 +169,8 @@ struct EdgeShelfRootView: View {
                 mascotInteractiveZone
                     .zIndex(5)
                     .frame(
-                        width: carried ? ScruffCarryLayout.canvasWidth : OrbitLayout.catSlotWidth,
-                        height: carried ? ScruffCarryLayout.canvasHeight : OrbitLayout.catSlotHeight
+                        width: carried ? VoidCatCarryLayout.canvasWidth : OrbitLayout.catSlotWidth,
+                        height: carried ? VoidCatCarryLayout.canvasHeight : OrbitLayout.catSlotHeight
                     )
                     .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - catCenter.x }
                     .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
@@ -292,7 +292,10 @@ struct EdgeShelfRootView: View {
             catStyle: store.settings.catStyle,
             carried: store.isCarried
         )
-        .frame(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight)
+        .frame(
+            width: store.isCarried ? VoidCatCarryLayout.canvasWidth : VoidCatMascotView.slotWidth,
+            height: store.isCarried ? VoidCatCarryLayout.canvasHeight : VoidCatMascotView.slotHeight
+        )
         .fixedSize()
         .contentShape(Rectangle())
         .gesture(

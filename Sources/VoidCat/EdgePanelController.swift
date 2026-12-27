@@ -835,6 +835,12 @@ final class EdgePanelController {
         CatPointerTracker.panelFrame = panel.frame
     }
 
+    private var dragSessionActive = false
+    private var dragStartEdge: VoidEdgeSide = .left
+    private var dragStartMouse: NSPoint = .zero
+    private var dragStartScruffScreen: NSPoint = .zero
+    private var dragDockedCanvasScruffY: CGFloat = 195
+    private var dragMaxCarry: Double = 0
     private var lastCarryMouse: NSPoint?
     private var lastCarryTime: TimeInterval = 0
     private var carryReleaseWork: DispatchWorkItem?
@@ -845,137 +851,231 @@ final class EdgePanelController {
         carryReleaseWork?.cancel()
         carryReleaseWork = nil
 
-        if CatPointerTracker.carryActive {
-            followScruffWithCursor()
-            return
+        if !dragSessionActive {
+            beginUnifiedDrag(in: visible)
         }
-
-        var frame = panel.frame
-        let anchorHalf = max(expandedHeight, compactHeight) / 2.0
-        let newCenterY = min(
-            max(frame.midY + delta.height, visible.minY + 12 + anchorHalf),
-            visible.maxY - anchorHalf - 12
-        )
-        let newX = min(
-            max(frame.origin.x + delta.width, visible.minX),
-            visible.maxX - frame.width
-        )
-        frame.origin.x = newX
-        frame.origin.y = newCenterY - frame.height / 2.0
-        panel.setFrame(frame, display: true)
-        CatPointerTracker.panelFrame = panel.frame
-
-        let detached: Bool
-        if store.settings.edgeSide == .left {
-            detached = frame.minX > visible.minX + 16
-        } else {
-            detached = frame.maxX < visible.maxX - 16
-        }
-        if detached {
-            beginScruffCarry()
-        }
+        updateUnifiedDrag(in: visible)
     }
 
-    private func beginScruffCarry() {
-        CatPointerTracker.carryActive = true
+    private func beginUnifiedDrag(in visible: NSRect) {
+        dragSessionActive = true
+        dragStartEdge = store.settings.edgeSide
+        dragMaxCarry = 0
+
+        let mouse = NSEvent.mouseLocation
+        dragStartMouse = mouse
+
+        // Compute the cat's exact on-screen scruff coordinate in the current docked frame
+        // so expanding to the 420×420 drag canvas produces a 0.0pt jump.
+        var dockedPose = CatPointerTracker.currentPose
+        dockedPose.carry = 0
+        let slotHead = VoidCatArtist.dockedHeadPoint(pose: dockedPose)
+        let skel0 = VoidCatBodySkeleton.build(pose: dockedPose)
+        let slotScruff = CGPoint(
+            x: slotHead.x + (skel0.scruff.x - skel0.headCenter.x),
+            y: slotHead.y + (skel0.scruff.y - skel0.headCenter.y)
+        )
+        let scruffInsetFromEdge = CatPointerTracker.slotWidth - slotScruff.x
+        let catCenterY = panel.frame.midY
+        let scruffScreenX: CGFloat = dragStartEdge == .right
+            ? (visible.maxX - scruffInsetFromEdge)
+            : (visible.minX + scruffInsetFromEdge)
+        let scruffScreenY: CGFloat = catCenterY + CatPointerTracker.slotHeight / 2.0 - slotScruff.y
+        dragStartScruffScreen = NSPoint(x: scruffScreenX, y: scruffScreenY)
+
+        let panelW = VoidCatCarryLayout.panelWidth
+        let panelH = VoidCatCarryLayout.panelHeight
+        let panelX = dragStartEdge == .right ? (visible.maxX - panelW) : visible.minX
+        let panelY = catCenterY - panelH / 2.0
+        let canonicalScruffX = panelW - scruffInsetFromEdge
+        let canonicalScruffY = (panelH - CatPointerTracker.slotHeight) / 2.0 + slotScruff.y
+        dragDockedCanvasScruffY = canonicalScruffY
+
+        CatPointerTracker.carryCanvasScruff = CGPoint(x: canonicalScruffX, y: canonicalScruffY)
+        CatPointerTracker.carryTarget = 0
         CatPointerTracker.carryVelocityX = 0
+        CatPointerTracker.carryVelocityY = 0
         CatPointerTracker.carryVelocityTime = Date().timeIntervalSinceReferenceDate
-        lastCarryMouse = NSEvent.mouseLocation
+        CatPointerTracker.carryActive = true
+        lastCarryMouse = mouse
         lastCarryTime = Date().timeIntervalSinceReferenceDate
         if !store.isCarried { store.isCarried = true }
-        followScruffWithCursor()
-    }
 
-    private func followScruffWithCursor() {
-        let mouse = NSEvent.mouseLocation
-        let now = Date().timeIntervalSinceReferenceDate
-        if let last = lastCarryMouse {
-            let dt = max(1.0 / 120.0, now - lastCarryTime)
-            let vx = (mouse.x - last.x) / CGFloat(dt)
-            CatPointerTracker.carryVelocityX = CatPointerTracker.carryVelocityX * 0.55 + vx * 0.45
-            CatPointerTracker.carryVelocityTime = now
-        }
-        lastCarryMouse = mouse
-        lastCarryTime = now
-
-        let width = ScruffCarryLayout.panelWidth
-        let height = ScruffCarryLayout.panelHeight
-        let scruff = ScruffCarryLayout.scruff
-        let origin = NSPoint(
-            x: mouse.x - scruff.x,
-            y: mouse.y + scruff.y - height
-        )
-        let frame = NSRect(origin: origin, size: NSSize(width: width, height: height))
+        let frame = NSRect(x: panelX, y: panelY, width: panelW, height: panelH)
         panel.setFrame(frame, display: true)
         hostingView.frame = dropContainer.bounds
         CatPointerTracker.panelFrame = panel.frame
     }
 
-
-    private func finishScruffCarryAndSnap() {
-        CatPointerTracker.carryActive = false
-        CatPointerTracker.carryVelocityX = 0
-        lastCarryMouse = nil
-        carryReleaseWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.carryReleaseWork = nil
-            self.store.isCarried = false
-            self.snapCarriedCatToNearestEdge()
+    private func updateUnifiedDrag(in visible: NSRect) {
+        let mouse = NSEvent.mouseLocation
+        let now = Date().timeIntervalSinceReferenceDate
+        if let last = lastCarryMouse {
+            let dt = max(1.0 / 120.0, now - lastCarryTime)
+            let vx = (mouse.x - last.x) / CGFloat(dt)
+            let vy = (mouse.y - last.y) / CGFloat(dt)
+            CatPointerTracker.carryVelocityX = CatPointerTracker.carryVelocityX * 0.55 + vx * 0.45
+            CatPointerTracker.carryVelocityY = CatPointerTracker.carryVelocityY * 0.55 + vy * 0.45
+            CatPointerTracker.carryVelocityTime = now
         }
-        carryReleaseWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
+        lastCarryMouse = mouse
+        lastCarryTime = now
+
+        let pullDeltaX: CGFloat = dragStartEdge == .left
+            ? max(0, mouse.x - dragStartMouse.x)
+            : max(0, dragStartMouse.x - mouse.x)
+        // Small 10pt deadzone lets users slide the cat vertically along the edge without pulling it off;
+        // pulling further continuously ramps carry 0 → 1 as the full body emerges from behind the bezel!
+        let carryT = min(1.0, max(0.0, Double((pullDeltaX - 10.0) / 112.0)))
+        dragMaxCarry = max(dragMaxCarry, carryT)
+        CatPointerTracker.carryTarget = carryT
+
+        // Smoothly ease cursor grab offset down to 0 so by full lift the cursor pinches right on the scruff.
+        let smoothCarry = carryT * carryT * (3.0 - 2.0 * carryT)
+        let offsetKeep = CGFloat(1.0 - smoothCarry)
+        let grabOffsetX = dragStartMouse.x - dragStartScruffScreen.x
+        let grabOffsetY = dragStartMouse.y - dragStartScruffScreen.y
+
+        var desiredX = mouse.x - grabOffsetX * offsetKeep
+        var desiredY = mouse.y - grabOffsetY * offsetKeep
+
+        // Never push the cat deeper behind its starting screen edge than its docked rest position.
+        if dragStartEdge == .right {
+            desiredX = min(desiredX, dragStartScruffScreen.x)
+        } else {
+            desiredX = max(desiredX, dragStartScruffScreen.x)
+        }
+
+        let anchorHalf = max(expandedHeight, compactHeight) / 2.0
+        if carryT < 0.05 {
+            desiredY = min(
+                max(desiredY, visible.minY + 12 + anchorHalf),
+                visible.maxY - anchorHalf - 12
+            )
+        }
+
+        let panelW = VoidCatCarryLayout.panelWidth
+        let panelH = VoidCatCarryLayout.panelHeight
+        let centerScruffX = VoidCatCarryLayout.scruff.x
+
+        let inward: CGFloat = dragStartEdge == .right
+            ? max(0, visible.maxX - desiredX)
+            : max(0, desiredX - visible.minX)
+
+        let panelX: CGFloat
+        let canvasScruffX: CGFloat
+        if inward < centerScruffX {
+            // Keep panel flush against the screen edge while pulling out so the unpulled hind half clips cleanly.
+            panelX = dragStartEdge == .right ? (visible.maxX - panelW) : visible.minX
+            canvasScruffX = panelW - inward
+        } else {
+            canvasScruffX = centerScruffX
+            panelX = desiredX - centerScruffX
+        }
+
+        let canvasScruffY = dragDockedCanvasScruffY
+            + (VoidCatCarryLayout.scruff.y - dragDockedCanvasScruffY) * CGFloat(smoothCarry)
+        let panelY = desiredY + canvasScruffY - panelH
+
+        CatPointerTracker.carryCanvasScruff = CGPoint(x: canvasScruffX, y: canvasScruffY)
+        let frame = NSRect(x: panelX, y: panelY, width: panelW, height: panelH)
+        panel.setFrame(frame, display: true)
+        hostingView.frame = dropContainer.bounds
+        CatPointerTracker.panelFrame = panel.frame
     }
 
-    private func snapCarriedCatToNearestEdge() {
-        guard let screen = activeScreen else { return }
+    private func finishUnifiedDragAndSnap() {
+        guard let screen = activeScreen else {
+            dragSessionActive = false
+            CatPointerTracker.carryActive = false
+            CatPointerTracker.carryTarget = 0
+            store.isCarried = false
+            return
+        }
         let visible = screen.visibleFrame
-        let scruff = ScruffCarryLayout.scruff
-        let scruffScreenX = panel.frame.minX + scruff.x
-        let scruffScreenY = panel.frame.maxY - scruff.y
-        let targetSide: VoidEdgeSide = scruffScreenX < visible.midX ? .left : .right
-        let ratio = Double((scruffScreenY - visible.minY) / max(visible.height, 1))
-        store.setVerticalRatio(ratio)
-        store.setEdgeSide(targetSide)
+        dragSessionActive = false
+        CatPointerTracker.carryVelocityX = 0
+        CatPointerTracker.carryVelocityY = 0
+        lastCarryMouse = nil
+        carryReleaseWork?.cancel()
+        carryReleaseWork = nil
 
-        let targetWidth = frameIsExpanded ? currentExpandedWidth : compactWidth
-        let targetHeight = frameIsExpanded ? currentExpandedHeight : compactHeight
-        let snapX: CGFloat = targetSide == .left ? visible.minX : (visible.maxX - targetWidth)
+        let panelW = VoidCatCarryLayout.panelWidth
+        let panelH = VoidCatCarryLayout.panelHeight
+        let currentCanvasScruff = CatPointerTracker.carryCanvasScruff
+        let visualScruffX = store.settings.edgeSide == .left
+            ? (panelW - currentCanvasScruff.x)
+            : currentCanvasScruff.x
+        let scruffScreenX = panel.frame.minX + visualScruffX
+        let scruffScreenY = panel.frame.maxY - currentCanvasScruff.y
+
+        let targetSide: VoidEdgeSide = scruffScreenX < visible.midX ? .left : .right
         let anchorHalf = max(expandedHeight, compactHeight) / 2.0
         let clampedCenterY = min(
             max(scruffScreenY, visible.minY + 12 + anchorHalf),
             visible.maxY - anchorHalf - 12
         )
-        let targetFrame = NSRect(
-            x: snapX,
-            y: clampedCenterY - targetHeight / 2.0,
-            width: targetWidth,
-            height: targetHeight
+        let ratio = Double((clampedCenterY - visible.minY) / max(visible.height, 1))
+        store.setVerticalRatio(ratio)
+        store.setEdgeSide(targetSide)
+        CatPointerTracker.edgeSide = targetSide
+
+        // Pure vertical edge slide with no pull-out: restore docked panel immediately with zero stutter.
+        if dragMaxCarry < 0.05 && targetSide == dragStartEdge {
+            CatPointerTracker.carryTarget = 0
+            CatPointerTracker.carryActive = false
+            store.isCarried = false
+            layoutPanel(expanded: frameIsExpanded, edgeSide: targetSide)
+            return
+        }
+
+        // Pull-out / cross-screen drop: curl smoothly back to horizontal while gliding to the nearest edge!
+        var restingPose = CatPointerTracker.currentPose
+        restingPose.carry = 0
+        let slotHead = VoidCatArtist.dockedHeadPoint(pose: restingPose)
+        let skel0 = VoidCatBodySkeleton.build(pose: restingPose)
+        let slotScruff = CGPoint(
+            x: slotHead.x + (skel0.scruff.x - skel0.headCenter.x),
+            y: slotHead.y + (skel0.scruff.y - skel0.headCenter.y)
         )
+        let scruffInset = CatPointerTracker.slotWidth - slotScruff.x
+        CatPointerTracker.carryTarget = 0
+        CatPointerTracker.carryCanvasScruff = CGPoint(
+            x: panelW - scruffInset,
+            y: (panelH - CatPointerTracker.slotHeight) / 2.0 + slotScruff.y
+        )
+
+        let snapPanelX: CGFloat = targetSide == .left ? visible.minX : (visible.maxX - panelW)
+        let snapFrame = NSRect(
+            x: snapPanelX,
+            y: clampedCenterY - panelH / 2.0,
+            width: panelW,
+            height: panelH
+        )
+
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.24
+            ctx.duration = 0.28
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(targetFrame, display: true)
+            panel.animator().setFrame(snapFrame, display: true)
         } completionHandler: { [weak self] in
             Task { @MainActor in
-                guard let self else { return }
-                self.hostingView.frame = self.dropContainer.bounds
-                CatPointerTracker.panelFrame = self.panel.frame
-                CatPointerTracker.edgeSide = targetSide
+                guard let self, !self.dragSessionActive else { return }
+                CatPointerTracker.carryActive = false
+                self.store.isCarried = false
+                self.layoutPanel(expanded: self.frameIsExpanded, edgeSide: targetSide)
             }
         }
     }
 
     private func persistAndSnapToNearestEdge() {
-        guard let screen = activeScreen else { return }
-        if CatPointerTracker.carryActive || store.isCarried {
-            finishScruffCarryAndSnap()
+        if dragSessionActive || CatPointerTracker.carryActive || store.isCarried {
+            finishUnifiedDragAndSnap()
             return
         }
+        guard let screen = activeScreen else { return }
         let visible = screen.visibleFrame
         let frame = panel.frame
 
-        // Determine where the cat slot center sits horizontally to pick left or right edge
         let catCenterX: CGFloat
         if store.settings.edgeSide == .right {
             catCenterX = frame.maxX - CatPointerTracker.slotWidth / 2.0
@@ -989,7 +1089,6 @@ final class EdgePanelController {
         store.setVerticalRatio(ratio)
         store.setEdgeSide(targetSide)
 
-        // Smooth magnetic snap to the chosen screen edge
         let targetWidth = frameIsExpanded ? currentExpandedWidth : compactWidth
         let targetHeight = frameIsExpanded ? currentExpandedHeight : compactHeight
         let snapX: CGFloat = targetSide == .left ? visible.minX : (visible.maxX - targetWidth)

@@ -20,6 +20,10 @@ enum SnapshotRenderer {
         store.settings.soundEnabled = false
 
         CatPointerTracker.headless = true
+        if CommandLine.arguments.contains("--fullbody-preview") {
+            try renderFullBodyPreview(to: outputDir)
+            return
+        }
         if CommandLine.arguments.contains("--scruff-preview") {
             try renderScruffPreview(to: outputDir)
             return
@@ -533,50 +537,366 @@ enum SnapshotRenderer {
         try pngData.write(to: fileURL, options: .atomic)
     }
 
+    private static func renderFullBodyPreview(to outputDir: URL) throws {
+        // Sheet 1: Continuous progression from Docked Peek → Unclipped Horizontal → Pull 35% → Pull 70% → Lifted → Swinging
+        let progression = FullBodyProgressionSheet()
+        try writeView(
+            progression,
+            to: outputDir.appendingPathComponent("fullbody_01_progression.png")
+        )
+
+        // Sheet 2: Belly growth (0 / 3 / 6 items) in both horizontal full body & scruff-lifted,
+        // across both skins on Light + Dark split backdrops, plus mirrored Left-edge check.
+        let bellySheet = FullBodyBellyAndContrastSheet()
+        try writeView(
+            bellySheet,
+            to: outputDir.appendingPathComponent("fullbody_02_belly_and_contrast.png")
+        )
+    }
+
+    private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = scale
+        guard let cg = renderer.cgImage else {
+            throw NSError(domain: "VoidCatSnapshot", code: 21, userInfo: [NSLocalizedDescriptionKey: "Failed to render \(url.lastPathComponent)"])
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 22, userInfo: [NSLocalizedDescriptionKey: "Failed to encode \(url.lastPathComponent)"])
+        }
+        try data.write(to: url, options: .atomic)
+    }
+
     private static func renderScruffPreview(to outputDir: URL) throws {
-        let samples: [(String, VoidCatStyle, Double, Double)] = [
-            ("black-slim", .classicBlack, 0, 0),
-            ("black-full", .classicBlack, 1.0, 0),
-            ("orange-slim", .orangeTabby, 0, 0),
-            ("orange-full", .orangeTabby, 1.0, 0),
-            ("black-swing-right", .classicBlack, 0.2, -14),
-            ("orange-swing-left", .orangeTabby, 1.0, 14),
+        // Render BOTH the unified progression/belly sheets AND individual scruff cards from the single unified model.
+        try renderFullBodyPreview(to: outputDir)
+        let samples: [(String, VoidCatStyle, Double, Double, Double, Bool)] = [
+            ("black-slim", .classicBlack, 0, 1.0, 0, false),
+            ("black-full", .classicBlack, 1.0, 1.0, 0, false),
+            ("orange-slim", .orangeTabby, 0, 1.0, 0, false),
+            ("orange-full", .orangeTabby, 1.0, 1.0, 0, false),
+            ("black-swing-right", .classicBlack, 0.2, 1.0, -15, false),
+            ("orange-swing-left", .orangeTabby, 1.0, 1.0, 15, true),
+            ("orange-pull-half", .orangeTabby, 0.35, 0.50, 0, false),
+            ("black-pull-half", .classicBlack, 0.35, 0.50, 0, true),
         ]
-        for (name, style, belly, swing) in samples {
+        for (name, style, belly, carry, swing, mirrorLeft) in samples {
             var pose = VoidCatPose()
             pose.catStyle = style
             pose.belly = belly
-            pose.carry = 1
+            pose.carry = carry
             pose.carrySwing = swing
-            let view = ScruffPreviewCard(pose: pose, title: name)
-            let renderer = ImageRenderer(content: view)
-            renderer.scale = 2
-            guard let cg = renderer.cgImage else { continue }
-            let rep = NSBitmapImageRep(cgImage: cg)
-            guard let data = rep.representation(using: .png, properties: [:]) else { continue }
-            try data.write(to: outputDir.appendingPathComponent("scruff-\(name).png"))
+            pose.eyeWide = carry > 0.7 ? 0.45 : 0.65
+            pose.pupilX = -0.35
+            let view = ScruffPreviewCard(pose: pose, title: name, mirrorLeft: mirrorLeft)
+            try writeView(view, to: outputDir.appendingPathComponent("scruff-\(name).png"))
         }
     }
 
 }
 
 
+private struct FullBodyCardSpec {
+    let title: String
+    let pose: VoidCatPose
+    let anchor: CGPoint
+    let alignToScruff: Bool
+    /// When non-nil, clips the cat at x <= screenEdgeX to simulate the right screen bezel.
+    let screenEdgeX: CGFloat?
+    let showDockedRestLimb: Bool
+    let mirrorLeft: Bool
+    let splitBackdrop: Bool
+}
+
+private struct FullBodyCardView: View {
+    let spec: FullBodyCardSpec
+    var cardSize: CGSize = CGSize(width: 288, height: 356)
+
+    var body: some View {
+        let orange = spec.pose.catStyle == .orangeTabby
+        VStack(spacing: 6) {
+            Text(spec.title)
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .foregroundColor(Color(white: 0.18))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.white.opacity(0.92)))
+
+            ZStack(alignment: .topLeading) {
+                if spec.splitBackdrop {
+                    VStack(spacing: 0) {
+                        Color(red: 0.91, green: 0.93, blue: 0.96)
+                        Color(red: 0.11, green: 0.12, blue: 0.15)
+                    }
+                } else {
+                    Color(red: 0.93, green: 0.94, blue: 0.96)
+                }
+
+                Canvas { context, size in
+                    var ctx = context
+                    if let edgeX = spec.screenEdgeX {
+                        ctx.clip(to: Path(CGRect(x: 0, y: 0, width: edgeX, height: size.height)))
+                    }
+                    VoidCatFullBodyArtist.draw(
+                        pose: spec.pose,
+                        in: &ctx,
+                        anchor: spec.anchor,
+                        alignToScruff: spec.alignToScruff,
+                        showDockedRestLimb: spec.showDockedRestLimb
+                    )
+                }
+                .scaleEffect(x: spec.mirrorLeft ? -1 : 1, y: 1)
+                .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                .shadow(color: orange ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2)
+                .shadow(color: Color.black.opacity(0.16), radius: 3.5, y: 2)
+
+                if let edgeX = spec.screenEdgeX {
+                    let drawnX = spec.mirrorLeft ? (cardSize.width - edgeX) : edgeX
+                    Path { p in
+                        p.move(to: CGPoint(x: drawnX, y: 0))
+                        p.addLine(to: CGPoint(x: drawnX, y: cardSize.height))
+                    }
+                    .stroke(Color.red.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                }
+            }
+            .frame(width: cardSize.width, height: cardSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.black.opacity(0.12), lineWidth: 1)
+            )
+        }
+    }
+}
+
+private struct FullBodyProgressionSheet: View {
+    private func rowSpecs(style: VoidCatStyle) -> [FullBodyCardSpec] {
+        let edgeX: CGFloat = 246
+        func makePose(_ config: (inout VoidCatPose) -> Void) -> VoidCatPose {
+            var p = VoidCatPose()
+            p.catStyle = style
+            p.belly = 0.25
+            p.eyeWide = 0.72
+            p.pupilX = -0.35
+            config(&p)
+            return p
+        }
+        return [
+            FullBodyCardSpec(
+                title: "1. 默认常态 (双手探头)",
+                pose: makePose { $0.emerge = 0.35; $0.carry = 0; $0.pawReach = 0 },
+                anchor: CGPoint(x: edgeX - 58, y: 146),
+                alignToScruff: false,
+                screenEdgeX: edgeX,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: true
+            ),
+            FullBodyCardSpec(
+                title: "2. 展开伸双手 (同体未裁切)",
+                pose: makePose { $0.emerge = 0.85; $0.carry = 0; $0.pawReach = 0.85; $0.eyeWide = 0.85 },
+                anchor: CGPoint(x: 82, y: 144),
+                alignToScruff: false,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "3. 拖出 35%",
+                pose: makePose { $0.emerge = 0.80; $0.carry = 0.35; $0.eyeWide = 0.65 },
+                anchor: CGPoint(x: edgeX - 96, y: 124),
+                alignToScruff: true,
+                screenEdgeX: edgeX,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "4. 拖出 70%",
+                pose: makePose { $0.emerge = 0.60; $0.carry = 0.70; $0.eyeWide = 0.55 },
+                anchor: CGPoint(x: edgeX - 116, y: 88),
+                alignToScruff: true,
+                screenEdgeX: edgeX,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "5. 后颈拎起 (100%)",
+                pose: makePose { $0.carry = 1.0; $0.eyeWide = 0.45 },
+                anchor: CGPoint(x: 150, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: true
+            ),
+            FullBodyCardSpec(
+                title: "6. 拎起惯性摆动",
+                pose: makePose { $0.carry = 1.0; $0.carrySwing = -15; $0.eyeWide = 0.50 },
+                anchor: CGPoint(x: 144, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("VoidCat 统一全身猫模型 — 连续姿态演变（同一骨架，无交叉淡化）")
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach([VoidCatStyle.classicBlack, VoidCatStyle.orangeTabby], id: \.self) { style in
+                HStack(spacing: 12) {
+                    ForEach(Array(rowSpecs(style: style).enumerated()), id: \.offset) { _, spec in
+                        FullBodyCardView(spec: spec)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct FullBodyBellyAndContrastSheet: View {
+    private func rowSpecs(style: VoidCatStyle) -> [FullBodyCardSpec] {
+        func makePose(carry: Double, belly: Double, mirror: Bool = false) -> VoidCatPose {
+            var p = VoidCatPose()
+            p.catStyle = style
+            p.carry = carry
+            p.belly = belly
+            p.emerge = carry < 0.5 ? 0.85 : 0.4
+            p.pawReach = carry < 0.5 ? 0.78 : 0
+            p.eyeWide = carry < 0.5 ? 0.82 : 0.48
+            p.pupilX = -0.35
+            return p
+        }
+        return [
+            FullBodyCardSpec(
+                title: "全身水平 · 0件(瘦)",
+                pose: makePose(carry: 0, belly: 0.0),
+                anchor: CGPoint(x: 82, y: 142),
+                alignToScruff: false,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "全身水平 · 6件(圆肚)",
+                pose: makePose(carry: 0, belly: 1.0),
+                anchor: CGPoint(x: 82, y: 136),
+                alignToScruff: false,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "拎起 · 0件(瘦)",
+                pose: makePose(carry: 1.0, belly: 0.0),
+                anchor: CGPoint(x: 150, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "拎起 · 3件(微胖)",
+                pose: makePose(carry: 1.0, belly: 0.5),
+                anchor: CGPoint(x: 150, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: false
+            ),
+            FullBodyCardSpec(
+                title: "拎起 · 6件(最圆)",
+                pose: makePose(carry: 1.0, belly: 1.0),
+                anchor: CGPoint(x: 156, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: false,
+                splitBackdrop: true
+            ),
+            FullBodyCardSpec(
+                title: "左边缘镜像 · 拎起",
+                pose: makePose(carry: 1.0, belly: 0.6, mirror: true),
+                anchor: CGPoint(x: 152, y: 74),
+                alignToScruff: true,
+                screenEdgeX: nil,
+                showDockedRestLimb: true,
+                mirrorLeft: true,
+                splitBackdrop: true
+            ),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("VoidCat 统一全身猫模型 — 肚子胖瘦(0/3/6件)、双皮肤、明暗背景与左右镜像检查")
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach([VoidCatStyle.classicBlack, VoidCatStyle.orangeTabby], id: \.self) { style in
+                HStack(spacing: 12) {
+                    ForEach(Array(rowSpecs(style: style).enumerated()), id: \.offset) { _, spec in
+                        FullBodyCardView(spec: spec)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+    }
+}
+
 private struct ScruffPreviewCard: View {
     let pose: VoidCatPose
     let title: String
+    var mirrorLeft: Bool = false
+
     var body: some View {
+        let orange = pose.catStyle == .orangeTabby
         ZStack {
-            Color(red: 0.93, green: 0.94, blue: 0.96)
+            VStack(spacing: 0) {
+                Color(red: 0.92, green: 0.94, blue: 0.96)
+                Color(red: 0.11, green: 0.12, blue: 0.15)
+            }
             Canvas { context, size in
                 var ctx = context
-                ScruffCarryArtist.draw(pose: pose, in: &ctx, size: size)
+                VoidCatFullBodyArtist.draw(
+                    pose: pose,
+                    in: &ctx,
+                    anchor: VoidCatCarryLayout.scruff,
+                    alignToScruff: true
+                )
             }
+            .scaleEffect(x: mirrorLeft ? -1 : 1, y: 1)
+            .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+            .shadow(color: orange ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2)
+            .shadow(color: Color.black.opacity(0.16), radius: 3.5, y: 2)
             VStack {
-                Text(title).font(.system(size: 13, weight: .semibold)).padding(8)
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundColor(Color(white: 0.18))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.white.opacity(0.90)))
+                    .padding(10)
                 Spacer()
             }
         }
-        .frame(width: ScruffCarryLayout.canvasWidth, height: ScruffCarryLayout.canvasHeight)
+        .frame(width: VoidCatCarryLayout.canvasWidth, height: VoidCatCarryLayout.canvasHeight)
     }
 }
 

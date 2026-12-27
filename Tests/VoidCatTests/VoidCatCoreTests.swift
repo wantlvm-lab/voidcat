@@ -151,4 +151,132 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(fallback.catStyle, .classicBlack)
         XCTAssertEqual(fallback.soundEnabled, false)
     }
+
+    func testPettingBodyAndMirrorGeometry() {
+        let sides: [VoidEdgeSide] = [.right, .left]
+        let emerges: [Double] = [0.24, 0.62, 1.0]
+
+        func runStroke(
+            around center: CGPoint,
+            axisX: CGFloat,
+            axisY: CGFloat,
+            cycles: Int,
+            geo: VoidCatInteractionGeometry,
+            dragging: Bool = false
+        ) -> Bool {
+            var detector = VoidCatPettingDetector()
+            var time = 0.0
+            var triggered = false
+            for _ in 0..<cycles {
+                for dir in [CGFloat(1), CGFloat(-1)] {
+                    for i in 1...6 {
+                        let t = CGFloat(i) / 6.0
+                        let offset = dir * (2 * t - 1)
+                        let p = CGPoint(x: center.x + axisX * offset, y: center.y + axisY * offset)
+                        time += 1.0 / 60.0
+                        if detector.observe(
+                            panelPoint: p,
+                            time: time,
+                            insideCat: geo.containsPettingBody(p),
+                            dragging: dragging
+                        ) {
+                            triggered = true
+                        }
+                    }
+                }
+            }
+            return triggered
+        }
+
+        for side in sides {
+            for emerge in emerges {
+                let geo = VoidCatInteractionGeometry(
+                    panelSize: CGSize(width: 200, height: 188),
+                    edgeSide: side,
+                    emerge: emerge
+                )
+                let head = geo.panelPoint(geo.head)
+                XCTAssertTrue(geo.containsPettingHead(head))
+                XCTAssertTrue(runStroke(around: head, axisX: 0, axisY: 8, cycles: 3, geo: geo))
+                XCTAssertTrue(runStroke(around: head, axisX: 10, axisY: 0, cycles: 3, geo: geo))
+                XCTAssertFalse(runStroke(around: head, axisX: 0, axisY: 8, cycles: 4, geo: geo, dragging: true))
+
+                let belly = CGPoint(x: side == .left ? 8 : geo.panelSize.width - 8, y: geo.head.y + 46)
+                XCTAssertTrue(geo.containsPettingBody(belly))
+                XCTAssertTrue(runStroke(around: belly, axisX: 0, axisY: 10, cycles: 4, geo: geo))
+
+                let blank = geo.panelPoint(CGPoint(x: geo.head.x + 78, y: geo.head.y + 8))
+                XCTAssertFalse(geo.containsPettingBody(blank))
+                XCTAssertFalse(runStroke(around: blank, axisX: 0, axisY: 12, cycles: 4, geo: geo))
+            }
+
+            // Expanded panel vertical remapping
+            let expanded = VoidCatInteractionGeometry(
+                panelSize: CGSize(width: 386, height: 432),
+                edgeSide: side,
+                emerge: 0.5
+            )
+            let expandedHead = expanded.panelPoint(expanded.head)
+            XCTAssertTrue(runStroke(around: expandedHead, axisX: 0, axisY: 8, cycles: 3, geo: expanded))
+            let expandedBelly = CGPoint(x: side == .left ? 8 : expanded.panelSize.width - 8, y: expanded.head.y + 40)
+            XCTAssertTrue(runStroke(around: expandedBelly, axisX: 0, axisY: 10, cycles: 4, geo: expanded))
+        }
+    }
+
+    func testInteractionGeometryMirrorAndDropZone() {
+        for scale in [0.75, 1.0, 1.5] {
+            for emerge in [0.24, 0.62, 1.0] {
+                for count in [0, 3, 6] {
+                    let size = CGSize(width: 600 * scale, height: 432 * scale)
+                    let left = VoidCatInteractionGeometry(
+                        panelSize: size, edgeSide: .left, emerge: emerge, belly: Double(count) / 6, scale: scale
+                    )
+                    let right = VoidCatInteractionGeometry(
+                        panelSize: size, edgeSide: .right, emerge: emerge, belly: Double(count) / 6, scale: scale
+                    )
+                    let h = left.head
+                    let front = Double(h.x) + 158 * 0.245 * scale
+                    for geo in [left, right] {
+                        XCTAssertTrue(geo.containsDrop(geo.panelPoint(geo.head)))
+                        XCTAssertTrue(geo.containsDrop(geo.panelPoint(geo.mouth)))
+                        XCTAssertTrue(geo.containsDrop(geo.panelPoint(CGPoint(x: front + 10 * scale, y: Double(h.y) + 6 * scale))))
+                        XCTAssertFalse(geo.containsDrop(geo.panelPoint(CGPoint(x: front + 22 * scale, y: Double(h.y) + 6 * scale))))
+                        XCTAssertTrue(geo.containsCat(geo.panelPoint(geo.head)))
+                        XCTAssertFalse(geo.containsCat(CGPoint(x: size.width / 2, y: 2)))
+                    }
+                    for x in stride(from: 0.0, through: 220.0 * scale, by: 20 * scale) {
+                        for dy in stride(from: -60.0, through: 100.0, by: 20 * scale) {
+                            let p = CGPoint(x: x, y: Double(h.y) + dy * scale)
+                            XCTAssertEqual(left.containsDrop(left.panelPoint(p)), right.containsDrop(right.panelPoint(p)))
+                            XCTAssertEqual(
+                                left.containsCat(left.panelPoint(p), pawReach: 0.85),
+                                right.containsCat(right.panelPoint(p), pawReach: 0.85)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertNil(VoidCatInteractionGeometry.thumbnailSize(for: .zero))
+        XCTAssertEqual(
+            VoidCatInteractionGeometry.thumbnailSize(for: CGSize(width: 20, height: 10)),
+            CGSize(width: 20, height: 10)
+        )
+    }
+
+    func testGIFDetectionAndSources() {
+        XCTAssertTrue(VoidGIF.isGIF(Data("GIF89a1234567".utf8)))
+        XCTAssertTrue(VoidGIF.isGIF(Data("GIF87a1234567".utf8)))
+        XCTAssertFalse(VoidGIF.isGIF(Data("GIF89a1234".utf8)))
+        XCTAssertFalse(VoidGIF.isGIF(Data("not a gif data".utf8)))
+        let remote = URL(string: "https://example.com/cat.GIF?size=large")!
+        XCTAssertEqual(VoidGIF.source(for: remote.absoluteString), .remote(remote))
+        let tweet = URL(string: "https://video.twimg.com/tweet_video/ABC123.mp4?tag=12")!
+        XCTAssertEqual(
+            VoidGIF.source(fromHTML: "<video loop><source src=\"\(tweet.absoluteString)\"></video>"),
+            .remote(tweet)
+        )
+        XCTAssertNil(VoidGIF.source(for: "https://x.com/user/status/123"))
+        XCTAssertNil(VoidGIF.source(for: "https://video.twimg.com/ext_tw_video/ABC.mp4"))
+    }
 }
