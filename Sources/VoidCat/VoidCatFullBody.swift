@@ -568,66 +568,27 @@ struct VoidCatBodySkeleton {
             isFar: true, sockStartT: 0.72, stripeCount: 2
         )
 
-        // 4b. NEAR Front Arm — physically reaches back to hold behind/on the vertical screen edge!
-        // Keeps a constant real minimum arm span (`minArmSpan = 37pt`) so the forearm never Z-folds at short distances:
-        // - Very close (`emerge ≈ 0.24`): near shoulder hasn't cleared the bezel → cleanly hidden behind edge.
-        // - Near-mid (`emerge ≈ 0.34–0.50`): only the smooth forearm extends back past the edge (paw stays behind bezel).
-        // - Mid-far / Far / Open (`emerge >= 0.56–1.0`): arm stretches out until the cute mitten paw slides cleanly into view
-        //   and hooks visibly onto the upper screen bezel!
-        // - Pull-out (`s: 0 → 1`): arm releases smoothly and drops under gravity into the approved `拎起 · 0件` hang.
-        let defaultBezelFromHead = lerp(42, 86, lean)
-        let bezelX = headCenter.x + (bezelFromHead ?? defaultBezelFromHead)
-
-        let gripBlend = smoothstep(0.24, 0.62, lean)
-        let nfDockSocket = CGPoint(
-            x: shoulder.x + lerp(1, -1, gripBlend),
-            y: shoulder.y + lerp(10, 8, gripBlend)
-        )
-        let availableSpan = bezelX - nfDockSocket.x
-        let nearVisibility = max(smoothstep(10, 15, availableSpan), smoothstep(0.05, 0.22, s))
-
-        let minArmSpan: CGFloat = 37.0
-        let gripTarget = CGPoint(
-            x: max(nfDockSocket.x + minArmSpan, bezelX - 7),
-            y: lerp(backUpper.y + 4, backUpper.y - 4, gripBlend)
-        )
-
-        let wristLen: CGFloat = 13.0
-        let wristAngle: CGFloat = lerp(-0.18, -0.22, gripBlend)
-        let wristPt = CGPoint(
-            x: gripTarget.x - cos(wristAngle) * wristLen,
-            y: gripTarget.y - sin(wristAngle) * wristLen
-        )
-        let gdx = wristPt.x - nfDockSocket.x
-        let gdy = wristPt.y - nfDockSocket.y
-        let gDist = max(6.0, hypot(gdx, gdy))
-        let gl0: CGFloat = max(16.0, min(25.0, gDist * 0.56 + 4.0))
-        let gl1: CGFloat = max(14.0, min(23.0, gDist * 0.52 + 3.0))
-        let gClamped = min(gDist, (gl0 + gl1) * 0.96)
-        let gCosAlpha = max(-1.0, min(1.0, (gl0 * gl0 + gClamped * gClamped - gl1 * gl1) / (2 * gl0 * gClamped)))
-        let ga0 = atan2(gdy, gdx) + acos(gCosAlpha)
-        let gElbow = CGPoint(x: nfDockSocket.x + cos(ga0) * gl0, y: nfDockSocket.y + sin(ga0) * gl0)
-        let ga1 = atan2(wristPt.y - gElbow.y, wristPt.x - gElbow.x)
-
-        // Shortest natural downward swing from bezel grip (~ -0.22..+0.9 rad) → lifted hang (+1.47..+2.03 rad)!
+        // 4b. NEAR Front Arm — single-paw docked silhouette (cleanly hidden while docked `s == 0`),
+        // emerging naturally downward into the approved 4-limb hanging pose when pulled out (`s: 0 → 1`)!
+        _ = bezelFromHead
+        let nfTuckSocket = CGPoint(x: shoulder.x + 8, y: shoulder.y + 10)
+        let nfTuckA: (CGFloat, CGFloat, CGFloat) = (1.32, 1.72, 1.98)
         let nearFrontLeg = VoidCatLimb.fromFK(
-            socket: lerpPoint(nfDockSocket, nfCarrySocket, s),
-            lengths: (
-                lerp(gl0, nearFrontLengths.0, s),
-                lerp(gl1, nearFrontLengths.1, s),
-                lerp(wristLen, nearFrontLengths.2, s)
-            ),
+            socket: lerpPoint(nfTuckSocket, nfCarrySocket, s),
+            lengths: nearFrontLengths,
             angles: (
-                lerp(ga0, nfCarryA.0, s),
-                lerp(ga1, nfCarryA.1, s),
-                lerp(wristAngle, nfCarryA.2, s)
+                lerp(nfTuckA.0, nfCarryA.0, s),
+                lerp(nfTuckA.1, nfCarryA.1, s),
+                lerp(nfTuckA.2, nfCarryA.2, s)
             ),
             rootHalfWidth: 10.0, midHalfWidth: 8.0, ankleHalfWidth: 6.6, pawHalfWidth: 7.9,
             pawTipStretch: 1.04,
-            leftStrokeStartT: lerp(0.28, 0.16, s),
-            rightStrokeStartT: lerp(0.36, 0.38, s),
-            effort: fall * 0.85, detailVisibility: 1.0,
-            blackInteriorRim: lerp(0.56, 0.62, s), visibility: nearVisibility,
+            leftStrokeStartT: 0.16,
+            rightStrokeStartT: 0.38,
+            effort: fall * 0.85,
+            detailVisibility: smoothstep(0.08, 0.28, s),
+            blackInteriorRim: lerp(0.56, 0.62, s),
+            visibility: smoothstep(0.08, 0.28, s),
             isFar: false, sockStartT: 0.70, stripeCount: 1
         )
 
