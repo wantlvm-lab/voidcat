@@ -15,10 +15,25 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
-echo "==> Building ${APP_NAME} (release)..."
-swift build -c release
+USE_SANDBOX=false
+BUILD_DMG=false
+BUILD_UNIVERSAL=false
+for arg in "$@"; do
+  case "$arg" in
+    --sandbox) USE_SANDBOX=true ;;
+    --dmg) BUILD_DMG=true ;;
+    --universal) BUILD_UNIVERSAL=true ;;
+  esac
+done
 
-BIN_PATH="$(swift build -c release --show-bin-path)/${APP_NAME}"
+echo "==> Building ${APP_NAME} (release)..."
+if [[ "$BUILD_UNIVERSAL" == true ]]; then
+  swift build -c release --arch arm64 --arch x86_64
+  BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/${APP_NAME}"
+else
+  swift build -c release
+  BIN_PATH="$(swift build -c release --show-bin-path)/${APP_NAME}"
+fi
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "Error: compiled binary not found at $BIN_PATH" >&2
   exit 1
@@ -41,15 +56,6 @@ sed \
 
 cp "$ROOT_DIR/Packaging/PrivacyInfo.xcprivacy" "$RESOURCES_DIR/PrivacyInfo.xcprivacy"
 
-USE_SANDBOX=false
-BUILD_DMG=false
-for arg in "$@"; do
-  case "$arg" in
-    --sandbox) USE_SANDBOX=true ;;
-    --dmg) BUILD_DMG=true ;;
-  esac
-done
-
 echo "==> Generating AppIcon.icns..."
 swift "$ROOT_DIR/scripts/generate_icon.swift" "$RESOURCES_DIR/AppIcon.icns"
 
@@ -65,9 +71,8 @@ echo "==> Archiving ${APP_NAME}-macOS.zip..."
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$DIST_DIR/${APP_NAME}-macOS.zip"
 
 if [[ "$BUILD_DMG" == true ]]; then
-  echo "==> Creating ${APP_NAME}.dmg..."
-  rm -f "$DIST_DIR/${APP_NAME}.dmg"
-  hdiutil create -volname "$APP_NAME" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DIST_DIR/${APP_NAME}.dmg"
+  echo "==> Creating installable ${APP_NAME}.dmg..."
+  bash "$ROOT_DIR/scripts/build_dmg.sh" "$APP_BUNDLE" "$DIST_DIR/${APP_NAME}.dmg"
 fi
 
 echo "==> Done! Artifacts in $DIST_DIR:"
