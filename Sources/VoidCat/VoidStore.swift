@@ -180,6 +180,8 @@ final class VoidStore: ObservableObject {
     }
 
     func clearVoid() {
+        for task in gifTasks.values { task.cancel() }
+        gifTasks.removeAll()
         let hadItems = !items.isEmpty
         for item in items {
             if let path = item.filePath, persistence.isManagedStorageFile(path) {
@@ -195,6 +197,7 @@ final class VoidStore: ObservableObject {
     }
 
     private var dragOutCollapseTask: Task<Void, Never>?
+    private var gifTasks: [UUID: Task<Void, Never>] = [:]
 
     func handleDraggedOut(itemIDs: [UUID]) {
         for id in itemIDs {
@@ -223,8 +226,23 @@ final class VoidStore: ObservableObject {
         ]
         if let fileURLs = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
            !fileURLs.isEmpty {
+            // A browser may attach a temporary static preview alongside the original animation.
+            if fileURLs.count == 1, !VoidGIF.isGIFFile(fileURLs[0]),
+               let raw = Self.rawGIFData(from: pasteboard) {
+                let ext = fileURLs[0].pathExtension.lowercased()
+                if ["png", "jpg", "jpeg", "tif", "tiff", "webp", ""].contains(ext) {
+                    return swallowGIF(raw)
+                }
+            }
             swallowFiles(fileURLs)
             return true
+        }
+
+        if let source = animatedSource(from: pasteboard) {
+            let fallback = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
+            if swallowAnimated(source, fallbackImage: fallback) {
+                return true
+            }
         }
 
         if let pngData = pasteboard.data(forType: .png), let image = NSImage(data: pngData) {
@@ -262,6 +280,134 @@ final class VoidStore: ObservableObject {
         return false
     }
 
+    // MARK: - Animated GIF input
+
+    private static let gifPasteboardType = NSPasteboard.PasteboardType("com.compuserve.gif")
+
+    static func rawGIFData(from pasteboard: NSPasteboard) -> Data? {
+        let preferred: [NSPasteboard.PasteboardType] = [
+            gifPasteboardType,
+            NSPasteboard.PasteboardType("image/gif"),
+            NSPasteboard.PasteboardType("GIFf"),
+            NSPasteboard.PasteboardType("GIF89a"),
+            .png, .tiff,
+            NSPasteboard.PasteboardType("public.image")
+        ]
+        for item in pasteboard.pasteboardItems ?? [] {
+            for type in preferred where item.types.contains(type) {
+                if let data = item.data(forType: type), VoidGIF.isGIF(data) {
+                    return data
+                }
+            }
+        }
+        for type in preferred {
+            if let data = pasteboard.data(forType: type), VoidGIF.isGIF(data) {
+                return data
+            }
+        }
+
+        // Safari can include the original image as a web archive subresource.
+        let archiveType = NSPasteboard.PasteboardType("com.apple.webarchive")
+        if pasteboard.types?.contains(archiveType) == true,
+           let data = pasteboard.data(forType: archiveType),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+           let archive = plist as? [String: Any] {
+            var resources: [[String: Any]] = []
+            if let main = archive["WebMainResource"] as? [String: Any] { resources.append(main) }
+            resources.append(contentsOf: archive["WebSubresources"] as? [[String: Any]] ?? [])
+            let gifs = resources.compactMap { resource -> Data? in
+                guard let bytes = resource["WebResourceData"] as? Data, VoidGIF.isGIF(bytes) else { return nil }
+                return bytes
+            }
+            if gifs.count == 1 { return gifs[0] }
+        }
+        return nil
+    }
+
+    private func htmlString(from pasteboard: NSPasteboard) -> String? {
+        if let data = pasteboard.data(forType: .html) {
+            if let text = String(data: data, encoding: .utf8) { return text }
+            if let text = String(data: data, encoding: .utf16) { return text }
+        }
+        return pasteboard.string(forType: .html)
+    }
+
+    private func animatedSource(from pasteboard: NSPasteboard) -> VoidGIF.Source? {
+        if let raw = Self.rawGIFData(from: pasteboard) {
+            return .data(raw)
+        }
+
+        var urls: [String] = []
+        if let url = pasteboard.string(forType: .URL) { urls.append(url) }
+        for item in pasteboard.pasteboardItems ?? [] {
+            if let url = item.string(forType: .URL), !urls.contains(url) { urls.append(url) }
+        }
+        for value in urls {
+            if let source = VoidGIF.source(for: value) { return source }
+        }
+
+        let text = pasteboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let source = VoidGIF.source(for: text), !text.isEmpty {
+            return source
+        }
+
+        if text.count <= 160, let html = htmlString(from: pasteboard) {
+            let base = urls.compactMap { TextCleaner.parseWebURL($0) }.first
+            if let source = VoidGIF.source(fromHTML: html, baseURL: base) {
+                return source
+            }
+        }
+        return nil
+    }
+
+    @discardableResult
+    func swallowGIF(_ data: Data, preferredTitle: String? = nil, feedback: Bool = true) -> Bool {
+        let id = UUID()
+        guard let url = try? VoidGIF.save(data, persistence: persistence, id: id) else { return false }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HHmmss"
+        let title = preferredTitle ?? "GIF-\(formatter.string(from: Date())).gif"
+        items.insert(VoidItem(id: id, kind: .image, title: title, filePath: url.path), at: 0)
+        persistItems()
+        if feedback { triggerSwallowFeedback() }
+        return true
+    }
+
+    private func swallowAnimated(_ source: VoidGIF.Source, fallbackImage: Data? = nil) -> Bool {
+        switch source {
+        case .data(let data):
+            return swallowGIF(data)
+        case .remote(let url):
+            let id = UUID()
+            triggerSwallowFeedback()
+            gifTasks[id] = Task { @MainActor [weak self] in
+                do {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        try await VoidGIF.loadRemote(url)
+                    }.value
+                    guard let self = self, !Task.isCancelled else { return }
+                    self.gifTasks[id] = nil
+                    let base = url.deletingPathExtension().lastPathComponent
+                    let title = base.isEmpty ? nil : base + ".gif"
+                    if !self.swallowGIF(data, preferredTitle: title, feedback: false) {
+                        self.saveURLItem(url)
+                    }
+                } catch {
+                    guard let self = self, !Task.isCancelled else { return }
+                    self.gifTasks[id] = nil
+                    // Keep the content if the network or conversion fails.
+                    if let fallbackImage = fallbackImage, let image = NSImage(data: fallbackImage) {
+                        self.swallowImage(image, preferredTitle: nil)
+                    } else {
+                        self.saveURLItem(url)
+                    }
+                    self.showToast(L10n.t(.imageLoadFailed, language: self.settings.language))
+                }
+            }
+            return true
+        }
+    }
+
     func swallowClipboard() {
         if !swallow(pasteboard: .general) {
             showToast(L10n.t(.clipboardEmpty, language: settings.language))
@@ -276,6 +422,22 @@ final class VoidStore: ObservableObject {
                 continue
             }
             let filename = url.lastPathComponent
+            if VoidGIF.isGIFFile(url) {
+                if persistence.isManagedStorageFile(standardized) && url.pathExtension.lowercased() == "gif" {
+                    items.insert(VoidItem(kind: .image, title: filename, filePath: standardized), at: 0)
+                    added += 1
+                    continue
+                }
+                let id = UUID()
+                if let saved = try? VoidGIF.saveFile(url, persistence: persistence, id: id) {
+                    let title = url.pathExtension.lowercased() == "gif"
+                        ? filename
+                        : url.deletingPathExtension().lastPathComponent + ".gif"
+                    items.insert(VoidItem(id: id, kind: .image, title: title, filePath: saved.path), at: 0)
+                    added += 1
+                    continue
+                }
+            }
             let kind: VoidItemKind = ScreenshotMatcher.isImageFilename(filename) ? .image : .file
             let item = VoidItem(
                 kind: kind,
@@ -316,6 +478,13 @@ final class VoidStore: ObservableObject {
     }
 
     func swallowURL(_ url: URL) {
+        if VoidGIF.isRemoteGIF(url), swallowAnimated(.remote(url)) {
+            return
+        }
+        saveURLItem(url)
+    }
+
+    private func saveURLItem(_ url: URL) {
         let title = url.host ?? url.absoluteString
         let item = VoidItem(
             kind: .url,

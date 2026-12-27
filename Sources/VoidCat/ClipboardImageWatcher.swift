@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import VoidCatCore
 
 /// Watches `NSPasteboard.general` for new clipboard screenshots.
 /// Covers tools that copy a screenshot instead of saving a file
@@ -10,6 +11,7 @@ final class ClipboardImageWatcher {
     private static weak var active: ClipboardImageWatcher?
 
     private let onNewImage: @MainActor (NSImage) -> Void
+    var onNewGIF: (@MainActor (Data) -> Void)?
     private var timer: Timer?
     private var lastChangeCount: Int = 0
     private var lastSwallowedHash: String?
@@ -96,7 +98,10 @@ final class ClipboardImageWatcher {
         }
 
         let data: Data?
-        if let png = pasteboard.data(forType: .png), !png.isEmpty {
+        let gif = onNewGIF != nil ? VoidStore.rawGIFData(from: pasteboard) : nil
+        if let gif = gif {
+            data = gif
+        } else if let png = pasteboard.data(forType: .png), !png.isEmpty {
             data = png
         } else if let tiff = pasteboard.data(forType: .tiff), !tiff.isEmpty {
             data = tiff
@@ -117,7 +122,11 @@ final class ClipboardImageWatcher {
 
         lastSwallowedHash = hash
         lastSwallowedAt = now
-        onNewImage(image)
+        if let gif = gif, let onNewGIF = onNewGIF {
+            onNewGIF(gif)
+        } else {
+            onNewImage(image)
+        }
     }
 
     /// True when the pasteboard looks like a Finder file copy rather than a QQ/WeChat screenshot.

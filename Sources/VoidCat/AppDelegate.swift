@@ -41,6 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let title = "\(prefix)-\(formatter.string(from: Date())).png"
             store?.swallowImage(image, preferredTitle: title)
         }
+        clipboardWatcher.onNewGIF = { [weak store] data in
+            store?.swallowGIF(data)
+        }
         self.clipboardImageWatcher = clipboardWatcher
         clipboardWatcher.updateEnabled(store.settings.autoCatchScreenshots)
 

@@ -94,10 +94,17 @@ struct OrbitMiniatureView: View {
         Group {
             if let url = item.fileURL, let nsImage = NSImage(contentsOf: url) {
                 let size = fittedImageSize(nsImage.size, maxWidth: 104, maxHeight: 90)
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
+                Group {
+                    if !CatPointerTracker.headless && VoidGIF.isGIFFile(url) {
+                        AnimatedGIFThumbnail(url: url)
+                            .id(url)
+                    } else {
+                        Image(nsImage: nsImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                    }
+                }
                     .frame(width: size.width, height: size.height)
                     .clipShape(imageShape)
             } else {
@@ -324,5 +331,29 @@ struct OrbitMiniatureView: View {
                 store.clearVoid()
             }
         }
+    }
+}
+
+
+/// Native animated thumbnail for stored GIF files.
+private struct AnimatedGIFThumbnail: NSViewRepresentable {
+    let url: URL
+
+    final class PassthroughImageView: NSImageView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> PassthroughImageView {
+        let view = PassthroughImageView()
+        view.imageScaling = .scaleAxesIndependently
+        view.animates = true
+        view.image = NSImage(contentsOf: url)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateNSView(_ view: PassthroughImageView, context: Context) {
+        view.animates = true
     }
 }

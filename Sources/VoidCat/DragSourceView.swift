@@ -254,6 +254,11 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
             guard let url = item.fileURL else { return nil }
             pb.setString(url.absoluteString, forType: .fileURL)
             if let data = try? Data(contentsOf: url) {
+                if VoidGIF.isGIF(data) {
+                    // Export the original animation; a static TIFF could be chosen by the receiver.
+                    pb.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
+                    return pb
+                }
                 if url.pathExtension.lowercased() == "png" {
                     pb.setData(data, forType: .png)
                 }

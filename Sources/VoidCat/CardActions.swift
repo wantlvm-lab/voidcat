@@ -20,6 +20,16 @@ enum CardActionError: LocalizedError {
 enum CardActions {
     @MainActor
     static func copyImage(for item: VoidItem) -> Bool {
+        if let url = item.fileURL, VoidGIF.isGIFFile(url), let data = try? Data(contentsOf: url) {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            let entry = NSPasteboardItem()
+            entry.setString(url.absoluteString, forType: .fileURL)
+            entry.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
+            let wrote = pb.writeObjects([entry])
+            ClipboardImageWatcher.markInternalPasteboardChange()
+            return wrote
+        }
         guard let url = item.fileURL, let image = NSImage(contentsOf: url) else {
             return false
         }
