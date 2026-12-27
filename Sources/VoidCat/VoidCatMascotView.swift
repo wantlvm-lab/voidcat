@@ -777,13 +777,68 @@ enum VoidCatArtist {
             )
         } else {
             if let foreleg = foreleg {
-                // Seamless pure-black silhouette: no outline, stripes, or paw pads.
+                // Seamless pure-black silhouette with only a small detail on the paw.
                 ctx.fill(foreleg.shape, with: .color(.black))
                 ctx.fill(foreleg.paw, with: .color(.black))
+                drawClassicPawDetails(in: ctx, arm: foreleg)
             }
             ctx.fill(body, with: .color(.black))
         }
 
+    }
+
+    private static func drawClassicPawDetails(in ctx: GraphicsContext, arm: VoidCatForeleg) {
+        let b = arm.paw.boundingRect
+        let visibility = smoothstep(0.18, 0.48, arm.reach)
+        guard visibility > 0 else { return }
+        let palm = smoothstep(0.18, 0.48, arm.effort)
+
+        var detail = ctx
+        detail.clip(to: arm.paw)
+
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: b.minX + b.width * x, y: b.minY + b.height * y)
+        }
+
+        // Two delicate curved toe divisions, slightly finer than the white ω smile.
+        if palm < 1 {
+            var toes = Path()
+            toes.move(to: pt(0.12, 0.31))
+            toes.addQuadCurve(to: pt(0.40, 0.40), control: pt(0.28, 0.30))
+            toes.move(to: pt(0.12, 0.69))
+            toes.addQuadCurve(to: pt(0.40, 0.60), control: pt(0.28, 0.70))
+            detail.stroke(
+                toes,
+                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92).opacity(Double(0.80 * visibility * (1 - palm)))),
+                style: StrokeStyle(lineWidth: 1.30 * arm.w / 158, lineCap: .round, lineJoin: .round)
+            )
+        }
+
+        // The reaching paw turns outward to reveal a small, muted pink paw print.
+        if palm > 0 {
+            let padColor = Color(red: 0.91, green: 0.66, blue: 0.68)
+            let color = padColor.opacity(Double(0.94 * visibility * palm))
+
+            // Main pad: rounded, with a softly indented lower edge.
+            var main = Path()
+            main.move(to: pt(0.50, 0.43))
+            main.addCurve(to: pt(0.72, 0.70), control1: pt(0.60, 0.43), control2: pt(0.72, 0.58))
+            main.addCurve(to: pt(0.50, 0.77), control1: pt(0.72, 0.83), control2: pt(0.59, 0.81))
+            main.addCurve(to: pt(0.28, 0.70), control1: pt(0.41, 0.81), control2: pt(0.28, 0.83))
+            main.addCurve(to: pt(0.50, 0.43), control1: pt(0.28, 0.58), control2: pt(0.40, 0.43))
+            main.closeSubpath()
+            detail.fill(main, with: .color(color))
+
+            for (x, y) in [(CGFloat(0.23), CGFloat(0.40)), (CGFloat(0.50), CGFloat(0.25)), (CGFloat(0.77), CGFloat(0.40))] {
+                let c = pt(x, y)
+                let rw = b.width * 0.085
+                let rh = b.height * 0.115
+                detail.fill(
+                    Path(ellipseIn: CGRect(x: c.x - rw, y: c.y - rh, width: rw * 2, height: rh * 2)),
+                    with: .color(color)
+                )
+            }
+        }
     }
 
     /// Shared foreleg geometry for every cat style, anchored to the current chest contour.
