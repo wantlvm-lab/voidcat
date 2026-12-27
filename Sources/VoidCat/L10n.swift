@@ -70,8 +70,6 @@ enum L10nKey: String, CaseIterable {
     case compressJPEG
     case fileMissing
     case cleanMissing
-    case globalHotKeys
-    case globalHotKeysDetail
     case movedToTop
 }
 
@@ -268,8 +266,6 @@ enum L10n {
             .compressJPEG: "压缩为 JPEG 并复制",
             .fileMissing: "原文件已移动或删除",
             .cleanMissing: "清理全部失效项",
-            .globalHotKeys: "全局快捷键",
-            .globalHotKeysDetail: "⌥⇧Space 展开/收起次元袋 · ⌥⇧V 一键吞入剪贴板。",
             .movedToTop: "已在次元袋中，已置顶",
         ],
         .zhHant: [
@@ -339,8 +335,6 @@ enum L10n {
             .compressJPEG: "壓縮為 JPEG 並拷貝",
             .fileMissing: "原檔案已移動或刪除",
             .cleanMissing: "清理全部失效項",
-            .globalHotKeys: "全域快捷鍵",
-            .globalHotKeysDetail: "⌥⇧Space 展開/收起次元袋 · ⌥⇧V 一鍵吞入剪貼簿。",
             .movedToTop: "已在次元袋中，已置頂",
         ],
         .en: [
@@ -410,8 +404,6 @@ enum L10n {
             .compressJPEG: "Compress to JPEG & Copy",
             .fileMissing: "Original file moved or deleted",
             .cleanMissing: "Remove Missing Items",
-            .globalHotKeys: "Global Shortcuts",
-            .globalHotKeysDetail: "⌥⇧Space toggles the pocket · ⌥⇧V swallows the clipboard.",
             .movedToTop: "Already in pocket, moved to top",
         ],
         .ja: [
@@ -481,8 +473,6 @@ enum L10n {
             .compressJPEG: "JPEG圧縮してコピー",
             .fileMissing: "元のファイルが移動または削除されました",
             .cleanMissing: "見つからない項目を削除",
-            .globalHotKeys: "グローバルショートカット",
-            .globalHotKeysDetail: "⌥⇧Space で次元袋を開閉 · ⌥⇧V でクリップボードを飲み込みます。",
             .movedToTop: "すでに保存済みのため先頭に移動しました",
         ],
         .ko: [
@@ -552,8 +542,6 @@ enum L10n {
             .compressJPEG: "JPEG로 압축 후 복사",
             .fileMissing: "원본 파일이 이동되거나 삭제됨",
             .cleanMissing: "유실된 항목 정리",
-            .globalHotKeys: "전역 단축키",
-            .globalHotKeysDetail: "⌥⇧Space로 주머니 열기/접기 · ⌥⇧V로 클립보드 삼키기.",
             .movedToTop: "이미 보관 중이라 맨 앞으로 이동됨",
         ],
         .es: [
@@ -623,8 +611,6 @@ enum L10n {
             .compressJPEG: "Comprimir a JPEG y copiar",
             .fileMissing: "El archivo original se movió o eliminó",
             .cleanMissing: "Limpiar elementos perdidos",
-            .globalHotKeys: "Atajos globales",
-            .globalHotKeysDetail: "⌥⇧Space abre/cierra la bolsa · ⌥⇧V traga el portapapeles.",
             .movedToTop: "Ya estaba guardado, movido al inicio",
         ],
         .fr: [
@@ -694,8 +680,6 @@ enum L10n {
             .compressJPEG: "Compresser en JPEG et copier",
             .fileMissing: "Fichier d’origine déplacé ou supprimé",
             .cleanMissing: "Supprimer les éléments manquants",
-            .globalHotKeys: "Raccourcis globaux",
-            .globalHotKeysDetail: "⌥⇧Space ouvre/ferme la poche · ⌥⇧V avale le presse-papiers.",
             .movedToTop: "Déjà dans la poche, placé en tête",
         ],
         .de: [
@@ -765,8 +749,6 @@ enum L10n {
             .compressJPEG: "Als JPEG komprimieren & kopieren",
             .fileMissing: "Originaldatei verschoben oder gelöscht",
             .cleanMissing: "Fehlende Objekte entfernen",
-            .globalHotKeys: "Globale Kurzbefehle",
-            .globalHotKeysDetail: "⌥⇧Leertaste öffnet/schließt die Tasche · ⌥⇧V verschluckt die Zwischenablage.",
             .movedToTop: "Bereits enthalten, nach oben geschoben",
         ],
         .pt: [
@@ -836,8 +818,6 @@ enum L10n {
             .compressJPEG: "Comprimir para JPEG e copiar",
             .fileMissing: "Arquivo original movido ou excluído",
             .cleanMissing: "Remover itens ausentes",
-            .globalHotKeys: "Atalhos globais",
-            .globalHotKeysDetail: "⌥⇧Space abre/fecha a bolsa · ⌥⇧V engole a área de transferência.",
             .movedToTop: "Já está na bolsa, movido para o topo",
         ],
         .ru: [
@@ -907,8 +887,6 @@ enum L10n {
             .compressJPEG: "Сжать в JPEG и скопировать",
             .fileMissing: "Исходный файл перемещён или удалён",
             .cleanMissing: "Удалить недоступные",
-            .globalHotKeys: "Глобальные клавиши",
-            .globalHotKeysDetail: "⌥⇧Space — открыть/свернуть карман · ⌥⇧V — проглотить буфер.",
             .movedToTop: "Уже в кармане, перемещено в начало",
         ],
         .it: [
@@ -978,8 +956,6 @@ enum L10n {
             .compressJPEG: "Comprimi in JPEG e copia",
             .fileMissing: "File originale spostato o eliminato",
             .cleanMissing: "Rimuovi elementi mancanti",
-            .globalHotKeys: "Abbreviazioni globali",
-            .globalHotKeysDetail: "⌥⇧Spazio apre/chiude la sacca · ⌥⇧V inghiotte gli appunti.",
             .movedToTop: "Già presente, spostato in cima",
         ],
         .ar: [
@@ -1049,8 +1025,6 @@ enum L10n {
             .compressJPEG: "ضغط إلى JPEG ونسخه",
             .fileMissing: "تم نقل الملف الأصلي أو حذفه",
             .cleanMissing: "إزالة العناصر المفقودة",
-            .globalHotKeys: "اختصارات عامة",
-            .globalHotKeysDetail: "⌥⇧Space لفتح/طي الجيب · ⌥⇧V لابتلاع الحافظة.",
             .movedToTop: "موجود بالفعل، تم نقله للأعلى",
         ],
     ]

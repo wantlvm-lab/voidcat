@@ -237,7 +237,6 @@ struct EdgeShelfRootView: View {
                 }
             }
         } else {
-            CatPointerTracker.hoveredOrbitItem = nil
             emptyHint.cancel()
             reveal.suckBackTask?.cancel()
             guard !CatPointerTracker.headless,
@@ -467,12 +466,8 @@ struct EdgeShelfRootView: View {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
                     if inside {
                         orbit.hoveredID = entry.item.id
-                        CatPointerTracker.hoveredOrbitItem = entry.item
                     } else if orbit.hoveredID == entry.item.id {
                         orbit.hoveredID = nil
-                        if CatPointerTracker.hoveredOrbitItem?.id == entry.item.id {
-                            CatPointerTracker.hoveredOrbitItem = nil
-                        }
                     }
                 }
             }

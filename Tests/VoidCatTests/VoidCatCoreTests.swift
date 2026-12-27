@@ -86,11 +86,10 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(settings.verticalRatio, 0.42)
         XCTAssertEqual(settings.autoCollapse, true)
         XCTAssertEqual(settings.language, .system)
-        XCTAssertEqual(settings.globalHotKeysEnabled, true)
     }
 
     func testVoidSettingsLegacyJSONFallsBackToDefaults() throws {
-        let legacy = Data(#"{"edgeSide":"right","soundEnabled":false}"#.utf8)
+        let legacy = Data(#"{"edgeSide":"right","soundEnabled":false,"globalHotKeysEnabled":true}"#.utf8)
         let decoded = try JSONDecoder().decode(VoidSettings.self, from: legacy)
         XCTAssertEqual(decoded.edgeSide, .right)
         XCTAssertEqual(decoded.soundEnabled, false)
@@ -98,7 +97,6 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(decoded.autoCatchScreenshots, false)
         XCTAssertEqual(decoded.autoCollapse, true)
         XCTAssertEqual(decoded.language, .system)
-        XCTAssertEqual(decoded.globalHotKeysEnabled, true)
 
         let unknown = Data(#"{"language":"xx-future"}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: unknown).language, .system)

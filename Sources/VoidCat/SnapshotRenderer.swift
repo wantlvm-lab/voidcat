@@ -465,7 +465,7 @@ enum SnapshotRenderer {
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: LaunchAtLoginModel()))
         hosting.sizingOptions = []
         let window = NSWindow(
-            contentRect: NSRect(x: -4000, y: -4000, width: 540, height: 750),
+            contentRect: NSRect(x: -4000, y: -4000, width: 540, height: 690),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false

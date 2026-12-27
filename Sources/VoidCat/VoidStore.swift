@@ -149,12 +149,6 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
-    func setGlobalHotKeysEnabled(_ enabled: Bool) {
-        guard settings.globalHotKeysEnabled != enabled else { return }
-        settings.globalHotKeysEnabled = enabled
-        persistSettings()
-    }
-
     func toggleAutoCollapse() {
         setAutoCollapse(!settings.autoCollapse)
     }

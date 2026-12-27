@@ -20,8 +20,6 @@ enum CatPointerTracker {
     static var isPanelHidden: Bool = false
     /// Mirrors `store.settings.soundEnabled` so rig & drop cues respect the user's audio toggle.
     static var soundEnabled: Bool = true
-    /// Currently hovered miniature inside the open orbit (used by Space-bar Quick Look).
-    static var hoveredOrbitItem: VoidItem? = nil
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false

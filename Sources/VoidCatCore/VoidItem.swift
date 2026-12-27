@@ -156,8 +156,6 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public var language: VoidLanguage
     /// Visual skin of the desktop cat. Existing installs keep the original black cat.
     public var catStyle: VoidCatStyle
-    /// Enables zero-permission global shortcuts (`⌥⇧Space` toggle shelf, `⌥⇧V` swallow clipboard).
-    public var globalHotKeysEnabled: Bool
 
     /// Default vertical dock position in AppKit screen ratio (0 = bottom, 1 = top).
     /// 0.42 sits just slightly below vertical center with comfortable clearance above the Dock when expanded.
@@ -170,8 +168,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         verticalRatio: Double = VoidSettings.defaultVerticalRatio,
         autoCollapse: Bool = true,
         language: VoidLanguage = .system,
-        catStyle: VoidCatStyle = .classicBlack,
-        globalHotKeysEnabled: Bool = true
+        catStyle: VoidCatStyle = .classicBlack
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
@@ -180,7 +177,6 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.autoCollapse = autoCollapse
         self.language = language
         self.catStyle = catStyle
-        self.globalHotKeysEnabled = globalHotKeysEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -191,7 +187,6 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case autoCollapse
         case language
         case catStyle
-        case globalHotKeysEnabled
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -215,7 +210,6 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         } else {
             catStyle = .classicBlack
         }
-        globalHotKeysEnabled = try container.decodeIfPresent(Bool.self, forKey: .globalHotKeysEnabled) ?? true
     }
 }
 

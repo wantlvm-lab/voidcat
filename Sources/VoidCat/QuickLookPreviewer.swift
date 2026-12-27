@@ -1,8 +1,7 @@
 import AppKit
 import QuickLookUI
 
-/// Native macOS Quick Look previewer (`QLPreviewPanel`) usable from both the right-click menu
-/// and pressing Space while hovering an orbiting item.
+/// Native macOS Quick Look previewer (`QLPreviewPanel`) invoked from the right-click menu.
 @MainActor
 final class QuickLookPreviewer: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     static let shared = QuickLookPreviewer()
@@ -28,15 +27,6 @@ final class QuickLookPreviewer: NSObject, QLPreviewPanelDataSource, QLPreviewPan
                 panel.makeKeyAndOrderFront(nil)
             }
         }
-    }
-
-    func togglePreview(url: URL) {
-        if let panel = QLPreviewPanel.shared(), panel.isVisible,
-           previewURLs.first?.path == url.path {
-            panel.orderOut(nil)
-            return
-        }
-        preview(url: url)
     }
 
     private func makeHostWindow() -> QuickLookHostWindow {

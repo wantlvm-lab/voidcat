@@ -476,7 +476,6 @@ final class EdgePanelController {
     private let closeAnimationDuration: TimeInterval = 0.46
     private let outsideClickMonitor = GlobalEventMonitorBox()
     private let scrollMonitor = GlobalEventMonitorBox()
-    private let keyMonitor = GlobalEventMonitorBox()
     /// Accumulated scroll delta for the orbit carousel (trackpads send many small deltas).
     private var scrollAccumulator: CGFloat = 0
     /// Item count used for the current expanded width (kept in sync from the emitted publisher values).
@@ -576,7 +575,6 @@ final class EdgePanelController {
         observeStore()
         installOutsideClickMonitor()
         installScrollMonitor()
-        installQuickLookKeyMonitor()
         frameIsExpanded = store.isShelfOpen
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         installPointerTracking()
@@ -720,26 +718,6 @@ final class EdgePanelController {
             object: nil,
             userInfo: ["delta": moves]
         )
-    }
-
-    private func installQuickLookKeyMonitor() {
-        keyMonitor.token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let isPlainSpace = event.keyCode == 49
-                && event.modifierFlags.intersection([.command, .option, .control]).isEmpty
-            guard isPlainSpace else { return event }
-            let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self,
-                      self.store.isShelfOpen,
-                      let item = CatPointerTracker.hoveredOrbitItem,
-                      !self.store.isMissingFile(for: item),
-                      let url = item.fileURL else {
-                    return false
-                }
-                QuickLookPreviewer.shared.togglePreview(url: url)
-                return true
-            }
-            return handled ? nil : event
-        }
     }
 
     var isHidden: Bool {
