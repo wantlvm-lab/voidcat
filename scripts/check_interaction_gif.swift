@@ -21,22 +21,36 @@ struct InteractionGIFCheck {
         return CGImageSourceGetCount(source)
     }
 
+    /// A self-contained three-frame animated GIF89a, with no external encoder required.
     static func makeGIF() -> Data {
-        let data = NSMutableData()
-        let dest = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 3, nil)!
-        CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        for i in 0..<3 {
-            let ctx = CGContext(data: nil, width: 32, height: 24, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            ctx.setFillColor(CGColor(red: i == 0 ? 1 : 0, green: i == 1 ? 1 : 0, blue: i == 2 ? 1 : 0, alpha: 1))
-            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 24))
-            CGImageDestinationAddImage(dest, ctx.makeImage()!, [
-                kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]
-            ] as CFDictionary)
+        var bytes: [UInt8] = Array("GIF89a".utf8)
+        bytes += [2, 0, 2, 0, 0x81, 0, 0]
+        bytes += [255, 0, 0,  0, 255, 0,  0, 0, 255,  255, 255, 255]
+        bytes += [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [3, 1, 0, 0, 0]
+        for frame in 0..<3 {
+            bytes += [0x21, 0xF9, 4, 0, 10, 0, 0, 0]
+            bytes += [0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0]
+            // Reset the LZW dictionary before every pixel to keep codes at three bits.
+            var codes: [Int] = []
+            for _ in 0..<4 { codes += [4, frame] }
+            codes.append(5)
+            var packed: [UInt8] = []
+            var buffer = 0
+            var bits = 0
+            for code in codes {
+                buffer |= code << bits
+                bits += 3
+                while bits >= 8 {
+                    packed.append(UInt8(buffer & 0xFF))
+                    buffer >>= 8
+                    bits -= 8
+                }
+            }
+            if bits > 0 { packed.append(UInt8(buffer & 0xFF)) }
+            bytes += [2, UInt8(packed.count)] + packed + [0]
         }
-        check(CGImageDestinationFinalize(dest), "create GIF fixture")
-        return data as Data
+        bytes.append(0x3B)
+        return Data(bytes)
     }
 
     static func main() async throws {
@@ -111,9 +125,33 @@ struct InteractionGIFCheck {
         let copiedData = try Data(contentsOf: copied)
         check(copiedData == gif && FileManager.default.fileExists(atPath: local.path), "local GIF copied intact")
 
-        var gif87 = gif
-        gif87.replaceSubrange(0..<6, with: Data("GIF87a".utf8))
+        let generated = makeGIF()
+        let generatedURL = try VoidGIF.save(generated, persistence: persistence)
+        let generatedData = try Data(contentsOf: generatedURL)
+        check(generatedData == generated && frameCount(generatedData) == 3, "generated GIF89a frames")
+        if let source = CGImageSourceCreateWithData(generatedData as CFData, nil) {
+            let first = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            let second = CGImageSourceCreateImageAtIndex(source, 1, nil)
+            check(first != nil && second != nil, "decode animated frames")
+            if let first = first, let second = second {
+                check(first.dataProvider?.data as Data? != second.dataProvider?.data as Data?, "animation changes between frames")
+            }
+        } else {
+            check(false, "decode GIF89a")
+        }
+
+        var gif87 = Data("GIF87a".utf8)
+        gif87 += Data([2, 0, 2, 0, 0x81, 0, 0])
+        gif87 += Data([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255])
+        // Reuse the first image block without GIF89a extension blocks.
+        let imageStart = generated.range(of: Data([0x2C, 0, 0, 0, 0, 2, 0, 2, 0, 0]))!.lowerBound
+        let dataLength = Int(generated[imageStart + 11])
+        gif87 += generated[imageStart..<(imageStart + 13 + dataLength)]
+        gif87.append(0x3B)
         check(VoidGIF.isGIF(gif87), "GIF87a header")
+        let saved87 = try VoidGIF.save(gif87, persistence: persistence)
+        let data87 = try Data(contentsOf: saved87)
+        check(saved87.pathExtension == "gif" && data87 == gif87 && frameCount(data87) == 1, "GIF87a saved intact")
         check(!VoidGIF.isGIF(Data("not a gif image".utf8)), "reject non-GIF")
 
         let remote = URL(string: "https://example.com/cat.GIF?size=large#frame")!

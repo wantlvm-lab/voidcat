@@ -192,7 +192,7 @@ public enum VoidGIF {
     public static func convertVideo(at url: URL) async throws -> Data {
         // Downloaded files may have no extension; AVFoundation benefits from an .mp4 suffix.
         let copy = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VoidCat-(UUID().uuidString).mp4")
+            .appendingPathComponent("VoidCat-\(UUID().uuidString).mp4")
         try FileManager.default.copyItem(at: url, to: copy)
         defer { try? FileManager.default.removeItem(at: copy) }
 
