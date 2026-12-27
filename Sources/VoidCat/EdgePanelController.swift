@@ -595,7 +595,9 @@ final class EdgePanelController {
         let frame = panel.frame
         let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
         let capture: Bool
-        if capturedMousePress || CatPointerTracker.isVerticalDragging {
+        if CatPointerTracker.isFreeFalling || CatPointerTracker.holdEdgeHidden {
+            capture = false
+        } else if capturedMousePress || CatPointerTracker.isVerticalDragging {
             capture = true
         } else if frame.contains(mouse) {
             capture = shouldCapturePointer(at: point)
@@ -687,12 +689,14 @@ final class EdgePanelController {
     }
 
     func show() {
+        cancelFreeFall(restoreAlpha: true)
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         updatePointerPassthrough()
         panel.orderFrontRegardless()
     }
 
     func hide() {
+        cancelFreeFall(restoreAlpha: true)
         if store.isShelfOpen {
             store.setShelfOpen(false)
         }
@@ -844,12 +848,34 @@ final class EdgePanelController {
     private var lastCarryMouse: NSPoint?
     private var lastCarryTime: TimeInterval = 0
     private var carryReleaseWork: DispatchWorkItem?
+    private var freeFallTimer: Timer?
+    private var freeFallReemergeWork: DispatchWorkItem?
+    private var freeFallVelocityY: CGFloat = 0
+    private var freeFallLastTick: TimeInterval = 0
+
+    /// Horizontal distance from either left/right screen bezel within which releasing triggers
+    /// the smooth edge-snap return; releasing further out in open desktop air drops the cat vertically!
+    private static let edgeSnapThreshold: CGFloat = 160.0
+
+    private func cancelFreeFall(restoreAlpha: Bool = true) {
+        freeFallTimer?.invalidate()
+        freeFallTimer = nil
+        freeFallReemergeWork?.cancel()
+        freeFallReemergeWork = nil
+        CatPointerTracker.isFreeFalling = false
+        CatPointerTracker.freeFallProgress = 0
+        CatPointerTracker.holdEdgeHidden = false
+        if restoreAlpha {
+            panel.alphaValue = 1.0
+        }
+    }
 
     private func moveFreely(delta: CGSize) {
         guard let screen = activeScreen else { return }
         let visible = screen.visibleFrame
         carryReleaseWork?.cancel()
         carryReleaseWork = nil
+        cancelFreeFall(restoreAlpha: true)
 
         if !dragSessionActive {
             beginUnifiedDrag(in: visible)
@@ -993,6 +1019,7 @@ final class EdgePanelController {
             return
         }
         let visible = screen.visibleFrame
+        let releaseVelY = CatPointerTracker.carryVelocityY
         dragSessionActive = false
         CatPointerTracker.carryVelocityX = 0
         CatPointerTracker.carryVelocityY = 0
@@ -1009,19 +1036,23 @@ final class EdgePanelController {
         let scruffScreenX = panel.frame.minX + visualScruffX
         let scruffScreenY = panel.frame.maxY - currentCanvasScruff.y
 
-        let targetSide: VoidEdgeSide = scruffScreenX < visible.midX ? .left : .right
+        let distToLeft = max(0, scruffScreenX - visible.minX)
+        let distToRight = max(0, visible.maxX - scruffScreenX)
+        let nearestEdgeDist = min(distToLeft, distToRight)
+        let targetSide: VoidEdgeSide = distToLeft <= distToRight ? .left : .right
+
         let anchorHalf = max(expandedHeight, compactHeight) / 2.0
         let clampedCenterY = min(
             max(scruffScreenY, visible.minY + 12 + anchorHalf),
             visible.maxY - anchorHalf - 12
         )
         let ratio = Double((clampedCenterY - visible.minY) / max(visible.height, 1))
-        store.setVerticalRatio(ratio)
-        store.setEdgeSide(targetSide)
-        CatPointerTracker.edgeSide = targetSide
 
         // Pure vertical edge slide with no pull-out: restore docked panel immediately with zero stutter.
         if dragMaxCarry < 0.05 && targetSide == dragStartEdge {
+            store.setVerticalRatio(ratio)
+            store.setEdgeSide(targetSide)
+            CatPointerTracker.edgeSide = targetSide
             CatPointerTracker.carryTarget = 0
             CatPointerTracker.carryActive = false
             store.isCarried = false
@@ -1029,7 +1060,23 @@ final class EdgePanelController {
             return
         }
 
-        // Pull-out / cross-screen drop: curl smoothly back to horizontal while gliding to the nearest edge!
+        // Released out in open desktop air (not near either left or right screen bezel):
+        // drop vertically under gravity until it vanishes off the bottom, then pop back out from the side!
+        if nearestEdgeDist > Self.edgeSnapThreshold && dragMaxCarry >= 0.35 {
+            startFreeFallDrop(
+                screen: screen,
+                targetSide: targetSide,
+                targetVerticalRatio: ratio,
+                initialVelocityY: releaseVelY
+            )
+            return
+        }
+
+        // Released near a screen edge: curl smoothly back to horizontal while gliding onto that edge.
+        store.setVerticalRatio(ratio)
+        store.setEdgeSide(targetSide)
+        CatPointerTracker.edgeSide = targetSide
+
         var restingPose = CatPointerTracker.currentPose
         restingPose.carry = 0
         let slotHead = VoidCatArtist.dockedHeadPoint(pose: restingPose)
@@ -1065,6 +1112,105 @@ final class EdgePanelController {
                 self.layoutPanel(expanded: self.frameIsExpanded, edgeSide: targetSide)
             }
         }
+    }
+
+    private func startFreeFallDrop(
+        screen: NSScreen,
+        targetSide: VoidEdgeSide,
+        targetVerticalRatio: Double,
+        initialVelocityY: CGFloat
+    ) {
+        cancelFreeFall(restoreAlpha: true)
+        CatPointerTracker.isFreeFalling = true
+        CatPointerTracker.freeFallProgress = 0
+        CatPointerTracker.carryTarget = 1.0
+        panel.ignoresMouseEvents = true
+
+        // Crisp initial drop velocity: tiny comedic apex if flicked up, immediate drop if let go still/down.
+        freeFallVelocityY = initialVelocityY > 90
+            ? min(150, initialVelocityY * 0.16)
+            : min(-140, max(-420, initialVelocityY * 0.35))
+        freeFallLastTick = Date().timeIntervalSinceReferenceDate
+
+        let screenBottomY = screen.frame.minY
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.stepFreeFall(
+                    screenBottomY: screenBottomY,
+                    targetSide: targetSide,
+                    targetVerticalRatio: targetVerticalRatio
+                )
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        freeFallTimer = timer
+    }
+
+    private func stepFreeFall(
+        screenBottomY: CGFloat,
+        targetSide: VoidEdgeSide,
+        targetVerticalRatio: Double
+    ) {
+        guard CatPointerTracker.isFreeFalling, !dragSessionActive else {
+            cancelFreeFall(restoreAlpha: true)
+            return
+        }
+        let now = Date().timeIntervalSinceReferenceDate
+        let dt = CGFloat(min(max(now - freeFallLastTick, 1.0 / 120.0), 1.0 / 24.0))
+        freeFallLastTick = now
+
+        // Pure vertical gravity acceleration (zero horizontal drift).
+        freeFallVelocityY -= 3800.0 * dt
+        var frame = panel.frame
+        frame.origin.y += freeFallVelocityY * dt
+        panel.setFrame(frame, display: true)
+        CatPointerTracker.panelFrame = frame
+        CatPointerTracker.freeFallProgress = Double(min(1.0, abs(freeFallVelocityY) / 1400.0))
+
+        // Cat's ear tips sit ~24pt below frame.maxY; fade smoothly across the final 56pt at the display bottom
+        // so it disappears cleanly even if a secondary monitor sits directly beneath this display.
+        let earTopY = frame.maxY - 24.0
+        if earTopY < screenBottomY + 56.0 {
+            let remaining = max(0.0, (earTopY - screenBottomY) / 56.0)
+            panel.alphaValue = remaining
+        }
+
+        if earTopY <= screenBottomY {
+            finishFreeFallAndReemerge(targetSide: targetSide, targetVerticalRatio: targetVerticalRatio)
+        }
+    }
+
+    private func finishFreeFallAndReemerge(targetSide: VoidEdgeSide, targetVerticalRatio: Double) {
+        freeFallTimer?.invalidate()
+        freeFallTimer = nil
+
+        // Phase 2: Completely vanished into the void while we silently reposition behind the target side edge.
+        panel.alphaValue = 0.0
+        CatPointerTracker.isFreeFalling = false
+        CatPointerTracker.freeFallProgress = 0
+        CatPointerTracker.carryActive = false
+        CatPointerTracker.carryTarget = 0
+        CatPointerTracker.holdEdgeHidden = true
+        store.isCarried = false
+
+        store.setVerticalRatio(targetVerticalRatio)
+        store.setEdgeSide(targetSide)
+        CatPointerTracker.edgeSide = targetSide
+        frameIsExpanded = false
+        layoutPanel(expanded: false, edgeSide: targetSide)
+
+        // Phase 3: After a short comedic beat, pop freshly back out from behind the side screen edge!
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.dragSessionActive, !self.store.isCarried else { return }
+            self.freeFallReemergeWork = nil
+            CatPointerTracker.holdEdgeHidden = false
+            CatPointerTracker.reemergeToken += 1
+            self.panel.alphaValue = 1.0
+            self.updatePointerPassthrough()
+        }
+        freeFallReemergeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 
     private func persistAndSnapToNearestEdge() {

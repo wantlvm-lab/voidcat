@@ -567,6 +567,13 @@ enum SnapshotRenderer {
             mousePlay,
             to: outputDir.appendingPathComponent("fullbody_04_mouse_play.png")
         )
+
+        // Sheet 5: Mid-air vertical free-fall & side-edge re-emergence showcase across both skins.
+        let freeFall = FreeFallReemergeSheet()
+        try writeView(
+            freeFall,
+            to: outputDir.appendingPathComponent("fullbody_05_freefall_reemerge.png")
+        )
     }
 
     private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
@@ -1007,6 +1014,114 @@ private struct MousePlayShowcaseSheet: View {
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .stroke(Color.black.opacity(0.14), lineWidth: 1)
                             )
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct FreeFallReemergeSheet: View {
+    private func carrySamples(style: VoidCatStyle) -> [(String, VoidCatPose)] {
+        var held = VoidCatPose()
+        held.catStyle = style
+        held.carry = 1.0
+        held.belly = 0.30
+        held.eyeWide = 0.45
+        held.pupilX = -0.35
+
+        var falling = VoidCatPose()
+        falling.catStyle = style
+        falling.carry = 1.0
+        falling.freeFall = 1.0
+        falling.belly = 0.30
+        falling.eyeWide = 1.0
+        falling.mouthOpen = 0.56
+        falling.earPerk = -0.35
+        falling.pupilX = 0.0
+        falling.pupilY = 0.95
+        falling.scruffStretch = 0.06
+        falling.strainPhase = 0.40
+        return [("1. 空中拎起", held), ("2. 松手垂直掉落!", falling)]
+    }
+
+    private func emergeSamples(style: VoidCatStyle) -> [(String, VoidCatPose)] {
+        func make(hide: Double, emerge: Double, reach: Double) -> VoidCatPose {
+            var p = VoidCatPose()
+            p.catStyle = style
+            p.belly = 0.30
+            p.edgeHide = hide
+            p.emerge = emerge
+            p.pawReach = reach
+            p.eyeWide = 0.80
+            p.pupilX = -0.45
+            return p
+        }
+        return [
+            ("3. 侧面冒头 (40%)", make(hide: 0.34, emerge: 0.27, reach: 0.38)),
+            ("4. 侧面探出 (75%)", make(hide: 0.14, emerge: 0.34, reach: 0.62)),
+            ("5. 回到侧面伸爪就位", make(hide: 0.0, emerge: 0.36, reach: 0.74)),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("VoidCat 空中松手垂直掉落 → 消失 → 侧面重新探出分解")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach([VoidCatStyle.orangeTabby, VoidCatStyle.classicBlack], id: \.self) { style in
+                let orange = style == .orangeTabby
+                HStack(spacing: 12) {
+                    ForEach(Array(carrySamples(style: style).enumerated()), id: \.offset) { _, item in
+                        VStack(spacing: 5) {
+                            Text(item.0)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.18))
+                            ZStack {
+                                VStack(spacing: 0) {
+                                    Color(red: 0.92, green: 0.94, blue: 0.97)
+                                    Color(red: 0.11, green: 0.12, blue: 0.15)
+                                }
+                                Canvas { ctx, _ in
+                                    var c = ctx
+                                    VoidCatFullBodyArtist.draw(
+                                        pose: item.1,
+                                        in: &c,
+                                        anchor: CGPoint(x: 115, y: 74),
+                                        alignToScruff: true
+                                    )
+                                }
+                                .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                            }
+                            .frame(width: 230, height: 290)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                        }
+                    }
+
+                    ForEach(Array(emergeSamples(style: style).enumerated()), id: \.offset) { _, item in
+                        VStack(spacing: 5) {
+                            Text(item.0)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.18))
+                            ZStack(alignment: .trailing) {
+                                VStack(spacing: 0) {
+                                    Color(red: 0.92, green: 0.94, blue: 0.97)
+                                    Color(red: 0.11, green: 0.12, blue: 0.15)
+                                }
+                                Canvas { ctx, size in
+                                    VoidCatArtist.draw(pose: item.1, in: &ctx, size: size)
+                                }
+                                .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                            }
+                            .frame(width: CatPointerTracker.slotWidth, height: 290)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
                         }
                     }
                 }

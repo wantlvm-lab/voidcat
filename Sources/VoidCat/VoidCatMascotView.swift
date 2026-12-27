@@ -29,6 +29,14 @@ enum CatPointerTracker {
     static var carryVelocityX: CGFloat = 0
     static var carryVelocityY: CGFloat = 0
     static var carryVelocityTime: TimeInterval = 0
+    /// True while the cat is plummeting vertically after being released away from both screen edges.
+    static var isFreeFalling: Bool = false
+    /// Normalized downward fall speed (0..1) driving limb flutter & tail streaming.
+    static var freeFallProgress: Double = 0
+    /// When true, keeps the docked cat shifted completely behind the side bezel (invisible & multi-monitor safe).
+    static var holdEdgeHidden: Bool = false
+    /// Incremented right as the cat pops freshly back out from the side screen edge after falling off the bottom.
+    static var reemergeToken: Int = 0
     /// Headless snapshot overrides.
     static var snapshotCarry: Double = 0
     static var snapshotSwing: Double = 0
@@ -179,6 +187,10 @@ struct VoidCatPose {
     /// Live scruff anchor in canonical 420×420 carry canvas coordinates (smoothly springs back on release).
     var carryAnchorX: Double = Double(VoidCatCarryLayout.scruff.x)
     var carryAnchorY: Double = Double(VoidCatCarryLayout.scruff.y)
+    /// 0 = held by scruff, 1 = vertically plummeting (startled face, flailing paws, upward-streaming tail).
+    var freeFall: Double = 0
+    /// 0 = normal docked peek, 1 = completely tucked behind the side screen bezel before re-emerging.
+    var edgeHide: Double = 0
 }
 
 /// 60fps physics controller for the single unified VoidCat rig.
@@ -221,7 +233,10 @@ final class VoidCatRigController: ObservableObject {
     private var scruffStretch = RigSpring(0)
     private var carryAnchorX = RigSpring(Double(VoidCatCarryLayout.scruff.x))
     private var carryAnchorY = RigSpring(Double(VoidCatCarryLayout.scruff.y))
+    private var freeFall = RigSpring(0)
+    private var edgeHide = RigSpring(0)
     private var wasCarryActive = false
+    private var lastReemergeToken: Int = 0
 
     private var lastDate: Date?
     private var clock: Double = 0
@@ -443,6 +458,40 @@ final class VoidCatRigController: ObservableObject {
         let digestT: Double = (!headless && sinceDigest >= 0 && sinceDigest < digestDuration) ? (sinceDigest / digestDuration) : 0.0
         let isDigesting = digestT > 0.0
 
+        // Check if the cat just finished falling off-screen and should emerge fresh from the side bezel.
+        if !headless {
+            if CatPointerTracker.holdEdgeHidden {
+                edgeHide.value = 1.0
+                edgeHide.target = 1.0
+                edgeHide.velocity = 0
+                emerge.value = 0.22
+                emerge.velocity = 0
+                pawReach.value = 0.20
+                pawReach.velocity = 0
+                freeFall.value = 0
+                freeFall.target = 0
+                freeFall.velocity = 0
+            } else if CatPointerTracker.reemergeToken != lastReemergeToken {
+                lastReemergeToken = CatPointerTracker.reemergeToken
+                edgeHide.value = 1.0
+                edgeHide.velocity = 0
+                edgeHide.target = 0.0
+                emerge.value = 0.22
+                emerge.velocity = 0
+                pawReach.value = 0.25
+                pawReach.velocity = 0
+                freeFall.value = 0
+                freeFall.target = 0
+                freeFall.velocity = 0
+                squash.velocity += 4.2
+                earPerk.velocity += 5.0
+            } else {
+                edgeHide.target = 0.0
+            }
+        }
+        let isFalling = !headless && CatPointerTracker.isFreeFalling
+        freeFall.target = isFalling ? 1.0 : 0.0
+
         // Playful mouse-snatching ("抢鼠标") when the cursor is around the cat!
         let buttonsDown = !headless && NSEvent.pressedMouseButtons != 0
         let canPlayWithMouse = !headless
@@ -451,6 +500,8 @@ final class VoidCatRigController: ObservableObject {
             && !isSuckingBack
             && !isBurpLocked
             && !isDigesting
+            && !isFalling
+            && !CatPointerTracker.holdEdgeHidden
             && !CatPointerTracker.carryActive
             && !VoidDragCoordinator.isInternalDrag
             && !buttonsDown
@@ -576,7 +627,9 @@ final class VoidCatRigController: ObservableObject {
         }
         effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurpLocked && !isDigesting) ? oppositeEdgeEffort : 0.0
 
-        if isBurpLocked {
+        if isFalling {
+            eyeWide.target = 1.0
+        } else if isBurpLocked {
             eyeWide.target = isBurpPending ? 0.85 : 0.65
         } else if swallowing || isSuckingBack || isSpittingOut {
             eyeWide.target = 1.0
@@ -589,20 +642,25 @@ final class VoidCatRigController: ObservableObject {
         } else {
             eyeWide.target = max(0.62, max(0.35 * proximity.target, 0.82 * farPeek))
         }
-        earPerk.target = isBurpLocked
-            ? 0.55
-            : min(
-                1.2,
-                (hovered ? 0.8 : 0)
-                    + proximity.target * 0.45
-                    + playZone * 0.65
-                    + farPeek * 0.75
-                    + ((swallowing || isSuckingBack) ? 1.0 : 0)
-                    + (shelfOpen ? 0.35 : 0)
-            )
+        earPerk.target = isFalling
+            ? -0.35
+            : (isBurpLocked
+                ? 0.55
+                : min(
+                    1.2,
+                    (hovered ? 0.8 : 0)
+                        + proximity.target * 0.45
+                        + playZone * 0.65
+                        + farPeek * 0.75
+                        + ((swallowing || isSuckingBack) ? 1.0 : 0)
+                        + (shelfOpen ? 0.35 : 0)
+                ))
 
         var mouthTarget = 0.0
-        if isDigesting {
+        if isFalling {
+            // Startled cute 'o' mouth while plummeting downward (wind streaks suppressed via pose.freeFall)
+            mouthTarget = 0.56
+        } else if isDigesting {
             // Digestion: mouth stays happily closed (:3), never opens to suck!
             mouthTarget = 0.0
         } else if isBurpPending {
@@ -669,7 +727,10 @@ final class VoidCatRigController: ObservableObject {
                 ? 0.0
                 : Self.clamp((toMouseY - 38.0) / pawVertSpan, -1.0, 1.0)
         }
-        if swallowing && !headless { pupilX.target = -1 } // look toward the incoming file / vortex
+        if isFalling {
+            pupilX.target = 0.0
+            pupilY.target = 0.95
+        } else if swallowing && !headless { pupilX.target = -1 } // look toward the incoming file / vortex
 
         // Drag tilt with physical weight
         if !headless {
@@ -680,7 +741,19 @@ final class VoidCatRigController: ObservableObject {
         }
 
         carry.target = CatPointerTracker.carryActive ? CatPointerTracker.carryTarget : 0
-        if CatPointerTracker.carryActive {
+        if isFalling {
+            // Startled vertical free-fall: gentle body flutter & slight air-resistance stretch!
+            let fallWave = sin(clock * 22.0) * (3.5 + 4.5 * CatPointerTracker.freeFallProgress)
+            carrySwing.target = fallWave * 0.45
+            spineSwing.target = fallWave * 0.50
+            hipSwing.target = -fallWave * 0.65
+            frontPawSwing.target = fallWave * 1.25
+            hindLegSwing.target = -fallWave * 1.15
+            tailSwing.target = fallWave * 1.50
+            scruffStretch.target = 0.06 * CatPointerTracker.freeFallProgress
+            carryAnchorX.target = Double(CatPointerTracker.carryCanvasScruff.x)
+            carryAnchorY.target = Double(CatPointerTracker.carryCanvasScruff.y)
+        } else if CatPointerTracker.carryActive {
             let age = Date().timeIntervalSinceReferenceDate - CatPointerTracker.carryVelocityTime
             let rawVx = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityX)
             let rawVy = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityY)
@@ -730,6 +803,7 @@ final class VoidCatRigController: ObservableObject {
             carry.snap(); carrySwing.snap()
             spineSwing.snap(); hipSwing.snap(); frontPawSwing.snap(); hindLegSwing.snap(); tailSwing.snap(); scruffStretch.snap()
             carryAnchorX.snap(); carryAnchorY.snap()
+            freeFall.snap(); edgeHide.snap()
             if swallowing { vortexAngle = 35 }
         } else {
             proximity.step(dt: dt, omega: 9, zeta: 0.9)
@@ -764,6 +838,8 @@ final class VoidCatRigController: ObservableObject {
             scruffStretch.step(dt: dt, omega: 14.0, zeta: 0.52)
             carryAnchorX.step(dt: dt, omega: 24.0, zeta: 0.95)
             carryAnchorY.step(dt: dt, omega: 24.0, zeta: 0.95)
+            freeFall.step(dt: dt, omega: 18.0, zeta: 0.68)
+            edgeHide.step(dt: dt, omega: 9.8, zeta: 0.72)
         }
 
         // Idle rhythms ----------------------------------------------------
@@ -833,6 +909,8 @@ final class VoidCatRigController: ObservableObject {
             pose.scruffStretch = scruffStretch.value
             pose.carryAnchorX = carryAnchorX.value
             pose.carryAnchorY = carryAnchorY.value
+            pose.freeFall = Self.clamp(freeFall.value, 0, 1)
+            pose.edgeHide = Self.clamp(edgeHide.value, 0, 1)
         }
         pose.breath = headless ? 0 : sin(clock * 1.9)
         pose.pupilX = pupilX.value
@@ -909,6 +987,7 @@ struct VoidCatMascotView: View {
                             size: CGSize(width: Self.slotWidth, height: Self.slotHeight),
                             edgeSide: edgeSide
                         )
+                        let badgeAlpha = max(0, min(1, 1.0 - (pose.edgeHide - 0.15) / 0.35))
                         Text("\(itemCount)")
                             .font(.system(size: 11.5, weight: .bold, design: .rounded))
                             .foregroundColor(catStyle == .orangeTabby ? OrangeTabby.cream : .white)
@@ -920,6 +999,7 @@ struct VoidCatMascotView: View {
                                     .overlay(Capsule().stroke(catStyle == .orangeTabby ? OrangeTabby.cream : Color.white.opacity(0.95), lineWidth: 1.3))
                             )
                             .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
+                            .opacity(badgeAlpha)
                             .position(x: badgePos.x, y: badgePos.y)
                             .allowsHitTesting(false)
                     }
@@ -976,9 +1056,10 @@ enum VoidCatArtist {
         let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
         let lean = smoothstep(0.04, 0.96, e)
         let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let hideShiftX = CGFloat(max(0, min(1, pose.edgeHide))) * 155.0
         let baseHeadX = lerp(w * 0.56, w * 0.42, lean)
         let baseHeadY = lerp(h * 0.41, h * 0.37, lean)
-        let hx = extraFront + shiftX + baseHeadX + CGFloat(pose.headShiftX) * 0.85
+        let hx = extraFront + shiftX + hideShiftX + baseHeadX + CGFloat(pose.headShiftX) * 0.85
         let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
         // Float cleanly right above the ears (clamped inside the top margin)
         let canonicalX = hx - w * 0.01
@@ -1029,11 +1110,12 @@ enum VoidCatArtist {
         let lean = smoothstep(0.04, 0.96, e)
 
         let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let hideShiftX = CGFloat(max(0, min(1, pose.edgeHide))) * 155.0
         let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
 
         var base = ctx
         base.clip(to: bezelClip)
-        base.translateBy(x: extraFront + shiftX, y: 0)
+        base.translateBy(x: extraFront + shiftX + hideShiftX, y: 0)
         base.translateBy(x: pivot.x, y: pivot.y)
         let leanAngle = Double(-lean) * 2.4
         base.rotate(by: .degrees(pose.dragTilt * 0.70 + leanAngle))
@@ -1047,7 +1129,7 @@ enum VoidCatArtist {
             x: baseHeadX + CGFloat(pose.headShiftX) * 0.85,
             y: baseHeadY + CGFloat(pose.headShiftY) * 0.85
         )
-        let bezelFromHead = size.width - (extraFront + shiftX + headAnchor.x)
+        let bezelFromHead = size.width - (extraFront + shiftX + hideShiftX + headAnchor.x)
         var dockedPose = pose
         dockedPose.carry = 0
         VoidCatFullBodyArtist.draw(
@@ -1553,8 +1635,8 @@ enum VoidCatArtist {
             }
         }
 
-        // Suction airflow wind streaks & motes IN THE AIR IN FRONT OF THE MOUTH (suppressed during burp)
-        let windIntensity = burpT > 0.02 ? 0 : smoothstep(0.45, 0.95, m)
+        // Suction airflow wind streaks & motes IN THE AIR IN FRONT OF THE MOUTH (suppressed during burp & startled free-fall)
+        let windIntensity = (burpT > 0.02 || pose.freeFall > 0.05) ? 0 : smoothstep(0.45, 0.95, m)
         guard windIntensity > 0.04 else { return }
         let suction = pose.suctionPhase
         let intakePt = CGPoint(x: mouthCenter.x - rx * 0.95, y: mouthCenter.y + ry * 0.08)

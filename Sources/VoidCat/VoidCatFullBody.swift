@@ -308,8 +308,11 @@ struct VoidCatBodySkeleton {
         let tailSwingRad = tailSwingDeg * .pi / 180.0
 
         // 1. Canonical 4-joint FK spine rooted at shoulder = (0, 0).
-        // Exact bone lengths from the approved `拎起 · 0件` base (subtle ~6% gravity stretch when lifted).
-        let stretchMul = 1 + stretch
+        // Exact bone lengths from the approved `拎起 · 0件` base (subtle ~6% gravity stretch when lifted,
+        // plus rushing-air elongation & playful limb flail when free-falling!).
+        let fall = CGFloat(min(max(pose.freeFall, 0), 1)) * s
+        let fallFlutter = sin(CGFloat(pose.strainPhase) * 24.0) * fall
+        let stretchMul = 1 + stretch + fall * 0.055
         let l1 = lerp(42, 45, s) * stretchMul
         let l2 = lerp(41, 44, s) * stretchMul
         let l3 = lerp(29, 30, s) * stretchMul
@@ -518,14 +521,14 @@ struct VoidCatBodySkeleton {
         let ffBellyOut = belly * 0.14
         let nfBellyOut = belly * 0.08
         let ffCarryA = (
-            2.33 + ffBellyOut + frontSwingRad * 0.70,
-            1.89 + ffBellyOut * 0.45 + frontSwingRad * 1.05,
-            1.50 - ffBellyOut * 0.20 + frontSwingRad * 1.25
+            2.33 + ffBellyOut + frontSwingRad * 0.70 + fall * 0.58 + fallFlutter * 0.16,
+            1.89 + ffBellyOut * 0.45 + frontSwingRad * 1.05 + fall * 0.85 + fallFlutter * 0.22,
+            1.50 - ffBellyOut * 0.20 + frontSwingRad * 1.25 + fall * 1.05 + fallFlutter * 0.18
         )
         let nfCarryA = (
-            1.47 - nfBellyOut + frontSwingRad * 0.70,
-            1.84 - nfBellyOut * 0.30 + frontSwingRad * 1.05,
-            2.03 + frontSwingRad * 1.25
+            1.47 - nfBellyOut + frontSwingRad * 0.70 - fall * 0.80 - fallFlutter * 0.16,
+            1.84 - nfBellyOut * 0.30 + frontSwingRad * 1.05 - fall * 1.32 - fallFlutter * 0.22,
+            2.03 + frontSwingRad * 1.25 - fall * 1.62 - fallFlutter * 0.18
         )
 
         // 4a. FAR Front Arm (always reaches out to track/chase the cursor, lunges & rakes playfully when cursor is nearby!).
@@ -552,7 +555,7 @@ struct VoidCatBodySkeleton {
             angles: (lerp(ffDockA.0, ffCarryA.0, s), lerp(ffDockA.1, ffCarryA.1, s), lerp(ffDockA.2, ffCarryA.2, s)),
             rootHalfWidth: 9.0, midHalfWidth: 7.8, ankleHalfWidth: 6.5, pawHalfWidth: 7.8,
             pawTipStretch: 1.06, leftStrokeStartT: 0.08, rightStrokeStartT: 0.08,
-            effort: palmOpen,
+            effort: max(palmOpen, fall * 0.85),
             detailVisibility: max(s, smoothstep(0.08, 0.30, reach)),
             blackInteriorRim: 0,
             visibility: max(smoothstep(0.03, 0.14, reach), smoothstep(0.05, 0.25, s)),
@@ -617,7 +620,7 @@ struct VoidCatBodySkeleton {
             pawTipStretch: 1.04,
             leftStrokeStartT: lerp(0.28, 0.16, s),
             rightStrokeStartT: lerp(0.36, 0.38, s),
-            effort: 0, detailVisibility: 1.0,
+            effort: fall * 0.85, detailVisibility: 1.0,
             blackInteriorRim: lerp(0.56, 0.62, s), visibility: nearVisibility,
             isFar: false, sockStartT: 0.70, stripeCount: 1
         )
@@ -627,9 +630,9 @@ struct VoidCatBodySkeleton {
         let fhCarrySocket = CGPoint(x: hip.x - 12 - bellyBulge * 0.24, y: hip.y - 10)
         let fhSocket = lerpPoint(fhDockSocket, fhCarrySocket, s)
 
-        let fhCarryA0 = 1.96 + belly * 0.08 + hindSwingRad * 0.75
-        let fhCarryA1 = 1.63 + hindSwingRad * 1.05
-        let fhCarryA2 = 1.71 + hindSwingRad * 1.25
+        let fhCarryA0 = 1.96 + belly * 0.08 + hindSwingRad * 0.75 + fall * 0.28 - fallFlutter * 0.14
+        let fhCarryA1 = 1.63 + hindSwingRad * 1.05 + fall * 0.36 - fallFlutter * 0.18
+        let fhCarryA2 = 1.71 + hindSwingRad * 1.25 + fall * 0.32 - fallFlutter * 0.14
 
         let farHindLeg = VoidCatLimb.fromFK(
             socket: fhSocket,
@@ -660,9 +663,9 @@ struct VoidCatBodySkeleton {
         let nhCarrySocket = CGPoint(x: hip.x + 12, y: hip.y - 16)
         let nhSocket = lerpPoint(nhDockSocket, nhCarrySocket, s)
 
-        let nhCarryA0 = 1.53 + hindSwingRad * 0.75
-        let nhCarryA1 = 1.66 + hindSwingRad * 1.05
-        let nhCarryA2 = 1.80 + hindSwingRad * 1.25
+        let nhCarryA0 = 1.53 + hindSwingRad * 0.75 - fall * 0.26 + fallFlutter * 0.14
+        let nhCarryA1 = 1.66 + hindSwingRad * 1.05 - fall * 0.34 + fallFlutter * 0.18
+        let nhCarryA2 = 1.80 + hindSwingRad * 1.25 - fall * 0.28 + fallFlutter * 0.14
 
         let nearHindLeg = VoidCatLimb.fromFK(
             socket: nhSocket,
@@ -698,9 +701,18 @@ struct VoidCatBodySkeleton {
         let tailDockTip = CGPoint(x: hip.x + 14 + sway * 0.14, y: hip.y + 54 + belly * 6)
 
         let tailBaseSweepX = -sin(tailSwingRad) * 24 * s
-        let tailCarryC1 = CGPoint(x: tailRoot.x + 38 + tailBaseSweepX * 0.42, y: tailRoot.y + 14)
-        let tailCarryC2 = CGPoint(x: tailRoot.x + 50 + tailBaseSweepX * 1.10 + sway * 0.10, y: tailRoot.y + 58)
-        let tailCarryTip = CGPoint(x: tailRoot.x + 22 + tailBaseSweepX * 1.65 + sway * 0.16, y: tailRoot.y + 72)
+        let tailHoldC1 = CGPoint(x: tailRoot.x + 38 + tailBaseSweepX * 0.42, y: tailRoot.y + 14)
+        let tailHoldC2 = CGPoint(x: tailRoot.x + 50 + tailBaseSweepX * 1.10 + sway * 0.10, y: tailRoot.y + 58)
+        let tailHoldTip = CGPoint(x: tailRoot.x + 22 + tailBaseSweepX * 1.65 + sway * 0.16, y: tailRoot.y + 72)
+
+        // When plummeting vertically, air resistance sweeps the tail & cream tip cleanly UPWARD outside the back!
+        let tailFallC1 = CGPoint(x: tailRoot.x + 40 + fallFlutter * 4, y: tailRoot.y - 14)
+        let tailFallC2 = CGPoint(x: tailRoot.x + 56 + fallFlutter * 10, y: tailRoot.y - 62)
+        let tailFallTip = CGPoint(x: tailRoot.x + 46 + fallFlutter * 15, y: tailRoot.y - 92)
+
+        let tailCarryC1 = lerpPoint(tailHoldC1, tailFallC1, fall)
+        let tailCarryC2 = lerpPoint(tailHoldC2, tailFallC2, fall)
+        let tailCarryTip = lerpPoint(tailHoldTip, tailFallTip, fall)
 
         return VoidCatBodySkeleton(
             shoulder: shoulder,
