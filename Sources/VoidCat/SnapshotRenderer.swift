@@ -77,6 +77,43 @@ enum SnapshotRenderer {
             to: outputDir.appendingPathComponent("03_open_with_items.png")
         )
 
+        // Orange tabby: same live view, switched through the persisted setting.
+        store.setCatStyle(.orangeTabby)
+        store.isShelfOpen = true
+        try renderSnapshot(
+            store: store,
+            label: "11 Orange Tabby Open (6 items)",
+            panelSize: EdgeShelfRootView.expandedPanelSize(for: store.items.count),
+            to: outputDir.appendingPathComponent("11_orange_open.png")
+        )
+
+        // The snapshot stage simulates a right-hand screen edge; use it so the tucked body is clipped as on screen.
+        let closedOriginalSide = store.settings.edgeSide
+        store.settings.edgeSide = .right
+        store.isShelfOpen = false
+        try renderSnapshot(
+            store: store,
+            label: "12 Orange Tabby Closed (6 items)",
+            panelSize: CGSize(width: EdgeShelfRootView.compactPanelWidth, height: EdgeShelfRootView.compactPanelHeight),
+            to: outputDir.appendingPathComponent("12_orange_closed.png")
+        )
+        store.settings.edgeSide = closedOriginalSide
+
+        let originalSide = store.settings.edgeSide
+        store.settings.edgeSide = .right
+        store.isShelfOpen = true
+        let removedForThree = Array(store.items.prefix(3))
+        store.items.removeFirst(min(3, store.items.count))
+        try renderSnapshot(
+            store: store,
+            label: "13 Orange Tabby Right (3 items)",
+            panelSize: EdgeShelfRootView.expandedPanelSize(for: store.items.count),
+            to: outputDir.appendingPathComponent("13_orange_right_three.png")
+        )
+        store.items.insert(contentsOf: removedForThree, at: 0)
+        store.settings.edgeSide = originalSide
+        store.setCatStyle(.classicBlack)
+
         // 4. Open while empty: ONLY a delicate frameless "空" floating above the cat's ears
         for id in store.items.map(\.id) {
             store.removeItem(id: id)
@@ -94,6 +131,10 @@ enum SnapshotRenderer {
         // 5. Distance poses comparison strip: Idle / Near / Far / Open
         try renderDistanceStrip(to: outputDir.appendingPathComponent("05_distance_poses.png"))
         try renderBellyAndBurpStrip(to: outputDir.appendingPathComponent("06_belly_and_burp.png"))
+
+        try renderOrangePoses(to: outputDir.appendingPathComponent("14_orange_poses.png"))
+        try renderOrangeGrowth(to: outputDir.appendingPathComponent("15_orange_growth.png"))
+        try renderMenuBarIcons(to: outputDir.appendingPathComponent("16_menu_bar_icons.png"))
 
         // 7. Settings window content in Simplified Chinese and English, to verify layout.
         try renderSettings(language: .zhHans, to: outputDir.appendingPathComponent("07_settings_zh.png"))
@@ -202,18 +243,157 @@ enum SnapshotRenderer {
 
 
 
+    private static func orangePose(_ make: (inout VoidCatPose) -> Void) -> VoidCatPose {
+        var pose = VoidCatPose()
+        pose.catStyle = .orangeTabby
+        make(&pose)
+        return pose
+    }
+
+    private static func renderOrangePoses(to url: URL) throws {
+        let samples: [(String, VoidCatPose)] = [
+            ("Idle peek", orangePose { $0.emerge = 0.24 }),
+            ("Inhale", orangePose { $0.emerge = 0.62; $0.mouthOpen = 1; $0.eyeWide = 1; $0.suctionPhase = 0.3; $0.belly = 0.3 }),
+            ("Spit out", orangePose { $0.emerge = 1; $0.mouthOpen = 0.72; $0.eyeWide = 1; $0.pawReach = 0.85; $0.belly = 0.5 }),
+            ("Burp (6)", orangePose { $0.emerge = 0.62; $0.belly = 1.15; $0.burpProgress = 0.48; $0.eyeWide = 0.42; $0.purr = 0.92; $0.mouthOpen = 0.42 }),
+            ("Digest", orangePose { $0.emerge = 0.56; $0.purr = 1; $0.headTilt = 5; $0.belly = 0.08 }),
+            ("Far grab (6)", orangePose { $0.emerge = 0.76; $0.pawReach = 1; $0.effort = 1; $0.pawAimY = -0.15; $0.belly = 1; $0.eyeWide = 0.7 }),
+            ("Blink", orangePose { $0.emerge = 0.65; $0.blink = 1; $0.belly = 0.2 }),
+            ("Relaxed reach", orangePose { $0.emerge = 0.65; $0.pawReach = 0.85; $0.eyeWide = 0.85; $0.pupilX = -0.5; $0.belly = 0.5 }),
+        ]
+        try renderOrangeGrid(samples, columns: 4, to: url)
+    }
+
+    private static func renderOrangeGrowth(to url: URL) throws {
+        let samples: [(String, VoidCatPose)] = (0...6).filter { $0 % 2 == 0 || $0 == 3 }.map { n in
+            ("\(n) items", orangePose {
+                $0.emerge = 0.85
+                $0.belly = Double(n) / 6.0
+                $0.pawReach = 0.85
+                $0.eyeWide = 0.85
+                $0.pupilX = -0.4
+            })
+        }
+        try renderOrangeGrid(samples, columns: samples.count, to: url)
+    }
+
+    private static func renderOrangeGrid(_ samples: [(String, VoidCatPose)], columns: Int, to url: URL) throws {
+        let rows = (samples.count + columns - 1) / columns
+        let grid = VStack(spacing: 12) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: 12) {
+                    ForEach(0..<columns, id: \.self) { col in
+                        let index = row * columns + col
+                        if index < samples.count {
+                            let sample = samples[index]
+                            VStack(spacing: 6) {
+                                Text(sample.0)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.black.opacity(0.78))
+                                ZStack(alignment: .topLeading) {
+                                    VStack(spacing: 0) {
+                                        Color(red: 0.92, green: 0.93, blue: 0.95)
+                                        Color(red: 0.12, green: 0.13, blue: 0.16)
+                                    }
+                                    Canvas { ctx, size in
+                                        VoidCatArtist.draw(pose: sample.1, in: &ctx, size: size)
+                                    }
+                                    .shadow(color: OrangeTabby.cream.opacity(0.55), radius: 0.9)
+                                    if sample.1.belly > 0.1 {
+                                        let pos = VoidCatArtist.headTopBadgePosition(
+                                            pose: sample.1,
+                                            size: CGSize(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight),
+                                            edgeSide: .right
+                                        )
+                                        Text("\(max(1, Int((sample.1.belly * 6).rounded())))")
+                                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                            .foregroundColor(OrangeTabby.cream)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(
+                                                Capsule()
+                                                    .fill(OrangeTabby.ink)
+                                                    .overlay(Capsule().stroke(OrangeTabby.cream, lineWidth: 1.3))
+                                            )
+                                            .position(pos)
+                                    }
+                                }
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.96, green: 0.95, blue: 0.93))
+
+        let renderer = ImageRenderer(content: grid)
+        renderer.scale = 2
+        guard let cg = renderer.cgImage else {
+            throw NSError(domain: "VoidCatSnapshot", code: 11, userInfo: [NSLocalizedDescriptionKey: "Failed to render orange tabby poses"])
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 12, userInfo: [NSLocalizedDescriptionKey: "Failed to encode orange tabby poses"])
+        }
+        try data.write(to: url)
+    }
+
+    private static func renderMenuBarIcons(to url: URL) throws {
+        let size = NSSize(width: 240, height: 100)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor(white: 0.94, alpha: 1).setFill()
+            NSRect(x: 0, y: 50, width: 240, height: 50).fill()
+            NSColor(white: 0.12, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 240, height: 50).fill()
+
+            let orange = MenuBarController.snapshotMenuBarIcon(style: .orangeTabby)
+            let classic = MenuBarController.snapshotMenuBarIcon(style: .classicBlack)
+            for y in [CGFloat(7), CGFloat(57)] {
+                orange.draw(in: NSRect(x: 30, y: y, width: 36, height: 36))
+                orange.draw(in: NSRect(x: 85, y: y + 9, width: 18, height: 18))
+                let renderer = ImageRenderer(content: VoidCatStylePreview(style: .orangeTabby, size: CGSize(width: 36, height: 36)))
+                renderer.scale = 2
+                renderer.nsImage?.draw(in: NSRect(x: 125, y: y, width: 36, height: 36))
+                if y > 50 {
+                    classic.draw(in: NSRect(x: 185, y: y, width: 36, height: 36))
+                } else {
+                    let tinted = NSImage(size: classic.size, flipped: false) { rect in
+                        classic.draw(in: rect)
+                        NSColor.white.set()
+                        rect.fill(using: .sourceAtop)
+                        return true
+                    }
+                    tinted.draw(in: NSRect(x: 185, y: y, width: 36, height: 36))
+                }
+            }
+            return true
+        }
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 16, userInfo: [NSLocalizedDescriptionKey: "Failed to render menu bar icons"])
+        }
+        try png.write(to: url)
+    }
+
     private static func renderSettings(language: VoidLanguage, to url: URL) throws {
         let tempBase = FileManager.default.temporaryDirectory
             .appendingPathComponent("VoidCatSettingsSnapshot-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempBase) }
         let store = VoidStore(persistence: VoidPersistence(baseDirectory: tempBase))
         store.settings.language = language
+        if language == .zhHans || language == .de {
+            store.settings.catStyle = .orangeTabby
+        }
         // Grouped Form is AppKit-backed, so ImageRenderer draws it blank. Host it in a real
         // (offscreen) window and capture the view hierarchy instead.
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: LaunchAtLoginModel()))
         hosting.sizingOptions = []
         let window = NSWindow(
-            contentRect: NSRect(x: -4000, y: -4000, width: 500, height: 640),
+            contentRect: NSRect(x: -4000, y: -4000, width: 540, height: 690),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false

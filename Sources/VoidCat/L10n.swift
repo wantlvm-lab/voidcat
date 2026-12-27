@@ -60,6 +60,9 @@ enum L10nKey: String, CaseIterable {
     case imageLoadFailed
     case noTextRecognized
     case screenshotPrefix
+    case catStyle
+    case catClassicBlack
+    case catOrangeTabby
 }
 
 enum L10n {
@@ -228,6 +231,9 @@ enum L10n {
             .imageLoadFailed: "无法读取图片",
             .noTextRecognized: "未识别到文字",
             .screenshotPrefix: "截图",
+            .catStyle: "猫咪风格",
+            .catClassicBlack: "经典黑猫",
+            .catOrangeTabby: "暖橘条纹猫",
         ],
         .zhHant: [
             .openShelf: "打開次元袋",
@@ -286,6 +292,9 @@ enum L10n {
             .imageLoadFailed: "無法讀取圖片",
             .noTextRecognized: "未辨識到文字",
             .screenshotPrefix: "截圖",
+            .catStyle: "貓咪風格",
+            .catClassicBlack: "經典黑貓",
+            .catOrangeTabby: "暖橘條紋貓",
         ],
         .en: [
             .openShelf: "Open Void Pocket",
@@ -344,6 +353,9 @@ enum L10n {
             .imageLoadFailed: "Couldn’t read the image",
             .noTextRecognized: "No text recognized",
             .screenshotPrefix: "Screenshot",
+            .catStyle: "Cat Style",
+            .catClassicBlack: "Classic Black Cat",
+            .catOrangeTabby: "Orange Tabby",
         ],
         .ja: [
             .openShelf: "次元袋を開く",
@@ -402,6 +414,9 @@ enum L10n {
             .imageLoadFailed: "画像を読み込めませんでした",
             .noTextRecognized: "文字を認識できませんでした",
             .screenshotPrefix: "スクリーンショット",
+            .catStyle: "猫のスタイル",
+            .catClassicBlack: "クラシック黒猫",
+            .catOrangeTabby: "茶トラ猫",
         ],
         .ko: [
             .openShelf: "차원 주머니 열기",
@@ -460,6 +475,9 @@ enum L10n {
             .imageLoadFailed: "이미지를 읽을 수 없습니다",
             .noTextRecognized: "인식된 텍스트가 없습니다",
             .screenshotPrefix: "스크린샷",
+            .catStyle: "고양이 스타일",
+            .catClassicBlack: "클래식 검은 고양이",
+            .catOrangeTabby: "치즈 태비 고양이",
         ],
         .es: [
             .openShelf: "Abrir la bolsa del vacío",
@@ -518,6 +536,9 @@ enum L10n {
             .imageLoadFailed: "No se pudo leer la imagen",
             .noTextRecognized: "No se reconoció texto",
             .screenshotPrefix: "Captura",
+            .catStyle: "Estilo del gato",
+            .catClassicBlack: "Gato negro clásico",
+            .catOrangeTabby: "Atigrado naranja",
         ],
         .fr: [
             .openShelf: "Ouvrir la poche du vide",
@@ -576,6 +597,9 @@ enum L10n {
             .imageLoadFailed: "Impossible de lire l’image",
             .noTextRecognized: "Aucun texte reconnu",
             .screenshotPrefix: "Capture",
+            .catStyle: "Style du chat",
+            .catClassicBlack: "Chat noir classique",
+            .catOrangeTabby: "Roux tigré",
         ],
         .de: [
             .openShelf: "Dimensionstasche öffnen",
@@ -634,6 +658,9 @@ enum L10n {
             .imageLoadFailed: "Bild konnte nicht gelesen werden",
             .noTextRecognized: "Kein Text erkannt",
             .screenshotPrefix: "Bildschirmfoto",
+            .catStyle: "Katzenstil",
+            .catClassicBlack: "Klassische Schwarzkatze",
+            .catOrangeTabby: "Rote Tigerkatze",
         ],
         .pt: [
             .openShelf: "Abrir a bolsa do vazio",
@@ -692,6 +719,9 @@ enum L10n {
             .imageLoadFailed: "Não foi possível ler a imagem",
             .noTextRecognized: "Nenhum texto reconhecido",
             .screenshotPrefix: "Captura",
+            .catStyle: "Estilo do gato",
+            .catClassicBlack: "Gato preto clássico",
+            .catOrangeTabby: "Laranja rajado",
         ],
         .ru: [
             .openShelf: "Открыть карман пустоты",
@@ -750,6 +780,9 @@ enum L10n {
             .imageLoadFailed: "Не удалось прочитать изображение",
             .noTextRecognized: "Текст не распознан",
             .screenshotPrefix: "Снимок",
+            .catStyle: "Стиль кота",
+            .catClassicBlack: "Классический чёрный",
+            .catOrangeTabby: "Рыжий полосатый",
         ],
         .it: [
             .openShelf: "Apri la sacca del vuoto",
@@ -808,6 +841,9 @@ enum L10n {
             .imageLoadFailed: "Impossibile leggere l’immagine",
             .noTextRecognized: "Nessun testo riconosciuto",
             .screenshotPrefix: "Istantanea",
+            .catStyle: "Stile del gatto",
+            .catClassicBlack: "Gatto nero classico",
+            .catOrangeTabby: "Rosso tigrato",
         ],
         .ar: [
             .openShelf: "فتح جيب الفراغ",
@@ -866,6 +902,9 @@ enum L10n {
             .imageLoadFailed: "تعذّرت قراءة الصورة",
             .noTextRecognized: "لم يتم التعرّف على نص",
             .screenshotPrefix: "لقطة",
+            .catStyle: "نمط القطة",
+            .catClassicBlack: "قطة سوداء كلاسيكية",
+            .catOrangeTabby: "قطة برتقالية مخططة",
         ],
     ]
 }

@@ -128,4 +128,27 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(VoidLanguage.system.resolved(preferredLanguages: ["nl-NL"]), .en)
         XCTAssertEqual(VoidLanguage.fr.resolved(preferredLanguages: ["ja-JP"]), .fr)
     }
+
+    func testCatStyleDefaultsAndPersistence() throws {
+        XCTAssertEqual(VoidSettings().catStyle, .classicBlack)
+        let legacy = Data(#"{"edgeSide":"right","language":"ja"}"#.utf8)
+        let decoded = try JSONDecoder().decode(VoidSettings.self, from: legacy)
+        XCTAssertEqual(decoded.catStyle, .classicBlack)
+        XCTAssertEqual(decoded.edgeSide, .right)
+        XCTAssertEqual(decoded.language, .ja)
+
+        for style in VoidCatStyle.allCases {
+            let data = try JSONEncoder().encode(style)
+            XCTAssertEqual(try JSONDecoder().decode(VoidCatStyle.self, from: data), style)
+            var settings = VoidSettings()
+            settings.catStyle = style
+            let saved = try JSONEncoder().encode(settings)
+            XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: saved).catStyle, style)
+        }
+
+        let unknown = Data(#"{"catStyle":"future-cat","soundEnabled":false}"#.utf8)
+        let fallback = try JSONDecoder().decode(VoidSettings.self, from: unknown)
+        XCTAssertEqual(fallback.catStyle, .classicBlack)
+        XCTAssertEqual(fallback.soundEnabled, false)
+    }
 }

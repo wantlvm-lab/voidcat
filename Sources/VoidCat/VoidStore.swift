@@ -98,6 +98,12 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
+    func setCatStyle(_ style: VoidCatStyle) {
+        guard settings.catStyle != style else { return }
+        settings.catStyle = style
+        persistSettings()
+    }
+
     func setSoundEnabled(_ enabled: Bool) {
         guard settings.soundEnabled != enabled else { return }
         settings.soundEnabled = enabled

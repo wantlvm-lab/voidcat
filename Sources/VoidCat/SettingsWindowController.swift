@@ -63,7 +63,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 690),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -74,7 +74,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: launchModel))
         hosting.sizingOptions = []
         window.contentView = hosting
-        window.setContentSize(NSSize(width: 500, height: 600))
+        window.setContentSize(NSSize(width: 540, height: 690))
         return window
     }
 
@@ -113,6 +113,17 @@ struct SettingsView: View {
                     Text(t(.rightSide)).tag(VoidEdgeSide.right)
                 }
                 .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(t(.catStyle))
+                        .lineLimit(1)
+                    HStack(spacing: 10) {
+                        ForEach(VoidCatStyle.allCases, id: \.self) { style in
+                            styleCard(style)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
             } header: {
                 Text(t(.appearanceLanguage))
             }
@@ -189,7 +200,53 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .environment(\.layoutDirection, L10n.isRightToLeft(language) ? .rightToLeft : .leftToRight)
-        .frame(minWidth: 500, minHeight: 600)
+        .frame(minWidth: 540, minHeight: 690)
+    }
+
+    private func styleCard(_ style: VoidCatStyle) -> some View {
+        let selected = store.settings.catStyle == style
+        let name = t(style == .orangeTabby ? .catOrangeTabby : .catClassicBlack)
+        return Button {
+            store.setCatStyle(style)
+        } label: {
+            HStack(spacing: 8) {
+                ZStack(alignment: .trailing) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [Color(red: 0.93, green: 0.92, blue: 0.89), Color(red: 0.84, green: 0.83, blue: 0.80)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    VoidCatStylePreview(style: style, size: CGSize(width: 54, height: 50))
+                }
+                .frame(width: 54, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                Text(name)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary.opacity(0.55))
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.035))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(selected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: selected ? 1.6 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func labeled(_ title: String, detail: String) -> some View {

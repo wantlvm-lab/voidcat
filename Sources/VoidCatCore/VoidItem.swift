@@ -139,6 +139,11 @@ public enum VoidLanguage: String, Codable, CaseIterable, Equatable, Sendable {
     }
 }
 
+public enum VoidCatStyle: String, Codable, CaseIterable, Equatable, Sendable {
+    case classicBlack
+    case orangeTabby
+}
+
 public struct VoidSettings: Codable, Sendable, Equatable {
     public var edgeSide: VoidEdgeSide
     public var autoCatchScreenshots: Bool
@@ -149,6 +154,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public var autoCollapse: Bool
     /// UI language. `.system` follows macOS preferred languages.
     public var language: VoidLanguage
+    /// Visual skin of the desktop cat. Existing installs keep the original black cat.
+    public var catStyle: VoidCatStyle
 
     public static let defaultVerticalRatio: Double = 0.52
 
@@ -158,7 +165,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         soundEnabled: Bool = true,
         verticalRatio: Double = VoidSettings.defaultVerticalRatio,
         autoCollapse: Bool = true,
-        language: VoidLanguage = .system
+        language: VoidLanguage = .system,
+        catStyle: VoidCatStyle = .classicBlack
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
@@ -166,6 +174,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.verticalRatio = verticalRatio
         self.autoCollapse = autoCollapse
         self.language = language
+        self.catStyle = catStyle
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -175,6 +184,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case verticalRatio
         case autoCollapse
         case language
+        case catStyle
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -191,6 +201,12 @@ public struct VoidSettings: Codable, Sendable, Equatable {
             language = parsed
         } else {
             language = .system
+        }
+        if let raw = try? container.decodeIfPresent(String.self, forKey: .catStyle),
+           let parsed = VoidCatStyle(rawValue: raw) {
+            catStyle = parsed
+        } else {
+            catStyle = .classicBlack
         }
     }
 }

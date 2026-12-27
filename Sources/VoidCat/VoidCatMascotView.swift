@@ -88,6 +88,7 @@ struct VoidCatPose {
     var vortexAngle: Double = 0
     var suctionPhase: Double = 0
     var puffPhase: Double = 0
+    var catStyle: VoidCatStyle = .classicBlack
 }
 
 /// 60fps physics controller for the single unified VoidCat rig.
@@ -538,6 +539,7 @@ struct VoidCatMascotView: View {
     var swallowPulse: Bool = false
     var swallowTrigger: Int = 0
     var clearTrigger: Int = 0
+    var catStyle: VoidCatStyle = .classicBlack
 
     @StateObject private var rig = VoidCatRigController()
     private final class HoverFlag { var inside = false }
@@ -555,7 +557,9 @@ struct VoidCatMascotView: View {
                     rig.swallowPulse = swallowPulse
                     rig.edgeSide = edgeSide
                     rig.itemCount = itemCount
-                    return rig.advance(to: timeline.date, swallowTrigger: swallowTrigger, clearTrigger: clearTrigger)
+                    var current = rig.advance(to: timeline.date, swallowTrigger: swallowTrigger, clearTrigger: clearTrigger)
+                    current.catStyle = catStyle
+                    return current
                 }()
                 ZStack {
                     Canvas { context, size in
@@ -563,8 +567,8 @@ struct VoidCatMascotView: View {
                     }
                     .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
                     // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
-                    .shadow(color: Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
-                    .shadow(color: Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
+                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
+                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
                     .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
 
                     if itemCount > 0 && !shelfOpen {
@@ -575,13 +579,13 @@ struct VoidCatMascotView: View {
                         )
                         Text("\(itemCount)")
                             .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
+                            .foregroundColor(catStyle == .orangeTabby ? OrangeTabby.cream : .white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(
                                 Capsule()
-                                    .fill(Color.black.opacity(0.92))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
+                                    .fill(catStyle == .orangeTabby ? OrangeTabby.ink : Color.black.opacity(0.92))
+                                    .overlay(Capsule().stroke(catStyle == .orangeTabby ? OrangeTabby.cream : Color.white.opacity(0.95), lineWidth: 1.3))
                             )
                             .shadow(color: Color.black.opacity(0.25), radius: 3, y: 1)
                             .position(x: badgePos.x, y: badgePos.y)
@@ -756,7 +760,17 @@ enum VoidCatArtist {
         body.addLine(to: backEdgeTop)
         body.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
         body.closeSubpath()
-        ctx.fill(body, with: .color(.black))
+        if pose.catStyle == .orangeTabby {
+            drawOrangeBody(
+                in: ctx, body: body, w: w, h: h, belly: belly,
+                throatTop: throatTop, chestCtrl1: chestCtrl1, chestCtrl2: chestCtrl2,
+                bellyEdgeBottom: bellyEdgeBottom, backEdgeTop: backEdgeTop,
+                backCtrl1: backCtrl1, backCtrl2: backCtrl2, napeTop: napeTop,
+                headCenter: headCenter
+            )
+        } else {
+            ctx.fill(body, with: .color(.black))
+        }
 
         // Expressive front paw:
         // - When chasing a distant mouse (effort > 0): stretches straight forward & aims toward the cursor, straining to grab it!
@@ -788,11 +802,13 @@ enum VoidCatArtist {
             var arm = Path()
             arm.move(to: shoulder)
             arm.addQuadCurve(to: tip, control: elbow)
-            ctx.stroke(
-                arm,
-                with: .color(.black),
-                style: StrokeStyle(lineWidth: w * 0.082, lineCap: .round, lineJoin: .round)
-            )
+            if pose.catStyle != .orangeTabby {
+                ctx.stroke(
+                    arm,
+                    with: .color(.black),
+                    style: StrokeStyle(lineWidth: w * 0.082, lineCap: .round, lineJoin: .round)
+                )
+            }
 
             // Clean minimalist rounded PopCat mitten paw (no weird spiky claws)
             let pawW = w * 0.118
@@ -803,7 +819,11 @@ enum VoidCatArtist {
                 width: pawW,
                 height: pawH
             ))
-            ctx.fill(pawEllipse, with: .color(.black))
+            if pose.catStyle == .orangeTabby {
+                drawOrangeArm(in: ctx, arm: arm, paw: pawEllipse, shoulder: shoulder, elbow: elbow, tip: tip, w: w, h: h, effort: effort)
+            } else {
+                ctx.fill(pawEllipse, with: .color(.black))
+            }
         }
     }
 
@@ -845,7 +865,7 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx - rx * 0.68, y: cy - ry)
         )
         skull.closeSubpath()
-        ctx.fill(skull, with: .color(.black))
+        if pose.catStyle != .orangeTabby { ctx.fill(skull, with: .color(.black)) }
 
         // Organic curved cat ears
         let perk = CGFloat(pose.earPerk) * h * 0.028
@@ -871,7 +891,7 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx - rx * 0.25, y: cy - ry * 1.12)
         )
         leftEar.closeSubpath()
-        ctx.fill(leftEar, with: .color(.black))
+        if pose.catStyle != .orangeTabby { ctx.fill(leftEar, with: .color(.black)) }
 
         let rBaseInner = CGPoint(x: cx + rx * 0.14, y: cy - ry * 0.86)
         let rBaseOuter = CGPoint(x: cx + rx * 0.86, y: cy - ry * 0.30)
@@ -893,7 +913,14 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx + rx * 1.02, y: cy - ry * 1.05)
         )
         rightEar.closeSubpath()
-        ctx.fill(rightEar, with: .color(.black))
+        if pose.catStyle == .orangeTabby {
+            drawOrangeHead(
+                in: ctx, skull: skull, leftEar: leftEar, rightEar: rightEar,
+                lTip: lTip, rTip: rTip, w: w, h: h, headCenter: headCenter, jawDrop: jawDrop
+            )
+        } else {
+            ctx.fill(rightEar, with: .color(.black))
+        }
 
         drawEyes(pose: pose, in: ctx, w: w, h: h, headCenter: headCenter)
 
@@ -941,7 +968,12 @@ enum VoidCatArtist {
             var p = Path()
             p.move(to: start)
             p.addQuadCurve(to: end, control: ctrl)
-            ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+            if pose.catStyle == .orangeTabby {
+                ctx.stroke(p, with: .color(OrangeTabby.cream.opacity(0.75)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                ctx.stroke(p, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+            } else {
+                ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+            }
         }
     }
 
@@ -952,6 +984,9 @@ enum VoidCatArtist {
         h: CGFloat,
         headCenter: CGPoint
     ) {
+        let orange = pose.catStyle == .orangeTabby
+        let eyeInk: Color = orange ? OrangeTabby.ink : .white
+        let lid: Color = orange ? OrangeTabby.fur : .black
         let wide = CGFloat(pose.eyeWide)
         let inhale = max(0, (CGFloat(pose.mouthOpen) - 0.42) / 0.58)
         let cx = headCenter.x
@@ -971,7 +1006,7 @@ enum VoidCatArtist {
                     to: CGPoint(x: c.x + w * 0.062, y: c.y + h * 0.015),
                     control: CGPoint(x: c.x, y: c.y - h * 0.040)
                 )
-                ctx.stroke(arc, with: .color(.white), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
+                ctx.stroke(arc, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
             }
             return
         }
@@ -982,7 +1017,7 @@ enum VoidCatArtist {
                 var line = Path()
                 line.move(to: CGPoint(x: c.x - w * 0.062, y: c.y))
                 line.addLine(to: CGPoint(x: c.x + w * 0.062, y: c.y))
-                ctx.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                ctx.stroke(line, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
             }
             return
         }
@@ -999,16 +1034,30 @@ enum VoidCatArtist {
             eyeCtx.translateBy(x: -c.x, y: -c.y)
 
             eyeCtx.clip(to: Path(ellipseIn: rect))
-            eyeCtx.fill(Path(ellipseIn: rect), with: .color(.white))
+            eyeCtx.fill(Path(ellipseIn: rect), with: .color(orange ? OrangeTabby.cream : .white))
 
             let pW = lerp(w * 0.056, w * 0.052, wide)
             let pH = lerp(h * 0.044, h * 0.052, wide)
             let px = c.x + CGFloat(pose.pupilX) * w * 0.046
             let py = c.y + h * 0.008 * (1 - wide) + CGFloat(pose.pupilY) * h * 0.024
-            eyeCtx.fill(
-                Path(ellipseIn: CGRect(x: px - pW / 2, y: py - pH / 2, width: pW, height: pH)),
-                with: .color(.black)
-            )
+            if orange {
+                let ow = pW * 1.30
+                let oh = pH * 1.38
+                eyeCtx.fill(
+                    Path(ellipseIn: CGRect(x: px - ow / 2, y: py - oh / 2, width: ow, height: oh)),
+                    with: .color(OrangeTabby.ink)
+                )
+                let hr = ow * 0.17
+                eyeCtx.fill(
+                    Path(ellipseIn: CGRect(x: px - ow * 0.20 - hr, y: py - oh * 0.22 - hr, width: hr * 2, height: hr * 2)),
+                    with: .color(.white)
+                )
+            } else {
+                eyeCtx.fill(
+                    Path(ellipseIn: CGRect(x: px - pW / 2, y: py - pH / 2, width: pW, height: pH)),
+                    with: .color(.black)
+                )
+            }
             // Tiny crisp catchlight dot when eyes are open wide -> kills uncanny blank stare!
             if wide > 0.55 {
                 let hlR = pW * 0.19
@@ -1038,23 +1087,73 @@ enum VoidCatArtist {
                     brow.addLine(to: CGPoint(x: rect.minX - 3, y: rect.minY + innerDrop))
                 }
                 brow.closeSubpath()
-                eyeCtx.fill(brow, with: .color(.black))
+                eyeCtx.fill(brow, with: .color(lid))
 
                 // Lower cheek push-up when really straining (effort > 0.45)
                 let lowerSqueeze = smoothstep(0.42, 1.0, effort) * eyeH * 0.22
                 if lowerSqueeze > 0.3 {
                     eyeCtx.fill(
                         Path(CGRect(x: rect.minX - 2, y: rect.maxY - lowerSqueeze, width: rect.width + 4, height: lowerSqueeze + 3)),
-                        with: .color(.black)
+                        with: .color(lid)
                     )
                 }
             } else {
-                let lidDrop = (1 - wide) * eyeH * 0.46
+                let lidDrop = (1 - wide) * eyeH * (orange ? 0.28 : 0.46)
                 if lidDrop > 0.3 {
                     eyeCtx.fill(
                         Path(CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2)),
-                        with: .color(.black)
+                        with: .color(lid)
                     )
+                }
+            }
+            if orange {
+                // Outline only the visible part of the eye, with a drawn eyelid across the top.
+                var leftDrop: CGFloat = 0
+                var rightDrop: CGFloat = 0
+                var lower: CGFloat = 0
+                if effort > 0.12 {
+                    let eAmt = smoothstep(0.12, 0.88, effort)
+                    let innerDrop = eyeH * (0.14 + 0.38 * eAmt)
+                    let outerDrop = eyeH * (0.04 + 0.12 * eAmt)
+                    leftDrop = idx == 0 ? outerDrop : innerDrop
+                    rightDrop = idx == 0 ? innerDrop : outerDrop
+                    lower = smoothstep(0.42, 1.0, effort) * eyeH * 0.22
+                } else {
+                    leftDrop = (1 - wide) * eyeH * 0.28
+                    rightDrop = leftDrop
+                }
+                var rim = ctx
+                rim.translateBy(x: c.x, y: c.y)
+                rim.rotate(by: .degrees(slantDeg))
+                rim.translateBy(x: -c.x, y: -c.y)
+
+                let slope = (rightDrop - leftDrop) / rect.width
+                func lidY(_ x: CGFloat) -> CGFloat { rect.minY + leftDrop + slope * (x - rect.minX) }
+                let hasLid = leftDrop > 0.3 || rightDrop > 0.3
+                var visible = Path()
+                visible.move(to: CGPoint(x: rect.minX - 3, y: hasLid ? lidY(rect.minX - 3) : rect.minY - 3))
+                visible.addLine(to: CGPoint(x: rect.maxX + 3, y: hasLid ? lidY(rect.maxX + 3) : rect.minY - 3))
+                visible.addLine(to: CGPoint(x: rect.maxX + 3, y: lower > 0.3 ? rect.maxY - lower : rect.maxY + 3))
+                visible.addLine(to: CGPoint(x: rect.minX - 3, y: lower > 0.3 ? rect.maxY - lower : rect.maxY + 3))
+                visible.closeSubpath()
+
+                var outline = rim
+                outline.clip(to: visible)
+                outline.stroke(Path(ellipseIn: rect), with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.25))
+
+                var lids = rim
+                lids.clip(to: Path(ellipseIn: rect.insetBy(dx: -0.5, dy: -0.5)))
+                if hasLid {
+                    var line = Path()
+                    line.move(to: CGPoint(x: rect.minX - 2, y: lidY(rect.minX - 2)))
+                    line.addLine(to: CGPoint(x: rect.maxX + 2, y: lidY(rect.maxX + 2)))
+                    lids.stroke(line, with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+                }
+                if lower > 0.3 {
+                    var line = Path()
+                    line.move(to: CGPoint(x: rect.minX - 2, y: rect.maxY - lower))
+                    line.addLine(to: CGPoint(x: rect.maxX + 2, y: rect.maxY - lower))
+                    lids.stroke(line, with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                 }
             }
         }
@@ -1095,7 +1194,7 @@ enum VoidCatArtist {
             )
             headCtx.stroke(
                 grit,
-                with: .color(.white.opacity(0.90 * alpha)),
+                with: .color((pose.catStyle == .orangeTabby ? OrangeTabby.ink : .white).opacity(0.90 * alpha)),
                 style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -1120,7 +1219,7 @@ enum VoidCatArtist {
             )
             headCtx.stroke(
                 smile,
-                with: .color(.white.opacity(0.88 * alpha)),
+                with: .color((pose.catStyle == .orangeTabby ? OrangeTabby.ink : .white).opacity(0.88 * alpha)),
                 style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -1145,7 +1244,7 @@ enum VoidCatArtist {
             height: ry * 2
         )
         let mouthPath = Path(ellipseIn: mouthRect)
-        let mouthAlpha = Double(min(1, v * 1.4))
+        let mouthAlpha = pose.catStyle == .orangeTabby ? Double(min(1, v * 3.0)) : Double(min(1, v * 1.4))
 
         // Soft warm-rose cat mouth interior (super cute on pure-black cat, zero sticker outline)
         headCtx.fill(mouthPath, with: .color(Color(red: 0.48, green: 0.19, blue: 0.25).opacity(mouthAlpha)))
@@ -1163,6 +1262,10 @@ enum VoidCatArtist {
             with: .color(Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha))
         )
 
+        if pose.catStyle == .orangeTabby {
+            headCtx.stroke(mouthPath, with: .color(OrangeTabby.ink.opacity(mouthAlpha)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+        }
+
         // Cute floating burp bubbles drifting up from the mouth when full (>= 6 items)!
         let burpT = CGFloat(pose.burpProgress)
         if burpT > 0.02 && burpT < 0.98 {
@@ -1179,8 +1282,13 @@ enum VoidCatArtist {
                 let by = mouthCenter.y + h * 0.02 + s.dy * (0.30 + 0.95 * t)
                 let r = s.r * (0.65 + 0.45 * sin(t * .pi))
                 let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
-                bodyCtx.fill(bubble, with: .color(Color.white.opacity(0.28 * fade)))
-                bodyCtx.stroke(bubble, with: .color(Color.white.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.3))
+                if pose.catStyle == .orangeTabby {
+                    bodyCtx.fill(bubble, with: .color(OrangeTabby.cream.opacity(0.88 * fade)))
+                    bodyCtx.stroke(bubble, with: .color(OrangeTabby.ink.opacity(0.80 * fade)), style: StrokeStyle(lineWidth: 1.2))
+                } else {
+                    bodyCtx.fill(bubble, with: .color(Color.white.opacity(0.28 * fade)))
+                    bodyCtx.stroke(bubble, with: .color(Color.white.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.3))
+                }
             }
         }
 
