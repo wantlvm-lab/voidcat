@@ -27,15 +27,17 @@ private final class EdgeDropContainerView: NSView {
     private struct SavedItem {
         var frame: NSRect
         var components: [NSDraggingImageComponent]
-        var provider: (() -> [NSDraggingImageComponent])?
-        var cursorOffset: NSPoint
+        var centerOffset: NSPoint
     }
 
     private var targeted = false
     private var savedItems: [Int: SavedItem] = [:]
     private var savedFormation: NSDraggingFormation?
-    private var appliedFrames: [Int: NSRect] = [:]
+    private var compositeImages: [Int: NSImage] = [:]
+    private var previewViews: [Int: DragThumbnailView] = [:]
+    private var previewTimer: Timer?
     private var completedDrop = false
+    private var releasedTicks = 0
     private var sequence: Int?
 
     static let gifType = NSPasteboard.PasteboardType("com.compuserve.gif")
@@ -109,24 +111,55 @@ private final class EdgeDropContainerView: NSView {
         return .copy
     }
 
-    private func scaledComponents(
-        _ components: [NSDraggingImageComponent],
-        from original: NSSize,
-        to size: NSSize
-    ) -> [NSDraggingImageComponent] {
-        guard original.width > 0, original.height > 0 else { return components }
-        let sx = size.width / original.width
-        let sy = size.height / original.height
-        return components.map { component in
-            let copy = NSDraggingImageComponent(key: component.key)
-            copy.contents = component.contents
-            copy.frame = NSRect(
-                x: component.frame.minX * sx,
-                y: component.frame.minY * sy,
-                width: component.frame.width * sx,
-                height: component.frame.height * sy
-            )
-            return copy
+    /// Render the original components into one image. On macOS 27, replacing the
+    /// dragging contents is what visibly changes the preview; changing only its frame is not enough.
+    private func compositeImage(_ components: [NSDraggingImageComponent]) -> NSImage? {
+        let union = components.reduce(NSRect.null) { $0.union($1.frame) }
+        guard !union.isNull, union.width > 0, union.height > 0,
+              union.width.isFinite, union.height.isFinite else { return nil }
+        var drawable = false
+        for component in components {
+            if component.contents is NSImage {
+                drawable = true
+            } else if let contents = component.contents {
+                let object = contents as AnyObject
+                if CFGetTypeID(object) == CGImage.typeID { drawable = true }
+            }
+        }
+        guard drawable else { return nil }
+        return NSImage(size: union.size, flipped: false) { _ in
+            for component in components {
+                let rect = component.frame.offsetBy(dx: -union.minX, dy: -union.minY)
+                if let image = component.contents as? NSImage {
+                    image.draw(in: rect)
+                } else if let contents = component.contents {
+                    let object = contents as AnyObject
+                    if CFGetTypeID(object) == CGImage.typeID {
+                        let image = NSImage(cgImage: contents as! CGImage, size: rect.size)
+                        image.draw(in: rect)
+                    }
+                }
+            }
+            return true
+        }
+    }
+
+    private func transparentImage() -> NSImage {
+        NSImage(size: NSSize(width: 1, height: 1), flipped: false) { _ in true }
+    }
+
+    override func updateDraggingItemsForDrag(_ sender: NSDraggingInfo?) {
+        guard let sender = sender, accepts(sender) else { return }
+        shrinkPreview(sender)
+        if !completedDrop {
+            let cursor = location(sender)
+            enumerate(sender) { [self] item, index in
+                guard savedItems[index] != nil else { return }
+                item.setDraggingFrame(
+                    NSRect(x: cursor.x, y: cursor.y, width: 1, height: 1),
+                    contents: transparentImage()
+                )
+            }
         }
     }
 
@@ -141,8 +174,10 @@ private final class EdgeDropContainerView: NSView {
         }
     }
 
+    /// macOS 27 centers replacement dragging images on the cursor. Hide that image
+    /// and draw the original content as a small, noninteractive thumbnail beside the mouth.
     private func shrinkPreview(_ sender: NSDraggingInfo) {
-        guard let geo = geometry?() else { return }
+        guard let geo = geometry?(), !completedDrop else { return }
         let cursor = location(sender)
         if savedFormation == nil {
             savedFormation = sender.draggingFormation
@@ -153,35 +188,79 @@ private final class EdgeDropContainerView: NSView {
                 var frame = item.draggingFrame
                 if frame.width <= 0 || frame.height <= 0 || !frame.width.isFinite || !frame.height.isFinite {
                     let union = components.reduce(NSRect.null) { $0.union($1.frame) }
-                    guard !union.isNull, union.width > 0, union.height > 0 else { return }
-                    frame = NSRect(origin: frame.origin, size: union.size)
+                    if !union.isNull, union.width > 0, union.height > 0 {
+                        frame = NSRect(origin: frame.origin, size: union.size)
+                    } else {
+                        frame = NSRect(origin: frame.origin, size: NSSize(width: 40, height: 40))
+                    }
                 }
                 savedItems[index] = SavedItem(
                     frame: frame,
                     components: components,
-                    provider: item.imageComponentsProvider,
-                    cursorOffset: NSPoint(x: frame.minX - cursor.x, y: frame.minY - cursor.y)
+                    centerOffset: NSPoint(x: frame.midX - cursor.x, y: frame.midY - cursor.y)
+                )
+                let union = components.reduce(NSRect.null) { $0.union($1.frame) }
+                if let image = compositeImage(components) {
+                    compositeImages[index] = image
+                    savedItems[index]?.frame.size = union.size
+                } else {
+                    compositeImages[index] = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+                }
+                item.setDraggingFrame(
+                    NSRect(x: cursor.x, y: cursor.y, width: 1, height: 1),
+                    contents: transparentImage()
                 )
             }
             guard let saved = savedItems[index],
+                  let image = compositeImages[index],
                   let top = geo.thumbnailFrame(original: saved.frame.size, index: index) else { return }
+            guard index < 3 else { return }
             let target = viewRect(top)
-            if let previous = appliedFrames[index],
-               abs(previous.minX - target.minX) < 0.5,
-               abs(previous.minY - target.minY) < 0.5,
-               abs(previous.width - target.width) < 0.5,
-               abs(previous.height - target.height) < 0.5 {
-                return
+            if let view = previewViews[index] {
+                view.frame = target
+            } else {
+                let view = DragThumbnailView(frame: target)
+                view.image = image
+                view.imageScaling = .scaleProportionallyUpOrDown
+                view.wantsLayer = true
+                view.layer?.cornerRadius = 4
+                view.layer?.masksToBounds = true
+                view.layer?.borderWidth = 1
+                view.layer?.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+                addSubview(view, positioned: .above, relativeTo: nil)
+                previewViews[index] = view
             }
-            item.draggingFrame = target
-            if !saved.components.isEmpty {
-                let components = scaledComponents(saved.components, from: saved.frame.size, to: target.size)
-                item.imageComponentsProvider = { components }
-            }
-            appliedFrames[index] = target
         }
         if !savedItems.isEmpty && sender.draggingFormation != .none {
             sender.draggingFormation = .none
+        }
+        if previewTimer == nil && !savedItems.isEmpty {
+            let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.refreshPreviewOverlay()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            RunLoop.main.add(timer, forMode: .eventTracking)
+            previewTimer = timer
+        }
+    }
+
+    private func refreshPreviewOverlay() {
+        guard !completedDrop else { return }
+        if (NSEvent.pressedMouseButtons & 1) == 0 {
+            releasedTicks += 1
+            // Allow the destination to receive the drop before removing a cancelled preview.
+            if releasedTicks >= 8 { leaveTarget(nil) }
+            return
+        }
+        releasedTicks = 0
+        guard let geo = geometry?() else { return }
+        for (index, view) in previewViews {
+            if let saved = savedItems[index],
+               let top = geo.thumbnailFrame(original: saved.frame.size, index: index) {
+                view.frame = viewRect(top)
+            }
         }
     }
 
@@ -190,18 +269,17 @@ private final class EdgeDropContainerView: NSView {
             let cursor = location(sender)
             enumerate(sender) { [self] item, index in
                 guard let saved = savedItems[index] else { return }
+                let components = saved.components
+                let union = components.reduce(NSRect.null) { $0.union($1.frame) }
+                let size = union.isNull || union.width <= 0 || union.height <= 0
+                    ? saved.frame.size : union.size
                 item.draggingFrame = NSRect(
-                    x: cursor.x + saved.cursorOffset.x,
-                    y: cursor.y + saved.cursorOffset.y,
-                    width: saved.frame.width,
-                    height: saved.frame.height
+                    x: cursor.x + saved.centerOffset.x - size.width / 2,
+                    y: cursor.y + saved.centerOffset.y - size.height / 2,
+                    width: size.width,
+                    height: size.height
                 )
-                if let provider = saved.provider {
-                    item.imageComponentsProvider = provider
-                } else if !saved.components.isEmpty {
-                    let components = saved.components
-                    item.imageComponentsProvider = { components }
-                }
+                item.imageComponentsProvider = { components }
             }
             if let formation = savedFormation {
                 sender.draggingFormation = formation
@@ -212,10 +290,17 @@ private final class EdgeDropContainerView: NSView {
     }
 
     private func clearPreviewState() {
+        previewTimer?.invalidate()
+        previewTimer = nil
+        for view in previewViews.values {
+            view.removeFromSuperview()
+        }
+        previewViews.removeAll()
         savedItems.removeAll()
-        appliedFrames.removeAll()
+        compositeImages.removeAll()
         savedFormation = nil
         completedDrop = false
+        releasedTicks = 0
     }
 
     private func leaveTarget(_ sender: NSDraggingInfo?) {
@@ -250,23 +335,46 @@ private final class EdgeDropContainerView: NSView {
         let accepted = onPerformDrop?(sender.draggingPasteboard) ?? false
         if accepted {
             sender.animatesToDestination = true
+            previewTimer?.invalidate()
+            previewTimer = nil
             if let geo = geometry?() {
                 let mouth = geo.panelPoint(geo.mouth)
+                let views = previewViews
+                previewViews.removeAll()
                 enumerate(sender) { [self] item, index in
-                    guard let saved = savedItems[index],
-                          let size = VoidCatInteractionGeometry.thumbnailSize(for: saved.frame.size, maxSide: 8) else { return }
-                    let rect = CGRect(
+                    guard let size = VoidCatInteractionGeometry.thumbnailSize(
+                        for: savedItems[index]?.frame.size ?? NSSize(width: 8, height: 8), maxSide: 8
+                    ) else { return }
+                    let rect = viewRect(CGRect(
                         x: mouth.x - size.width / 2,
                         y: mouth.y - size.height / 2,
                         width: size.width,
                         height: size.height
-                    )
-                    item.draggingFrame = viewRect(rect)
-                    if !saved.components.isEmpty {
-                        let components = scaledComponents(saved.components, from: saved.frame.size, to: size)
-                        item.imageComponentsProvider = { components }
-                    }
+                    ))
+                    item.setDraggingFrame(rect, contents: transparentImage())
                 }
+                let destination = views.mapValues { view -> NSRect in
+                    let size = VoidCatInteractionGeometry.thumbnailSize(for: view.frame.size, maxSide: 8)
+                        ?? NSSize(width: 8, height: 8)
+                    return viewRect(CGRect(
+                        x: mouth.x - size.width / 2,
+                        y: mouth.y - size.height / 2,
+                        width: size.width,
+                        height: size.height
+                    ))
+                }
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = 0.18
+                    context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                    for (index, view) in views {
+                        if let rect = destination[index] { view.animator().frame = rect }
+                        view.animator().alphaValue = 0
+                    }
+                }, completionHandler: {
+                    MainActor.assumeIsolated {
+                        for view in views.values { view.removeFromSuperview() }
+                    }
+                })
             }
             completedDrop = true
             if targeted {
@@ -294,6 +402,10 @@ private final class EdgeDropContainerView: NSView {
         clearPreviewState()
         sequence = nil
     }
+}
+
+private final class DragThumbnailView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 enum EdgeDropTypes {
