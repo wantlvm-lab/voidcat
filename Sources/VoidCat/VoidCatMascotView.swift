@@ -21,6 +21,10 @@ enum CatPointerTracker {
     static var isVerticalDragging: Bool = false
     /// True while the full-body drag canvas (`420×420`) is active (from drag start through snap completion).
     static var carryActive: Bool = false
+    /// Active facing edge side while carried (smoothly flips when crossing screen center).
+    static var carryFacingSide: VoidEdgeSide = .right
+    /// One-shot scruff anchor snap override used on release handoff so panel repositioning has 0.0pt visual jump.
+    static var carryAnchorSnapOverride: CGPoint? = nil
     /// Continuous carry posture target (0 = horizontal docked along edge, 1 = vertically lifted by scruff).
     static var carryTarget: Double = 0
     /// Target scruff position inside the canonical 420×420 drag canvas (right-edge orientation; x = 420 is screen edge).
@@ -193,6 +197,10 @@ struct VoidCatPose {
     var freeFall: Double = 0
     /// 0 = normal docked peek, 1 = completely tucked behind the side screen bezel before re-emerging.
     var edgeHide: Double = 0
+    /// 0..1 dizzy expression & orbiting stars triggered by shaking the scruff-lifted cat back and forth.
+    var dizzy: Double = 0
+    /// Smooth horizontal facing scale (-1 = facing right on left edge, +1 = facing left on right edge).
+    var facingScaleX: Double = 1.0
 }
 
 /// 60fps physics controller for the single unified VoidCat rig.
@@ -237,8 +245,21 @@ final class VoidCatRigController: ObservableObject {
     private var carryAnchorY = RigSpring(Double(VoidCatCarryLayout.scruff.y))
     private var freeFall = RigSpring(0)
     private var edgeHide = RigSpring(0)
+    private var dizzy = RigSpring(0)
+    private var facingScaleX = RigSpring(1.0)
     private var wasCarryActive = false
+    private var hasInitializedFacing = false
+    private var lastCarryFacingSide: VoidEdgeSide = .right
     private var lastReemergeToken: Int = 0
+
+    // Shake-to-dizzy state while held by the scruff.
+    private var shakeEnergy: Double = 0
+    private var lastShakeSignX: Int = 0
+    private var lastShakeSignY: Int = 0
+    private var lastShakeDirXAt: Double = -10
+    private var lastShakeDirYAt: Double = -10
+    private var lastShakeReversalAt: Double = -10
+    private var dizzyUntil: Double = -10
 
     private var lastDate: Date?
     private var clock: Double = 0
@@ -386,6 +407,10 @@ final class VoidCatRigController: ObservableObject {
         }
         lastShelfOpen = shelfOpen
 
+        let effectiveEdgeSide = (!headless && CatPointerTracker.carryActive)
+            ? CatPointerTracker.carryFacingSide
+            : edgeSide
+
         // Live pointer ----------------------------------------------------
         var dist: Double = 10_000
         var toMouseX: Double = 0   // interior-space, + = toward screen interior
@@ -404,7 +429,7 @@ final class VoidCatRigController: ObservableObject {
             let dxScreen = Double(mouse.x - head.x)
             let dyScreen = Double(mouse.y - head.y)
             dist = (dxScreen * dxScreen + dyScreen * dyScreen).squareRoot()
-            let interiorSign: Double = edgeSide == .right ? -1 : 1
+            let interiorSign: Double = effectiveEdgeSide == .right ? -1 : 1
             toMouseX = dxScreen * interiorSign
             toMouseY = -dyScreen
             if let screen = NSScreen.screens.first(where: { $0.frame.intersects(CatPointerTracker.panelFrame) }) ?? NSScreen.main {
@@ -417,11 +442,13 @@ final class VoidCatRigController: ObservableObject {
 
         // Screen-width-aware reach: always wants to grab the cursor; leans further out across the screen,
         // and triggers the straining expression only when cursor approaches the opposite screen edge!
-        let acrossRatio: Double = (!headless && !shelfOpen)
+        let acrossRatio: Double = (!headless && !shelfOpen && !CatPointerTracker.carryActive)
             ? Self.clamp(toMouseX / screenWidth, 0.0, 1.0)
             : 0.0
         let farPeek: Double = Self.clamp((acrossRatio - 0.18) / 0.70, 0.0, 1.0)
-        let oppositeEdgeEffort: Double = (!hovered) ? Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0) : 0.0
+        let oppositeEdgeEffort: Double = (!hovered && !CatPointerTracker.carryActive)
+            ? Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0)
+            : 0.0
 
         // Only an actual external drag immediately in front of the face or mouth triggers inhalation.
         var approachActive = false
@@ -473,6 +500,11 @@ final class VoidCatRigController: ObservableObject {
                 freeFall.value = 0
                 freeFall.target = 0
                 freeFall.velocity = 0
+                dizzyUntil = -10
+                shakeEnergy = 0
+                dizzy.value = 0
+                dizzy.target = 0
+                dizzy.velocity = 0
             } else if CatPointerTracker.reemergeToken != lastReemergeToken {
                 lastReemergeToken = CatPointerTracker.reemergeToken
                 edgeHide.value = 1.0
@@ -485,6 +517,11 @@ final class VoidCatRigController: ObservableObject {
                 freeFall.value = 0
                 freeFall.target = 0
                 freeFall.velocity = 0
+                dizzyUntil = -10
+                shakeEnergy = 0
+                dizzy.value = 0
+                dizzy.target = 0
+                dizzy.velocity = 0
                 squash.velocity += 4.2
                 earPerk.velocity += 5.0
             } else {
@@ -493,6 +530,68 @@ final class VoidCatRigController: ObservableObject {
         }
         let isFalling = !headless && CatPointerTracker.isFreeFalling
         freeFall.target = isFalling ? 1.0 : 0.0
+
+        // Shake-to-dizzy detection while held by the scruff in open air.
+        // Straight cross-screen drags have 0 velocity reversals and never trigger dizziness;
+        // shaking back-and-forth (horizontal, vertical, or circular) accumulates shakeEnergy!
+        if !headless {
+            let canAccumulateShake = CatPointerTracker.carryActive
+                && !isFalling
+                && carry.value > 0.45
+                && CatPointerTracker.carryTarget > 0.45
+            if canAccumulateShake {
+                let age = Date().timeIntervalSinceReferenceDate - CatPointerTracker.carryVelocityTime
+                let rawVx = age > 0.08 ? 0.0 : Double(CatPointerTracker.carryVelocityX)
+                let rawVy = age > 0.08 ? 0.0 : Double(CatPointerTracker.carryVelocityY)
+                var reversed = false
+                if abs(rawVx) > 340 {
+                    let signX = rawVx > 0 ? 1 : -1
+                    if lastShakeSignX != 0 && signX != lastShakeSignX
+                        && (clock - lastShakeDirXAt) < 0.65
+                        && (clock - lastShakeReversalAt) > 0.07 {
+                        reversed = true
+                    }
+                    lastShakeSignX = signX
+                    lastShakeDirXAt = clock
+                }
+                if abs(rawVy) > 340 {
+                    let signY = rawVy > 0 ? 1 : -1
+                    if lastShakeSignY != 0 && signY != lastShakeSignY
+                        && (clock - lastShakeDirYAt) < 0.65
+                        && (clock - lastShakeReversalAt) > 0.07 {
+                        reversed = true
+                    }
+                    lastShakeSignY = signY
+                    lastShakeDirYAt = clock
+                }
+                if reversed {
+                    let wasDizzy = clock < dizzyUntil
+                    lastShakeReversalAt = clock
+                    shakeEnergy = min(1.8, shakeEnergy + 0.40)
+                    if shakeEnergy >= 0.95 {
+                        dizzyUntil = max(dizzyUntil, clock + (wasDizzy ? 2.8 : 3.5))
+                        if !wasDizzy {
+                            squash.velocity += 3.2
+                            headTilt.velocity += 22.0
+                        }
+                    }
+                } else if (clock - lastShakeReversalAt) > 0.32 {
+                    shakeEnergy = max(0, shakeEnergy - dt * 0.90)
+                }
+            } else {
+                shakeEnergy = max(0, shakeEnergy - dt * 2.2)
+                lastShakeSignX = 0
+                lastShakeSignY = 0
+            }
+        }
+        let isDizzy = !headless
+            && clock < dizzyUntil
+            && !isFalling
+            && !isDigesting
+            && !isBurpLocked
+            && !swallowing
+            && !isSuckingBack
+        dizzy.target = isDizzy ? 1.0 : 0.0
 
         // Playful mouse-snatching ("抢鼠标") when the cursor is around the cat!
         let buttonsDown = !headless && NSEvent.pressedMouseButtons != 0
@@ -508,6 +607,7 @@ final class VoidCatRigController: ObservableObject {
             && !VoidDragCoordinator.isInternalDrag
             && !buttonsDown
             && purr.value < 0.28
+            && dizzy.value < 0.28
         let playZone: Double = (canPlayWithMouse && toMouseX > -35)
             ? Self.clamp((300.0 - dist) / 145.0, 0.0, 1.0)
             : 0.0
@@ -611,6 +711,9 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = 0.86
         } else if swallowing {
             emergeTarget = 0.62
+        } else if CatPointerTracker.carryActive {
+            // Keep canonical docked peek level steady while carried so snap-to-dock lands with 0.0pt jump.
+            emergeTarget = basePeek
         } else {
             // Comfortably leaned out at all times; lunges forward when playing nearby or stretches out for far cursor
             emergeTarget = max(basePeek + 0.40 * farPeek, basePeek + playLean)
@@ -622,15 +725,17 @@ final class VoidCatRigController: ObservableObject {
             pawReach.target = 0.0
         } else if shelfOpen {
             pawReach.target = 0.85
-        } else if purr.value > 0.35 {
+        } else if purr.value > 0.35 || dizzy.value > 0.35 {
             pawReach.target = 0.68
         } else {
             pawReach.target = min(1.0, 0.74 + 0.26 * farPeek + 0.08 * playZone)
         }
-        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurpLocked && !isDigesting) ? oppositeEdgeEffort : 0.0
+        effort.target = (!shelfOpen && !swallowing && !isSuckingBack && !isBurpLocked && !isDigesting && !isDizzy) ? oppositeEdgeEffort : 0.0
 
         if isFalling {
             eyeWide.target = 1.0
+        } else if isDizzy {
+            eyeWide.target = 0.92
         } else if isBurpLocked {
             eyeWide.target = isBurpPending ? 0.85 : 0.65
         } else if swallowing || isSuckingBack || isSpittingOut {
@@ -646,17 +751,19 @@ final class VoidCatRigController: ObservableObject {
         }
         earPerk.target = isFalling
             ? -0.35
-            : (isBurpLocked
-                ? 0.55
-                : min(
-                    1.2,
-                    (hovered ? 0.8 : 0)
-                        + proximity.target * 0.45
-                        + playZone * 0.65
-                        + farPeek * 0.75
-                        + ((swallowing || isSuckingBack) ? 1.0 : 0)
-                        + (shelfOpen ? 0.35 : 0)
-                ))
+            : (isDizzy
+                ? -0.24
+                : (isBurpLocked
+                    ? 0.55
+                    : min(
+                        1.2,
+                        (hovered ? 0.8 : 0)
+                            + proximity.target * 0.45
+                            + playZone * 0.65
+                            + farPeek * 0.75
+                            + ((swallowing || isSuckingBack) ? 1.0 : 0)
+                            + (shelfOpen ? 0.35 : 0)
+                    )))
 
         var mouthTarget = 0.0
         if isFalling {
@@ -743,6 +850,22 @@ final class VoidCatRigController: ObservableObject {
         }
 
         carry.target = CatPointerTracker.carryActive ? CatPointerTracker.carryTarget : 0
+        if let snap = CatPointerTracker.carryAnchorSnapOverride {
+            carryAnchorX.value = Double(snap.x)
+            carryAnchorX.velocity = 0
+            carryAnchorY.value = Double(snap.y)
+            carryAnchorY.velocity = 0
+            CatPointerTracker.carryAnchorSnapOverride = nil
+        }
+
+        let desiredFacingScale = effectiveEdgeSide == .left ? -1.0 : 1.0
+        if !hasInitializedFacing {
+            facingScaleX.target = desiredFacingScale
+            facingScaleX.snap()
+            lastCarryFacingSide = effectiveEdgeSide
+            hasInitializedFacing = true
+        }
+
         if isFalling {
             // Startled vertical free-fall: gentle body flutter & slight air-resistance stretch!
             let fallWave = sin(clock * 22.0) * (3.5 + 4.5 * CatPointerTracker.freeFallProgress)
@@ -755,12 +878,13 @@ final class VoidCatRigController: ObservableObject {
             scruffStretch.target = 0.06 * CatPointerTracker.freeFallProgress
             carryAnchorX.target = Double(CatPointerTracker.carryCanvasScruff.x)
             carryAnchorY.target = Double(CatPointerTracker.carryCanvasScruff.y)
+            facingScaleX.target = desiredFacingScale
         } else if CatPointerTracker.carryActive {
             let age = Date().timeIntervalSinceReferenceDate - CatPointerTracker.carryVelocityTime
             let rawVx = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityX)
             let rawVy = age > 0.08 ? 0 : Double(CatPointerTracker.carryVelocityY)
-            // Mirror sign on left edge so the hanging body ALWAYS lags physically behind cursor motion!
-            let canonicalVx = edgeSide == .left ? -rawVx : rawVx
+            // Mirror sign based on active carry facing so the hanging body ALWAYS lags physically behind cursor motion!
+            let canonicalVx = effectiveEdgeSide == .left ? -rawVx : rawVx
             let drive = Self.clamp(canonicalVx / 48.0, -18, 18) * carry.target
             carrySwing.target = drive
             spineSwing.target = drive * 0.95
@@ -772,14 +896,31 @@ final class VoidCatRigController: ObservableObject {
             scruffStretch.target = Self.clamp(rawVy / 1400.0, -0.07, 0.09) * carry.target
             carryAnchorX.target = Double(CatPointerTracker.carryCanvasScruff.x)
             carryAnchorY.target = Double(CatPointerTracker.carryCanvasScruff.y)
+            facingScaleX.target = desiredFacingScale
             if !wasCarryActive {
-                // Snap anchor on the very first frame of drag so there is zero slide-in lag at pickup.
+                // Snap anchor & facing on the very first frame of drag so there is zero slide-in lag at pickup.
                 carryAnchorX.snap()
                 carryAnchorY.snap()
+                facingScaleX.snap()
+                lastCarryFacingSide = effectiveEdgeSide
                 wasCarryActive = true
+            } else if effectiveEdgeSide != lastCarryFacingSide {
+                // Mid-air cross-side turnaround: give dangling limbs & tail organic rotational follow-through!
+                let flipImpulse = desiredFacingScale
+                carrySwing.velocity += flipImpulse * 22.0
+                spineSwing.velocity += flipImpulse * 26.0
+                hipSwing.velocity += flipImpulse * 36.0
+                frontPawSwing.velocity += flipImpulse * 30.0
+                hindLegSwing.velocity += flipImpulse * 40.0
+                tailSwing.velocity += flipImpulse * 56.0
+                earPerk.velocity += 3.2
+                lastCarryFacingSide = effectiveEdgeSide
             }
         } else {
             wasCarryActive = false
+            facingScaleX.target = desiredFacingScale
+            facingScaleX.snap()
+            lastCarryFacingSide = effectiveEdgeSide
             carrySwing.target = 0
             spineSwing.target = 0
             hipSwing.target = 0
@@ -806,6 +947,7 @@ final class VoidCatRigController: ObservableObject {
             spineSwing.snap(); hipSwing.snap(); frontPawSwing.snap(); hindLegSwing.snap(); tailSwing.snap(); scruffStretch.snap()
             carryAnchorX.snap(); carryAnchorY.snap()
             freeFall.snap(); edgeHide.snap()
+            dizzy.snap(); facingScaleX.snap()
             if swallowing { vortexAngle = 35 }
         } else {
             proximity.step(dt: dt, omega: 9, zeta: 0.9)
@@ -829,7 +971,7 @@ final class VoidCatRigController: ObservableObject {
             pupilX.step(dt: dt, omega: 16, zeta: 0.85)
             pupilY.step(dt: dt, omega: 16, zeta: 0.85)
             dragTilt.step(dt: dt, omega: 10, zeta: 0.6)
-            carry.step(dt: dt, omega: 13.0, zeta: 0.84)
+            carry.step(dt: dt, omega: 13.5, zeta: 0.86)
             carrySwing.step(dt: dt, omega: 8.0, zeta: 0.58)
             // Staggered spring frequencies create organic follow-through from spine → hips → paws → tail!
             spineSwing.step(dt: dt, omega: 8.5, zeta: 0.56)
@@ -838,10 +980,14 @@ final class VoidCatRigController: ObservableObject {
             hindLegSwing.step(dt: dt, omega: 5.8, zeta: 0.42)
             tailSwing.step(dt: dt, omega: 4.9, zeta: 0.36)
             scruffStretch.step(dt: dt, omega: 14.0, zeta: 0.52)
-            carryAnchorX.step(dt: dt, omega: 24.0, zeta: 0.95)
-            carryAnchorY.step(dt: dt, omega: 24.0, zeta: 0.95)
+            let anchorOmega = CatPointerTracker.carryTarget > 0.05 ? 28.0 : 14.5
+            let anchorZeta = CatPointerTracker.carryTarget > 0.05 ? 0.96 : 0.88
+            carryAnchorX.step(dt: dt, omega: anchorOmega, zeta: anchorZeta)
+            carryAnchorY.step(dt: dt, omega: anchorOmega, zeta: anchorZeta)
             freeFall.step(dt: dt, omega: 18.0, zeta: 0.68)
             edgeHide.step(dt: dt, omega: 9.8, zeta: 0.72)
+            dizzy.step(dt: dt, omega: 11.0, zeta: 0.82)
+            facingScaleX.step(dt: dt, omega: 14.0, zeta: 0.78)
         }
 
         // Idle rhythms ----------------------------------------------------
@@ -888,12 +1034,12 @@ final class VoidCatRigController: ObservableObject {
         pose.belly = max(0, belly.value)
         pose.headTilt = headTilt.value
         let horizHead = Self.clamp((toMouseX - 160.0) / 420.0, -0.6, 1.0)
-        pose.headShiftX = -4.5 * horizHead - 5.5 * farPeek - 4.2 * max(0, pawSwat.value)
-        pose.headShiftY = 2.5 * Self.clamp(toMouseY / 300.0, -1, 1) + 1.8 * pawAimY.value * playAttention.value
+        pose.headShiftX = CatPointerTracker.carryActive ? 0 : (-4.5 * horizHead - 5.5 * farPeek - 4.2 * max(0, pawSwat.value))
+        pose.headShiftY = CatPointerTracker.carryActive ? 0 : (2.5 * Self.clamp(toMouseY / 300.0, -1, 1) + 1.8 * pawAimY.value * playAttention.value)
         pose.eyeWide = Self.clamp(eyeWide.value, 0, 1)
         pose.blink = headless ? 0 : blink
         pose.purr = purr.value
-        pose.earPerk = Self.clamp(earPerk.value, 0, 1.3)
+        pose.earPerk = Self.clamp(earPerk.value, -0.45, 1.3)
         pose.earTwitch = headless ? 0 : twitch
         pose.mouthOpen = Self.clamp(mouth.value, 0, 1)
         pose.tailSway = headless ? 0 : tailSway
@@ -901,6 +1047,7 @@ final class VoidCatRigController: ObservableObject {
         if headless {
             pose.carry = CatPointerTracker.snapshotCarry
             pose.carrySwing = CatPointerTracker.snapshotSwing
+            pose.facingScaleX = edgeSide == .left ? -1.0 : 1.0
         } else {
             pose.carry = max(0, min(1, carry.value))
             pose.carrySwing = carrySwing.value
@@ -914,6 +1061,8 @@ final class VoidCatRigController: ObservableObject {
             pose.carryAnchorY = carryAnchorY.value
             pose.freeFall = Self.clamp(freeFall.value, 0, 1)
             pose.edgeHide = Self.clamp(edgeHide.value, 0, 1)
+            pose.dizzy = Self.clamp(dizzy.value, 0, 1)
+            pose.facingScaleX = Self.clamp(facingScaleX.value, -1.04, 1.04)
         }
         pose.breath = headless ? 0 : sin(clock * 1.9)
         pose.pupilX = pupilX.value
@@ -974,11 +1123,18 @@ struct VoidCatMascotView: View {
                     current.catStyle = catStyle
                     return current
                 }()
+                let visualScaleX: CGFloat = {
+                    if carried && !CatPointerTracker.headless {
+                        let raw = pose.facingScaleX
+                        return abs(raw) < 0.04 ? (raw >= 0 ? 0.04 : -0.04) : CGFloat(raw)
+                    }
+                    return edgeSide == .left ? -1 : 1
+                }()
                 ZStack {
                     Canvas { context, size in
                         VoidCatArtist.draw(pose: pose, in: &context, size: size)
                     }
-                    .scaleEffect(x: edgeSide == .left ? -1 : 1, y: 1)
+                    .scaleEffect(x: visualScaleX, y: 1)
                     // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
                     .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
                     .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
@@ -990,7 +1146,9 @@ struct VoidCatMascotView: View {
                             size: CGSize(width: Self.slotWidth, height: Self.slotHeight),
                             edgeSide: edgeSide
                         )
-                        let badgeAlpha = max(0, min(1, 1.0 - (pose.edgeHide - 0.15) / 0.35))
+                        let edgeAlpha = max(0, min(1, 1.0 - (pose.edgeHide - 0.15) / 0.35))
+                        let dizzyBadgeAlpha = max(0, min(1, 1.0 - pose.dizzy * 1.4))
+                        let badgeAlpha = edgeAlpha * dizzyBadgeAlpha
                         Text("\(itemCount)")
                             .font(.system(size: 11.5, weight: .bold, design: .rounded))
                             .foregroundColor(catStyle == .orangeTabby ? OrangeTabby.cream : .white)
@@ -1205,7 +1363,6 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx - rx * 0.68, y: cy - ry)
         )
         skull.closeSubpath()
-        if pose.catStyle != .orangeTabby { ctx.fill(skull, with: .color(.black)) }
 
         // Organic curved cat ears
         let perk = CGFloat(pose.earPerk) * h * 0.028
@@ -1231,7 +1388,6 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx - rx * 0.25, y: cy - ry * 1.12)
         )
         leftEar.closeSubpath()
-        if pose.catStyle != .orangeTabby { ctx.fill(leftEar, with: .color(.black)) }
 
         let rBaseInner = CGPoint(x: cx + rx * 0.14, y: cy - ry * 0.86)
         let rBaseOuter = CGPoint(x: cx + rx * 0.86, y: cy - ry * 0.30)
@@ -1259,7 +1415,20 @@ enum VoidCatArtist {
                 lTip: lTip, rTip: rTip, w: w, h: h, headCenter: headCenter, jawDrop: jawDrop
             )
         } else {
-            ctx.fill(rightEar, with: .color(.black))
+            // Stroke ears + skull BEFORE filling with pitch black so the outer contour wraps head,
+            // ears, and chin seamlessly (cleanly separating chin from neck/chest with zero inner ear seams!).
+            let headOuter = StrokeStyle(
+                lineWidth: VoidCatFullBodyArtist.blackOutlineWidth * 2.0,
+                lineCap: .round,
+                lineJoin: .round
+            )
+            let outlineCol = VoidCatFullBodyArtist.blackOutlineColor.opacity(0.92)
+            for part in [leftEar, rightEar, skull] {
+                ctx.stroke(part, with: .color(outlineCol), style: headOuter)
+            }
+            for part in [leftEar, rightEar, skull] {
+                ctx.fill(part, with: .color(.black))
+            }
         }
 
         drawEyes(pose: pose, in: ctx, w: w, h: h, headCenter: headCenter)
@@ -1317,6 +1486,11 @@ enum VoidCatArtist {
                     // Keep the classic black paw's small markings clear of crossing whiskers.
                     whiskerCtx.clip(to: whiskerPaw, options: .inverse)
                 }
+                whiskerCtx.stroke(
+                    p,
+                    with: .color(VoidCatFullBodyArtist.blackOutlineColor.opacity(0.45)),
+                    style: StrokeStyle(lineWidth: 2.35, lineCap: .round)
+                )
                 whiskerCtx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
             }
         }
@@ -1352,6 +1526,63 @@ enum VoidCatArtist {
                     control: CGPoint(x: c.x, y: c.y - h * 0.040)
                 )
                 ctx.stroke(arc, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
+            }
+            return
+        }
+
+        // Dizzy @_@ spinning counter-rotating Archimedean spiral eyes (+ cute cheek blush on Classic Black)!
+        if pose.dizzy > 0.25 {
+            let dizzyAlpha = Double(smoothstep(0.25, 0.58, CGFloat(pose.dizzy)))
+            let dEyeW = w * 0.150
+            let dEyeH = h * 0.114
+            let spiralMaxR = min(dEyeW, dEyeH) * 0.42
+            let spin = CGFloat(pose.strainPhase) * 6.4
+            let turns: CGFloat = 2.20
+            let steps = 48
+
+            for (idx, c) in centers.enumerated() {
+                let rect = CGRect(x: c.x - dEyeW / 2, y: c.y - dEyeH / 2, width: dEyeW, height: dEyeH)
+                let disc = Path(ellipseIn: rect)
+                ctx.fill(disc, with: .color(orange ? OrangeTabby.cream : .white))
+
+                var spiralCtx = ctx
+                spiralCtx.clip(to: Path(ellipseIn: rect.insetBy(dx: 1.0, dy: 1.0)))
+
+                let dir: CGFloat = idx == 0 ? 1.0 : -1.0
+                let baseAngle = spin * dir + (idx == 0 ? 0.0 : 1.1)
+                let thetaMax = turns * 2.0 * .pi
+                var spiral = Path()
+                for step in 0...steps {
+                    let t = CGFloat(step) / CGFloat(steps)
+                    let theta = t * thetaMax
+                    let r = spiralMaxR * t
+                    let pt = CGPoint(
+                        x: c.x + cos(baseAngle + theta * dir) * r,
+                        y: c.y + sin(baseAngle + theta * dir) * r
+                    )
+                    if step == 0 {
+                        spiral.move(to: pt)
+                    } else {
+                        spiral.addLine(to: pt)
+                    }
+                }
+                spiralCtx.stroke(
+                    spiral,
+                    with: .color((orange ? OrangeTabby.ink : Color.black).opacity(0.95 * dizzyAlpha)),
+                    style: StrokeStyle(lineWidth: 1.70, lineCap: .round, lineJoin: .round)
+                )
+
+                if orange {
+                    ctx.stroke(disc, with: .color(OrangeTabby.ink.opacity(0.90)), style: StrokeStyle(lineWidth: 1.35))
+                }
+            }
+
+            // Soft rosy dizzy cheek blush (adds adorable warmth on Classic Black; subtly boosts Orange Tabby).
+            let blushColor = Color(red: 0.99, green: 0.52, blue: 0.63).opacity((orange ? 0.34 : 0.62) * dizzyAlpha)
+            let blushY = cy + h * 0.052
+            for bx in [cx - w * 0.172, cx + w * 0.145] {
+                let blushRect = CGRect(x: bx - 5.2, y: blushY - 2.6, width: 10.4, height: 5.2)
+                ctx.fill(Path(ellipseIn: blushRect), with: .color(blushColor))
             }
             return
         }
@@ -1517,6 +1748,144 @@ enum VoidCatArtist {
         return p
     }
 
+    /// Crisp 5-point classic cartoon star (`★`) for dizzy head-top orbit VFX.
+    private static func cartoonStar(
+        center: CGPoint,
+        outerRadius R: CGFloat,
+        innerRadius r: CGFloat,
+        points: Int = 5,
+        rotation: CGFloat = -.pi / 2
+    ) -> Path {
+        var p = Path()
+        let count = points * 2
+        for i in 0..<count {
+            let angle = rotation + CGFloat(i) * .pi / CGFloat(points)
+            let rad = (i % 2 == 0) ? R : r
+            let pt = CGPoint(x: center.x + cos(angle) * rad, y: center.y + sin(angle) * rad)
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    /// Orbiting cartoon dizzy halo & stars floating around the crown when shaken back and forth!
+    /// High-contrast dual-stroke palette pops clearly on pure white, pure dark, and split backdrops.
+    static func drawDizzyVFX(
+        pose: VoidCatPose,
+        in bodyCtx: GraphicsContext,
+        headCtx: GraphicsContext,
+        w: CGFloat,
+        h: CGFloat,
+        headCenter: CGPoint
+    ) {
+        let dizzy = CGFloat(min(max(pose.dizzy, 0), 1))
+        guard dizzy > 0.06 else { return }
+
+        let alpha = Double(smoothstep(0.06, 0.42, dizzy))
+        let orange = pose.catStyle == .orangeTabby
+        let cx = headCenter.x
+        let cy = headCenter.y
+        let rx = w * 0.245
+        let ry = h * 0.135
+        let carry = CGFloat(min(max(pose.carry, 0), 1))
+
+        // Keep halo comfortably inside the 196×180 docked canvas top margin, and lift slightly higher in 420×420 carry canvas.
+        let haloCenter = CGPoint(
+            x: cx - w * 0.01,
+            y: cy - ry * lerp(1.56, 1.92, carry)
+        )
+        let orbitRX = rx * lerp(1.02, 1.18, carry) * (0.86 + 0.14 * dizzy)
+        let orbitRY = ry * lerp(0.32, 0.38, carry) * (0.86 + 0.14 * dizzy)
+        let tiltDeg: Double = -5.5 + sin(pose.strainPhase * 3.4) * 3.5
+
+        var orbitCtx = headCtx
+        orbitCtx.translateBy(x: haloCenter.x, y: haloCenter.y)
+        orbitCtx.rotate(by: .degrees(tiltDeg))
+
+        let rimColor = orange
+            ? OrangeTabby.ink
+            : Color(red: 0.40, green: 0.22, blue: 0.86)
+        let goldFill = Color(red: 1.00, green: 0.88, blue: 0.34)
+        let brightFill = orange
+            ? OrangeTabby.cream
+            : Color(red: 0.96, green: 0.92, blue: 1.00)
+
+        let phase = CGFloat(pose.strainPhase) * 3.6
+
+        // Two swirling curved comic motion swoosh arcs along the tilted elliptical orbit.
+        let arcSpecs: [(offset: CGFloat, span: CGFloat)] = [
+            (0.0, 2.15),
+            (.pi, 1.95),
+        ]
+        for spec in arcSpecs {
+            let segs = 22
+            var arc = Path()
+            for s in 0...segs {
+                let u = CGFloat(s) / CGFloat(segs)
+                let theta = phase + spec.offset + u * spec.span
+                let pt = CGPoint(x: cos(theta) * orbitRX, y: sin(theta) * orbitRY)
+                if s == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
+            }
+            orbitCtx.stroke(
+                arc,
+                with: .color(rimColor.opacity(0.86 * alpha)),
+                style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
+            )
+            orbitCtx.stroke(
+                arc,
+                with: .color(goldFill.opacity(0.95 * alpha)),
+                style: StrokeStyle(lineWidth: 1.35, lineCap: .round)
+            )
+        }
+
+        // 3 classic 5-point cartoon stars + 2 crisp 4-point twinkles orbiting in pseudo-3D depth
+        // (sorted back-to-front by sin(theta) so foreground stars always overlap neatly!).
+        struct OrbitStar {
+            let theta: CGFloat
+            let radius: CGFloat
+            let isFivePoint: Bool
+            let useGold: Bool
+            let spinRate: CGFloat
+        }
+        let rawStars: [OrbitStar] = [
+            OrbitStar(theta: phase + 0.35, radius: 6.4, isFivePoint: true, useGold: true, spinRate: 2.8),
+            OrbitStar(theta: phase + 2.45, radius: 5.6, isFivePoint: true, useGold: false, spinRate: -3.2),
+            OrbitStar(theta: phase + 4.55, radius: 6.0, isFivePoint: true, useGold: true, spinRate: 2.5),
+            OrbitStar(theta: phase + 1.40, radius: 3.9, isFivePoint: false, useGold: false, spinRate: 0),
+            OrbitStar(theta: phase + 3.50, radius: 3.5, isFivePoint: false, useGold: true, spinRate: 0),
+        ]
+        let sortedStars = rawStars.sorted { sin($0.theta) < sin($1.theta) }
+
+        for st in sortedStars {
+            let depth = (sin(st.theta) + 1.0) * 0.5 // 0 = back of halo, 1 = front of halo
+            let scale = lerp(0.76, 1.14, depth)
+            let depthAlpha = alpha * Double(lerp(0.76, 1.0, depth))
+            let pt = CGPoint(
+                x: cos(st.theta) * orbitRX,
+                y: sin(st.theta) * orbitRY
+            )
+            let r = st.radius * scale
+            let shape: Path = st.isFivePoint
+                ? cartoonStar(
+                    center: pt,
+                    outerRadius: r,
+                    innerRadius: r * 0.45,
+                    rotation: -.pi / 2 + CGFloat(pose.strainPhase) * st.spinRate
+                )
+                : sparkleStar(center: pt, radius: r)
+
+            orbitCtx.stroke(
+                shape,
+                with: .color(rimColor.opacity(0.95 * depthAlpha)),
+                style: StrokeStyle(lineWidth: st.isFivePoint ? 2.1 : 1.7, lineJoin: .round)
+            )
+            orbitCtx.fill(
+                shape,
+                with: .color((st.useGold ? goldFill : brightFill).opacity(0.98 * depthAlpha))
+            )
+        }
+    }
+
     /// Clean B&W comic cat mouth:
     /// - Sitting open / purring: delicate minimal white 'ω' cat smile
     /// - Inhaling / swallowing: classic cute cartoon open mouth + high-contrast suction VFX
@@ -1560,6 +1929,36 @@ enum VoidCatArtist {
             }
         }
 
+        // Dizzy wavy squiggle mouth ('～') when shaken back and forth!
+        let dizzyAmt = CGFloat(min(max(pose.dizzy, 0), 1))
+        if dizzyAmt > 0.25 && m < 0.20 {
+            let alpha = Double(smoothstep(0.25, 0.55, dizzyAmt)) * Double(1 - smoothstep(0.08, 0.20, m))
+            let my = cy + h * 0.066
+            let mx = cx - w * 0.015
+            let halfW = w * 0.056
+            let amp = h * 0.014
+            let wavePhase = CGFloat(pose.strainPhase) * 6.5
+            let steps = 20
+            var wave = Path()
+            for i in 0...steps {
+                let u = CGFloat(i) / CGFloat(steps)
+                let x = mx + (u * 2 - 1) * halfW
+                let envelope = sin(u * .pi)
+                let y = my + sin(u * .pi * 3.0 + wavePhase) * amp * (0.45 + 0.55 * envelope)
+                if i == 0 {
+                    wave.move(to: CGPoint(x: x, y: y))
+                } else {
+                    wave.addLine(to: CGPoint(x: x, y: y))
+                }
+            }
+            headCtx.stroke(
+                wave,
+                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.92 * alpha)),
+                style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+            )
+            if m <= 0.10 { return }
+        }
+
         // Straining tight clenched mouth when reaching hard to grab a distant cursor!
         let effort = CGFloat(pose.effort)
         if effort > 0.22 && m < 0.20 {
@@ -1586,14 +1985,15 @@ enum VoidCatArtist {
         }
 
         // Always-visible cute minimal 'ω' cat mouth in resting/peeking/playing/lifted states
-        // (smoothly cross-fading out into the strained '^' mouth on far effort or open mouth on inhale/burp/fall).
+        // (smoothly cross-fading out into dizzy '～', strained '^', or open mouth on inhale/burp/fall).
         let effortFade = 1 - smoothstep(0.15, 0.42, effort)
+        let dizzyFade = 1 - smoothstep(0.20, 0.45, dizzyAmt)
         let carryDeadpan = smoothstep(0.35, 0.90, CGFloat(pose.carry)) * (1 - CGFloat(min(max(pose.freeFall, 0), 1)))
         let happyBoost = max(
             smoothstep(0.55, 0.92, CGFloat(pose.emerge)),
             max(smoothstep(0.20, 0.65, CGFloat(pose.playfulness)), CGFloat(max(0, (pose.purr - 0.35) / 0.40)))
         ) * (1 - carryDeadpan)
-        let smileStrength = lerp(0.84, 0.96, happyBoost) * effortFade
+        let smileStrength = lerp(0.84, 0.96, happyBoost) * effortFade * dizzyFade
         if smileStrength > 0.05 && m < 0.20 {
             let alpha = Double(min(1, smileStrength)) * Double(1 - smoothstep(0.08, 0.20, m))
             let my = cy + h * 0.064

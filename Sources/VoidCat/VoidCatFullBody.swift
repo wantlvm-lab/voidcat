@@ -348,10 +348,12 @@ struct VoidCatBodySkeleton {
             x: lerp(2, 16, s),
             y: lerp(-28, -38, s)
         )
+        let dizzyWobble = sin(pose.strainPhase * 5.2) * 8.5 * pose.dizzy
         let headAngleDeg = pose.headTilt * 0.85 * Double(1 - s)
             + Double(-lean) * 2.8 * Double(1 - s)
             + Double(s) * (-5.5)
             + Double(upperSwingDeg) * 0.35 * Double(s)
+            + dizzyWobble
 
         // 3. Soft plush torso silhouette around the spine.
         // At carry=0: smooth, rounded, uninterrupted chest & belly curve matching the classic docked comfort.
@@ -764,6 +766,11 @@ struct VoidCatBodySkeleton {
 /// Invariant layer order from 0% docked to 100% lifted:
 /// Tail → Far Hind → Far Front → Torso → Near Hind → Near Front → Head!
 enum VoidCatFullBodyArtist {
+    /// Sleek moonlit-silver contour ink wrapping Classic Black VoidCat's head, torso, limbs, and tail
+    /// so every arm, paw, leg, and chin separation reads clearly on BOTH dark wallpapers and white windows!
+    static let blackOutlineColor = Color(red: 0.74, green: 0.77, blue: 0.84)
+    static let blackOutlineWidth: CGFloat = 1.55
+
     static func draw(
         pose: VoidCatPose,
         in ctx: inout GraphicsContext,
@@ -823,7 +830,10 @@ enum VoidCatFullBodyArtist {
 
         var headPose = pose
         if skel.carry > 0.05 {
-            headPose.earPerk = min(pose.earPerk, Double(-0.22 * skel.carry))
+            headPose.earPerk = min(headPose.earPerk, Double(-0.22 * skel.carry))
+        }
+        if pose.dizzy > 0.05 {
+            headPose.earPerk = min(headPose.earPerk, Double(-0.26 * pose.dizzy))
         }
 
         var whiskerPaw: Path? = nil
@@ -856,6 +866,14 @@ enum VoidCatFullBodyArtist {
             h: h,
             headCenter: skel.headCenter
         )
+        VoidCatArtist.drawDizzyVFX(
+            pose: headPose,
+            in: g,
+            headCtx: headCtx,
+            w: w,
+            h: h,
+            headCenter: skel.headCenter
+        )
     }
 
     // MARK: - Torso
@@ -869,6 +887,15 @@ enum VoidCatFullBodyArtist {
         let body = skel.torsoPath
         if !orange {
             ctx.fill(body, with: .color(.black))
+            var outlineCtx = ctx
+            if let armMask = armMask {
+                outlineCtx.clip(to: armMask.silhouettePath, options: .inverse)
+            }
+            outlineCtx.stroke(
+                body,
+                with: .color(Self.blackOutlineColor.opacity(0.92)),
+                style: StrokeStyle(lineWidth: Self.blackOutlineWidth, lineCap: .round, lineJoin: .round)
+            )
             return
         }
 
@@ -972,16 +999,15 @@ enum VoidCatFullBodyArtist {
 
         if !orange {
             ctx.fill(shape, with: .color(.black))
-            if !limb.isFar && limb.blackInteriorRim > 0.02 {
-                var innerRim = ctx
-                innerRim.clip(to: torsoPath)
-                innerRim.stroke(
-                    limb.openContourPath(
-                        leftStart: max(0.32, limb.leftStrokeStartT + 0.14),
-                        rightStart: max(0.46, limb.rightStrokeStartT + 0.10)
-                    ),
-                    with: .color(Color(red: 0.94, green: 0.94, blue: 0.92).opacity(Double(0.34 * limb.blackInteriorRim))),
-                    style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
+            let blackStyle = StrokeStyle(lineWidth: Self.blackOutlineWidth, lineCap: .round, lineJoin: .round)
+            if limb.isFar {
+                ctx.stroke(shape, with: .color(Self.blackOutlineColor.opacity(0.90)), style: blackStyle)
+            } else {
+                // Full continuous anatomical open-root contour (matching Orange Tabby's clear arm/leg separation!)
+                ctx.stroke(
+                    limb.openContourPath(),
+                    with: .color(Self.blackOutlineColor.opacity(0.92)),
+                    style: blackStyle
                 )
             }
             drawBlackPawDetails(limb, in: ctx)
@@ -1128,6 +1154,11 @@ enum VoidCatFullBodyArtist {
         let round = StrokeStyle(lineWidth: tailWidth, lineCap: .round, lineJoin: .round)
 
         if !orange {
+            ctx.stroke(
+                path,
+                with: .color(Self.blackOutlineColor.opacity(0.92)),
+                style: StrokeStyle(lineWidth: tailWidth + Self.blackOutlineWidth * 2.0, lineCap: .round, lineJoin: .round)
+            )
             ctx.stroke(path, with: .color(.black), style: round)
             return
         }

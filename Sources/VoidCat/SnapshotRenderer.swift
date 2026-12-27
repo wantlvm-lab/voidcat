@@ -581,6 +581,14 @@ enum SnapshotRenderer {
             blackVFX,
             to: outputDir.appendingPathComponent("fullbody_06_black_vfx.png")
         )
+
+        // Sheet 7: Shake-to-Dizzy expression + orbiting stars VFX (both skins, light/dark/split, lifted & docked)
+        // + smooth cross-side mid-air turnaround preview.
+        let dizzySheet = DizzyAndTurnaroundSheet()
+        try writeView(
+            dizzySheet,
+            to: outputDir.appendingPathComponent("fullbody_07_dizzy.png")
+        )
     }
 
     private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
@@ -1194,6 +1202,164 @@ private struct BlackCatVFXSheet: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
                             }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.95, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct DizzyAndTurnaroundSheet: View {
+    private func dizzyLifted(_ style: VoidCatStyle, swing: Double = 10, phase: Double = 0.42) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.carry = 1.0
+        p.dizzy = 1.0
+        p.carrySwing = swing
+        p.spineSwing = swing * 0.95
+        p.hipSwing = swing * 1.4
+        p.frontPawSwing = swing * 1.3
+        p.hindLegSwing = swing * 1.65
+        p.tailSwing = swing * 2.2
+        p.strainPhase = phase
+        p.belly = 0.25
+        return p
+    }
+
+    private func dizzyDocked(_ style: VoidCatStyle, phase: Double = 0.65) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.emerge = 0.48
+        p.pawReach = 0.72
+        p.dizzy = 1.0
+        p.strainPhase = phase
+        p.belly = 0.30
+        return p
+    }
+
+    private let backdrops: [(String, Color, Color)] = [
+        ("纯白浅色", Color(red: 0.97, green: 0.97, blue: 0.98), Color(red: 0.97, green: 0.97, blue: 0.98)),
+        ("深色桌面", Color(red: 0.09, green: 0.10, blue: 0.13), Color(red: 0.09, green: 0.10, blue: 0.13)),
+        ("明暗对半", Color(red: 0.93, green: 0.95, blue: 0.98), Color(red: 0.10, green: 0.11, blue: 0.14)),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("摇晃眩晕（@_@ 蚊香眼 + ～ 眩晕嘴 + 头顶绕转星星光环）与跨侧平滑转身验证")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            // Row 1 & 2: Lifted & Docked Dizzy across both skins and Pure Light / Pure Dark / Split backdrops
+            ForEach([VoidCatStyle.classicBlack, VoidCatStyle.orangeTabby], id: \.self) { style in
+                let isOrange = style == .orangeTabby
+                let label = isOrange ? "暖橘条纹猫 · 眩晕" : "经典黑猫 · 眩晕"
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(label)
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(Color(white: 0.28))
+                    HStack(spacing: 10) {
+                        ForEach(Array(backdrops.enumerated()), id: \.offset) { idx, bg in
+                            // Lifted full-body dizzy card
+                            VStack(spacing: 4) {
+                                Text("拎起摇晕 · \(bg.0)")
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .foregroundColor(Color(white: 0.20))
+                                ZStack {
+                                    VStack(spacing: 0) { bg.1; bg.2 }
+                                    Canvas { context, _ in
+                                        var ctx = context
+                                        VoidCatFullBodyArtist.draw(
+                                            pose: dizzyLifted(style, swing: idx == 1 ? -11 : 11, phase: 0.4 + Double(idx) * 0.45),
+                                            in: &ctx,
+                                            anchor: CGPoint(x: 100, y: 78),
+                                            alignToScruff: true
+                                        )
+                                    }
+                                    .shadow(color: isOrange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                                    .shadow(color: Color.black.opacity(0.16), radius: 3.0, y: 2)
+                                }
+                                .frame(width: 200, height: 268)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                            }
+                        }
+
+                        // Docked lingering dizzy card (right bezel & left bezel)
+                        VStack(spacing: 4) {
+                            Text("贴边余晕 · 明暗对半")
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.20))
+                            ZStack(alignment: .trailing) {
+                                VStack(spacing: 0) {
+                                    Color(red: 0.93, green: 0.95, blue: 0.98)
+                                    Color(red: 0.10, green: 0.11, blue: 0.14)
+                                }
+                                Canvas { ctx, size in
+                                    VoidCatArtist.draw(pose: dizzyDocked(style), in: &ctx, size: size)
+                                }
+                                .shadow(color: isOrange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                            }
+                            .frame(width: 204, height: 268)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                        }
+                    }
+                }
+            }
+
+            // Row 3: Cross-Side Mid-Air Turnaround sequence (left edge → mid-turn → right edge, pivoting on scruff.x!)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("跨侧拎运平滑转身（过屏幕中线绕后颈拎点原地转向，零瞬移、不突兀镜像跳变）")
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .foregroundColor(Color(white: 0.28))
+                let turnSteps: [(String, CGFloat, Double)] = [
+                    ("1. 左侧拖出（朝右）", -1.0, 8.0),
+                    ("2. 过中线转向中", -0.42, 14.0),
+                    ("3. 转向完成（朝左）", 0.42, -14.0),
+                    ("4. 贴靠右侧（朝左）", 1.0, -6.0),
+                ]
+                HStack(spacing: 10) {
+                    ForEach(Array(turnSteps.enumerated()), id: \.offset) { _, step in
+                        VStack(spacing: 4) {
+                            Text(step.0)
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.20))
+                            ZStack {
+                                Color(red: 0.94, green: 0.95, blue: 0.97)
+                                // Vertical guide showing scruff pivot stays locked at exact horizontal center (0.0pt drift!)
+                                Rectangle()
+                                    .fill(Color.blue.opacity(0.22))
+                                    .frame(width: 1)
+                                Canvas { context, _ in
+                                    var ctx = context
+                                    var p = VoidCatPose()
+                                    p.catStyle = .orangeTabby
+                                    p.carry = 1.0
+                                    p.carrySwing = step.2
+                                    p.spineSwing = step.2 * 0.95
+                                    p.hipSwing = step.2 * 1.4
+                                    p.frontPawSwing = step.2 * 1.3
+                                    p.hindLegSwing = step.2 * 1.6
+                                    p.tailSwing = step.2 * 2.1
+                                    p.belly = 0.25
+                                    VoidCatFullBodyArtist.draw(
+                                        pose: p,
+                                        in: &ctx,
+                                        anchor: CGPoint(x: 100, y: 74),
+                                        alignToScruff: true
+                                    )
+                                }
+                                .scaleEffect(x: step.1, y: 1)
+                                .shadow(color: OrangeTabby.cream.opacity(0.55), radius: 0.9)
+                                .shadow(color: Color.black.opacity(0.14), radius: 3.0, y: 2)
+                            }
+                            .frame(width: 200, height: 245)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
                         }
                     }
                 }
