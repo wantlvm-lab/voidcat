@@ -95,7 +95,12 @@ public struct VoidCatInteractionGeometry: Sendable {
     }
 
     /// Approximate visible silhouette for ordinary clicks. Transparent surroundings pass through.
-    public func containsCat(_ panelPoint: CGPoint, pawReach: Double = 0) -> Bool {
+    public func containsCat(
+        _ panelPoint: CGPoint,
+        pawReach: Double = 0,
+        pawAimY: Double = 0,
+        pawSwatArc: Double = 0
+    ) -> Bool {
         guard insidePanel(panelPoint) else { return false }
         let p = interiorPoint(panelPoint)
         let h = head
@@ -159,11 +164,22 @@ public struct VoidCatInteractionGeometry: Sendable {
         }
         if inside { return true }
 
-        // Extended far foreleg (generous reach curve matching VoidCatFullBody) stays clickable & pettable.
+        // Curled under-belly docked J-tail peeking out from behind the screen edge.
+        let tailBase = (w + 6.0, min(hh * 0.94, cy + 102.0 + b * 6.0))
+        let tailTip = (cx + 10.0 - b * 11.0, min(hh * 0.88, cy + 78.0 + b * 5.0))
+        let tvx = tailTip.0 - tailBase.0, tvy = tailTip.1 - tailBase.1
+        let tLen2 = tvx * tvx + tvy * tvy
+        if tLen2 > 0 {
+            let tt = max(0, min(1, ((qx - tailBase.0) * tvx + (qy - tailBase.1) * tvy) / tLen2))
+            let tdx = qx - (tailBase.0 + tvx * tt), tdy = qy - (tailBase.1 + tvy * tt)
+            if tdx * tdx + tdy * tdy <= 9.5 * 9.5 { return true }
+        }
+
+        // Extended far foreleg (following live vertical pawAimY / overhead swat arc) stays clickable & pettable.
         if pawReach > 0.03 {
             let rawReach = max(0, min(1, (pawReach - 0.06) / 0.90))
             let reach = pow(rawReach, 0.58)
-            let shoulderY = cy + hh * (0.255 + 0.016 * min(b, 1))
+            let shoulderY = cy + hh * (0.255 + 0.016 * min(b, 1)) - pawSwatArc * 5.0
             var anchor = p0
             var best = Double.greatestFiniteMagnitude
             for q in polygon.prefix(17) {
@@ -173,14 +189,14 @@ public struct VoidCatInteractionGeometry: Sendable {
                 }
             }
             let start = (anchor.0 + w * 0.04, anchor.1)
-            let target = (anchor.0 - w * 0.30, anchor.1 - hh * 0.04)
-            let tucked = (anchor.0 + w * 0.02, anchor.1 + hh * 0.01)
-            let end = (lerp(tucked.0, target.0, reach), lerp(tucked.1, target.1, reach))
+            let armLen = lerp(6.0, w * 0.34, reach)
+            let aimAngle = .pi - pawAimY * 0.42 - pawSwatArc * 0.38
+            let end = (start.0 + cos(aimAngle) * armLen, start.1 + sin(aimAngle) * armLen)
             let vx = end.0 - start.0, vy = end.1 - start.1
             let len2 = vx * vx + vy * vy
             let t = len2 > 0 ? max(0, min(1, ((qx - start.0) * vx + (qy - start.1) * vy) / len2)) : 0
             let dx = qx - (start.0 + vx * t), dy = qy - (start.1 + vy * t)
-            if dx * dx + dy * dy <= 11 * 11 { return true }
+            if dx * dx + dy * dy <= 11.5 * 11.5 { return true }
         }
         return false
     }

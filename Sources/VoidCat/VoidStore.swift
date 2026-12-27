@@ -7,8 +7,6 @@ final class VoidStore: ObservableObject {
     @Published var items: [VoidItem] = []
     @Published var settings: VoidSettings
     @Published var isShelfOpen: Bool = false
-    /// Expanded shelf layout: true = stacked card deck (default), false = horizontal spread row.
-    @Published var isShelfStacked: Bool = true
     @Published var isDragTargeted: Bool = false
     /// True while the cat is lifted off the edge and shown as a full scruff-carried body.
     @Published var isCarried: Bool = false
@@ -21,7 +19,7 @@ final class VoidStore: ObservableObject {
     @Published var lastSwallowDate: Date? = nil
 
     let persistence: VoidPersistence
-    private let sound = SoundSynthesizer()
+    private let sound = SoundSynthesizer.shared
     private var pulseTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
 
@@ -30,6 +28,7 @@ final class VoidStore: ObservableObject {
     init(persistence: VoidPersistence = .defaultApplicationSupport()) {
         self.persistence = persistence
         self.settings = persistence.loadSettings()
+        CatPointerTracker.soundEnabled = self.settings.soundEnabled
         let loaded = persistence.loadItems()
         self.items = loaded
         persistence.pruneOrphanedStorageFiles(
@@ -95,6 +94,7 @@ final class VoidStore: ObservableObject {
     }
 
     private func persistSettings() {
+        CatPointerTracker.soundEnabled = settings.soundEnabled
         try? persistence.saveSettings(settings)
         onSettingsChanged?(settings)
     }
@@ -149,13 +149,10 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
-    func setShelfStacked(_ stacked: Bool) {
-        guard isShelfStacked != stacked else { return }
-        isShelfStacked = stacked
-    }
-
-    func toggleShelfStacked() {
-        isShelfStacked.toggle()
+    func setGlobalHotKeysEnabled(_ enabled: Bool) {
+        guard settings.globalHotKeysEnabled != enabled else { return }
+        settings.globalHotKeysEnabled = enabled
+        persistSettings()
     }
 
     func toggleAutoCollapse() {
@@ -165,6 +162,26 @@ final class VoidStore: ObservableObject {
     func toggleSound() {
         settings.soundEnabled.toggle()
         persistSettings()
+    }
+
+    func isMissingFile(for item: VoidItem) -> Bool {
+        guard item.kind == .file || item.kind == .image, let path = item.filePath else { return false }
+        return !FileManager.default.fileExists(atPath: path)
+    }
+
+    var hasMissingFiles: Bool {
+        items.contains { isMissingFile(for: $0) }
+    }
+
+    var draggableItems: [VoidItem] {
+        items.filter { !isMissingFile(for: $0) }
+    }
+
+    func removeMissingFiles() {
+        let missingIDs = items.filter { isMissingFile(for: $0) }.map(\.id)
+        for id in missingIDs {
+            removeItem(id: id, deleteManagedFileImmediately: true)
+        }
     }
 
     func togglePin(id: UUID) {
@@ -226,6 +243,9 @@ final class VoidStore: ObservableObject {
         persistItems()
         if hadItems {
             clearTrigger += 1
+            if settings.soundEnabled {
+                sound.playDigest()
+            }
         }
         isShelfOpen = false
     }
@@ -470,9 +490,15 @@ final class VoidStore: ObservableObject {
 
     func swallowFiles(_ urls: [URL], silentIfDuplicate: Bool = false) {
         var added = 0
+        var promoted = 0
         for url in urls {
             let standardized = url.standardizedFileURL.path
-            if silentIfDuplicate && items.contains(where: { $0.filePath == standardized }) {
+            if let existingIndex = items.firstIndex(where: { $0.filePath == standardized }) {
+                if silentIfDuplicate { continue }
+                // Deduplicate: promote existing entry to the top (preserving pin state) instead of stacking copies!
+                let existing = items.remove(at: existingIndex)
+                items.insert(existing, at: 0)
+                promoted += 1
                 continue
             }
             let filename = url.lastPathComponent
@@ -504,6 +530,9 @@ final class VoidStore: ObservableObject {
         if added > 0 {
             persistItems()
             triggerSwallowFeedback()
+        } else if promoted > 0 {
+            persistItems()
+            showToast(L10n.t(.movedToTop, language: settings.language))
         }
     }
 

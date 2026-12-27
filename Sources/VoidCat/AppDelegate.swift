@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: SettingsWindowController!
     private var screenshotWatcher: ScreenshotWatcher!
     private var clipboardImageWatcher: ClipboardImageWatcher!
+    private var hotKeyManager: GlobalHotKeyManager!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -47,9 +48,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.clipboardImageWatcher = clipboardWatcher
         clipboardWatcher.updateEnabled(store.settings.autoCatchScreenshots)
 
-        store.onSettingsChanged = { [weak watcher, weak clipboardWatcher] newSettings in
+        let hotKeyManager = GlobalHotKeyManager()
+        hotKeyManager.onToggleShelf = { [weak store, weak panelController] in
+            guard let store else { return }
+            if panelController?.isHidden == true {
+                panelController?.show()
+            }
+            store.toggleShelf()
+        }
+        hotKeyManager.onSwallowClipboard = { [weak store] in
+            store?.swallowClipboard()
+        }
+        self.hotKeyManager = hotKeyManager
+        hotKeyManager.updateEnabled(store.settings.globalHotKeysEnabled)
+
+        store.onSettingsChanged = { [weak watcher, weak clipboardWatcher, weak hotKeyManager] newSettings in
             watcher?.updateEnabled(newSettings.autoCatchScreenshots)
             clipboardWatcher?.updateEnabled(newSettings.autoCatchScreenshots)
+            hotKeyManager?.updateEnabled(newSettings.globalHotKeysEnabled)
         }
 
         panelController.show()
@@ -58,5 +74,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         screenshotWatcher?.stop()
         clipboardImageWatcher?.stop()
+        hotKeyManager?.stop()
     }
 }

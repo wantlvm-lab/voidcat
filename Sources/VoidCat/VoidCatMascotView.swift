@@ -18,6 +18,10 @@ enum CatPointerTracker {
     static var headless: Bool = false
     /// True while the user hid the desktop cat from the menu bar (pauses 60fps rendering & timers).
     static var isPanelHidden: Bool = false
+    /// Mirrors `store.settings.soundEnabled` so rig & drop cues respect the user's audio toggle.
+    static var soundEnabled: Bool = true
+    /// Currently hovered miniature inside the open orbit (used by Space-bar Quick Look).
+    static var hoveredOrbitItem: VoidItem? = nil
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
@@ -309,6 +313,8 @@ final class VoidCatRigController: ObservableObject {
     private var suckAt: Double = -10
     private var burpAt: Double = -10
     private var hasBurpedForFull: Bool = false
+    private var playedBurpSoundForAt: Double = -10
+    private var lastPurrSoundAt: Double = -10
 
     // Petting detection. Sampled from the real cursor each frame and limited to the visible cat body.
     private var petting = VoidCatPettingDetector()
@@ -368,6 +374,10 @@ final class VoidCatRigController: ObservableObject {
         let insideCat = geometry.containsPettingBody(point, pawReach: pawReach.value)
         if petting.observe(panelPoint: point, time: clock, insideCat: insideCat, dragging: dragging) {
             purrUntil = clock + 1.4
+            if CatPointerTracker.soundEnabled && (clock - lastPurrSoundAt) > 1.8 {
+                lastPurrSoundAt = clock
+                SoundSynthesizer.shared.playPurr()
+            }
         }
     }
 
@@ -524,6 +534,12 @@ final class VoidCatRigController: ObservableObject {
         let burpDuration = 2.20
         let burpT: Double = (!headless && sinceBurp >= 0 && sinceBurp < burpDuration) ? (sinceBurp / burpDuration) : 0.0
         let isBurping = burpT > 0.0
+        if isBurping && playedBurpSoundForAt != burpAt {
+            playedBurpSoundForAt = burpAt
+            if CatPointerTracker.soundEnabled {
+                SoundSynthesizer.shared.playBurp()
+            }
+        }
         let isBurpPending = !headless && burpAt > 0 && clock >= gulpAt && clock < burpAt
         let isBurpLocked = isBurpPending || isBurping
         let sinceDigest = clock - digestAt
@@ -617,6 +633,9 @@ final class VoidCatRigController: ObservableObject {
                         if !wasDizzy {
                             squash.velocity += 3.2
                             headTilt.velocity += 22.0
+                            if CatPointerTracker.soundEnabled {
+                                SoundSynthesizer.shared.playDizzy()
+                            }
                         }
                     }
                 } else if (clock - lastShakeReversalAt) > 0.32 {

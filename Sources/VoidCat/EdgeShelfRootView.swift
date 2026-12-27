@@ -133,7 +133,7 @@ struct EdgeShelfRootView: View {
     static let expandedPanelWidth: CGFloat = OrbitLayout.orbitPanelWidth
     static let expandedPanelHeight: CGFloat = OrbitLayout.orbitPanelHeight
 
-    /// Expanded panel size: 320×360 orbit when there are items, 136×184 (cat + floating "空") when empty.
+    /// Expanded panel size: 386×432 orbit when there are items, 200×220 (cat + floating "空") when empty.
     static func expandedPanelSize(for itemCount: Int) -> CGSize {
         if itemCount < 1 {
             return CGSize(width: OrbitLayout.emptyOpenWidth, height: OrbitLayout.emptyOpenHeight)
@@ -141,7 +141,7 @@ struct EdgeShelfRootView: View {
         return CGSize(width: OrbitLayout.orbitPanelWidth, height: OrbitLayout.orbitPanelHeight)
     }
 
-    static func expandedPanelWidth(for itemCount: Int, stacked: Bool = true) -> CGFloat {
+    static func expandedPanelWidth(for itemCount: Int) -> CGFloat {
         expandedPanelSize(for: itemCount).width
     }
 
@@ -180,7 +180,7 @@ struct EdgeShelfRootView: View {
                 }
 
                 if !carried && !CatPointerTracker.holdEdgeHidden && store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
-                    clearAllPill(catCenter: catCenter)
+                    actionPills(catCenter: catCenter)
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -237,6 +237,7 @@ struct EdgeShelfRootView: View {
                 }
             }
         } else {
+            CatPointerTracker.hoveredOrbitItem = nil
             emptyHint.cancel()
             reveal.suckBackTask?.cancel()
             guard !CatPointerTracker.headless,
@@ -466,8 +467,12 @@ struct EdgeShelfRootView: View {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
                     if inside {
                         orbit.hoveredID = entry.item.id
+                        CatPointerTracker.hoveredOrbitItem = entry.item
                     } else if orbit.hoveredID == entry.item.id {
                         orbit.hoveredID = nil
+                        if CatPointerTracker.hoveredOrbitItem?.id == entry.item.id {
+                            CatPointerTracker.hoveredOrbitItem = nil
+                        }
                     }
                 }
             }
@@ -500,33 +505,100 @@ struct EdgeShelfRootView: View {
         .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
     }
 
-    private func clearAllPill(catCenter: CGPoint) -> some View {
-        let pillX = catCenter.x + (isRight ? 46 : -46)
-        let pillY = catCenter.y + 96
-        return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                store.clearVoid()
-                store.setShelfOpen(false)
+    /// Compact floating action controls beneath the open cat:
+    /// - "拖出全部" (batch native drag-out when >= 2 valid items) + "清空"
+    /// - Subtle pagination pill (`1–6 / N` + dots) only when > 6 items are stored so scroll-wheel discovery is effortless.
+    private func actionPills(catCenter: CGPoint) -> some View {
+        let language = store.settings.language
+        let draggable = store.draggableItems
+        let showDragAll = draggable.count >= 2
+        let showPager = store.items.count > OrbitLayout.maxVisible
+        let pillX = catCenter.x + (isRight ? 32 : -32)
+        let pillY = catCenter.y + (showDragAll ? 104 : 96)
+
+        return VStack(spacing: 5) {
+            if showDragAll {
+                NativeDragSource(
+                    items: draggable,
+                    onDragCompleted: {
+                        store.handleDraggedOut(itemIDs: draggable.map(\.id))
+                    }
+                ) {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("\(L10n.t(.dragAllShort, language: language)) (\(draggable.count))")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(.white.opacity(0.95))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(Color.accentColor.opacity(0.84))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.8))
+                    )
+                    .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
+                }
+                .fixedSize()
+                .help(L10n.t(.dragAllHelp, language: language))
             }
-        } label: {
-            HStack(spacing: 3.5) {
-                Image(systemName: "trash")
-                    .font(.system(size: 11.5, weight: .semibold))
-                Text(L10n.t(.clearShort, language: store.settings.language))
-                    .font(.system(size: 11.5, weight: .semibold))
+
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    store.clearVoid()
+                    store.setShelfOpen(false)
+                }
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text(L10n.t(.clearShort, language: language))
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundColor(.white.opacity(0.92))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
+                .background(
+                    Capsule()
+                        .fill(Color.black.opacity(0.68))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+                )
+                .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
             }
-            .foregroundColor(.white.opacity(0.92))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4.5)
-            .background(
-                Capsule()
-                    .fill(Color.black.opacity(0.68))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
-            )
-            .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
+            .buttonStyle(.plain)
+            .help(L10n.t(.clearHelp, language: language))
+
+            if showPager {
+                let total = store.items.count
+                let startIdx = ((orbit.orbitOffset % total) + total) % total
+                let dotCount = min(total, 10)
+                let activeDot = total <= 10 ? startIdx : Int((Double(startIdx) / Double(total)) * Double(dotCount))
+                HStack(spacing: 3.5) {
+                    Image(systemName: "arrow.up.and.down")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                    HStack(spacing: 2.5) {
+                        ForEach(0..<dotCount, id: \.self) { idx in
+                            Circle()
+                                .fill(Color.white.opacity(idx == activeDot ? 0.95 : 0.35))
+                                .frame(width: idx == activeDot ? 4.5 : 3.2, height: idx == activeDot ? 4.5 : 3.2)
+                        }
+                    }
+                    Text("\(startIdx + 1)/\(total)")
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(
+                    Capsule()
+                        .fill(Color.black.opacity(0.54))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.6))
+                )
+                .allowsHitTesting(false)
+            }
         }
-        .buttonStyle(.plain)
-        .help(L10n.t(.clearHelp, language: store.settings.language))
         .position(x: pillX, y: pillY)
         .zIndex(90)
         .transition(.scale(scale: 0.7).combined(with: .opacity))

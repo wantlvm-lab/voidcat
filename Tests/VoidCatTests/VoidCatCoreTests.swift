@@ -86,6 +86,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(settings.verticalRatio, 0.42)
         XCTAssertEqual(settings.autoCollapse, true)
         XCTAssertEqual(settings.language, .system)
+        XCTAssertEqual(settings.globalHotKeysEnabled, true)
     }
 
     func testVoidSettingsLegacyJSONFallsBackToDefaults() throws {
@@ -97,6 +98,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(decoded.autoCatchScreenshots, false)
         XCTAssertEqual(decoded.autoCollapse, true)
         XCTAssertEqual(decoded.language, .system)
+        XCTAssertEqual(decoded.globalHotKeysEnabled, true)
 
         let unknown = Data(#"{"language":"xx-future"}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: unknown).language, .system)
@@ -245,14 +247,17 @@ final class VoidCatCoreTests: XCTestCase {
                         XCTAssertTrue(geo.containsCat(geo.panelPoint(geo.head)))
                         XCTAssertFalse(geo.containsCat(CGPoint(x: size.width / 2, y: 2)))
                     }
-                    for x in stride(from: 0.0, through: 220.0 * scale, by: 20 * scale) {
-                        for dy in stride(from: -60.0, through: 100.0, by: 20 * scale) {
-                            let p = CGPoint(x: x, y: Double(h.y) + dy * scale)
-                            XCTAssertEqual(left.containsDrop(left.panelPoint(p)), right.containsDrop(right.panelPoint(p)))
-                            XCTAssertEqual(
-                                left.containsCat(left.panelPoint(p), pawReach: 0.85),
-                                right.containsCat(right.panelPoint(p), pawReach: 0.85)
-                            )
+                    // High overhead swat paw & under-belly tail hit-test mirror symmetrically
+                    for swatArc in [-1.1, 0.0, 1.0] {
+                        for x in stride(from: 0.0, through: 220.0 * scale, by: 20 * scale) {
+                            for dy in stride(from: -60.0, through: 100.0, by: 20 * scale) {
+                                let p = CGPoint(x: x, y: Double(h.y) + dy * scale)
+                                XCTAssertEqual(left.containsDrop(left.panelPoint(p)), right.containsDrop(right.panelPoint(p)))
+                                XCTAssertEqual(
+                                    left.containsCat(left.panelPoint(p), pawReach: 0.85, pawAimY: -0.3, pawSwatArc: swatArc),
+                                    right.containsCat(right.panelPoint(p), pawReach: 0.85, pawAimY: -0.3, pawSwatArc: swatArc)
+                                )
+                            }
                         }
                     }
                 }

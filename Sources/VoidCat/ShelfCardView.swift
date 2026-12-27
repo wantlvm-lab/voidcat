@@ -1,6 +1,146 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import VoidCatCore
+
+/// Lightweight thread-safe thumbnail cache with header-only aspect sizing and async ImageIO downsampling,
+/// preventing main-thread full-resolution disk decodes during SwiftUI hover/orbit redraws.
+final class ThumbnailCache: @unchecked Sendable {
+    static let shared = ThumbnailCache()
+
+    private final class Entry: NSObject {
+        let image: NSImage
+        let aspectSize: CGSize
+        init(image: NSImage, aspectSize: CGSize) {
+            self.image = image
+            self.aspectSize = aspectSize
+        }
+    }
+
+    private let cache: NSCache<NSString, Entry> = {
+        let c = NSCache<NSString, Entry>()
+        c.countLimit = 48
+        c.totalCostLimit = 24 * 1024 * 1024
+        return c
+    }()
+
+    private func cacheKey(for url: URL) -> NSString {
+        let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+        return "\(url.path)|\(Int64(mtime * 1000))" as NSString
+    }
+
+    /// Reads ONLY the image header dimensions (<0.05ms, zero pixel decoding) so layout frames are instant.
+    func headerAspectSize(for url: URL) -> CGSize? {
+        if let hit = cache.object(forKey: cacheKey(for: url)) {
+            return hit.aspectSize
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? CGFloat,
+              let h = props[kCGImagePropertyPixelHeight] as? CGFloat,
+              w > 0, h > 0 else {
+            return nil
+        }
+        let orientation = (props[kCGImagePropertyOrientation] as? UInt32) ?? 1
+        let swapped = orientation >= 5 && orientation <= 8
+        return swapped ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
+    func cachedImage(for url: URL) -> (image: NSImage, aspectSize: CGSize)? {
+        guard let hit = cache.object(forKey: cacheKey(for: url)) else { return nil }
+        return (hit.image, hit.aspectSize)
+    }
+
+    func loadThumbnail(
+        for url: URL,
+        maxPixelSize: Int = 240,
+        synchronous: Bool = false,
+        completion: @escaping @MainActor (NSImage?, CGSize?) -> Void
+    ) {
+        let key = cacheKey(for: url)
+        if let hit = cache.object(forKey: key) {
+            Task { @MainActor in completion(hit.image, hit.aspectSize) }
+            return
+        }
+
+        let decode: @Sendable () -> (NSImage, CGSize)? = {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            ]
+            guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return nil
+            }
+            let aspect = CGSize(width: cgImage.width, height: cgImage.height)
+            let nsImage = NSImage(cgImage: cgImage, size: aspect)
+            return (nsImage, aspect)
+        }
+
+        if synchronous {
+            if let (img, aspect) = decode() {
+                let cost = Int(aspect.width * aspect.height * 4)
+                cache.setObject(Entry(image: img, aspectSize: aspect), forKey: key, cost: cost)
+                Task { @MainActor in completion(img, aspect) }
+            } else {
+                Task { @MainActor in completion(nil, nil) }
+            }
+            return
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let result = decode() else {
+                Task { @MainActor in completion(nil, nil) }
+                return
+            }
+            let cost = Int(result.1.width * result.1.height * 4)
+            self?.cache.setObject(Entry(image: result.0, aspectSize: result.1), forKey: key, cost: cost)
+            Task { @MainActor in completion(result.0, result.1) }
+        }
+    }
+}
+
+/// Macro-free ObservableObject loader backing OrbitMiniatureView's async downsampled thumbnail.
+@MainActor
+private final class AsyncThumbnailLoader: ObservableObject {
+    @Published var image: NSImage?
+    @Published var aspectSize: CGSize?
+    private var loadedPath: String?
+
+    func loadIfNeeded(url: URL?, isGIF: Bool) {
+        guard let url else {
+            image = nil
+            aspectSize = nil
+            loadedPath = nil
+            return
+        }
+        guard loadedPath != url.path else { return }
+        loadedPath = url.path
+
+        if isGIF && !CatPointerTracker.headless {
+            aspectSize = ThumbnailCache.shared.headerAspectSize(for: url)
+            image = nil
+            return
+        }
+        if let hit = ThumbnailCache.shared.cachedImage(for: url) {
+            image = hit.image
+            aspectSize = hit.aspectSize
+            return
+        }
+        aspectSize = ThumbnailCache.shared.headerAspectSize(for: url)
+        let targetPath = url.path
+        ThumbnailCache.shared.loadThumbnail(
+            for: url,
+            synchronous: CatPointerTracker.headless
+        ) { [weak self] img, size in
+            guard let self, self.loadedPath == targetPath else { return }
+            self.image = img
+            if let size { self.aspectSize = size }
+        }
+    }
+}
 
 /// Zero-UI orbiting miniature: the stored content itself, floating around the cat.
 /// No card frame, no toolbar, no metadata labels. Actions live in the right-click menu.
@@ -9,11 +149,17 @@ struct OrbitMiniatureView: View {
     @ObservedObject var store: VoidStore
     var hovered: Bool = false
 
+    @StateObject private var thumbLoader = AsyncThumbnailLoader()
+
     static let footprint = CGSize(width: 104, height: 94)
+
+    private var isMissingFile: Bool {
+        store.isMissingFile(for: item)
+    }
 
     var body: some View {
         NativeDragSource(
-            items: [item],
+            items: isMissingFile ? [] : [item],
             onDragCompleted: {
                 store.handleDraggedOut(itemIDs: [item.id])
             },
@@ -21,11 +167,19 @@ struct OrbitMiniatureView: View {
                 handleClick()
             },
             onDoubleClick: {
-                CardActions.openItem(item)
+                if !isMissingFile {
+                    CardActions.openItem(item)
+                }
             },
             passesThroughTopTrailingActions: hovered
         ) {
             miniature
+                .opacity(isMissingFile ? 0.56 : 1.0)
+                .overlay(alignment: .bottomLeading) {
+                    if isMissingFile {
+                        missingBadge.offset(x: -3, y: 3)
+                    }
+                }
                 .contextMenu {
                     miniatureContextMenu
                 }
@@ -56,9 +210,23 @@ struct OrbitMiniatureView: View {
         }
         .animation(.easeOut(duration: 0.14), value: hovered)
         .fixedSize()
+        .onAppear {
+            if item.kind == .image, !isMissingFile, let url = item.fileURL {
+                thumbLoader.loadIfNeeded(url: url, isGIF: VoidGIF.isGIFFile(url))
+            }
+        }
+        .onChange(of: item.filePath) { _ in
+            if item.kind == .image, !isMissingFile, let url = item.fileURL {
+                thumbLoader.loadIfNeeded(url: url, isGIF: VoidGIF.isGIFFile(url))
+            }
+        }
     }
 
     private func handleClick() {
+        if isMissingFile {
+            store.showToast(L10n.t(.fileMissing, language: store.settings.language))
+            return
+        }
         switch item.kind {
         case .text:
             if CardActions.copyPlainText(for: item) {
@@ -83,7 +251,7 @@ struct OrbitMiniatureView: View {
         }
     }
 
-    // MARK: - Image: the picture itself
+    // MARK: - Image: the picture itself (cached & downsampled off main thread)
 
     private var imageShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -91,27 +259,50 @@ struct OrbitMiniatureView: View {
 
     @ViewBuilder
     private var imageMiniature: some View {
+        let url = item.fileURL
+        let missing = isMissingFile
+        let isGIF = !missing && (url.map { VoidGIF.isGIFFile($0) } ?? false)
+        let cachedSync: (NSImage, CGSize)? = {
+            guard !missing, let url else { return nil }
+            if let hit = ThumbnailCache.shared.cachedImage(for: url) {
+                return hit
+            }
+            if CatPointerTracker.headless, let img = NSImage(contentsOf: url) {
+                return (img, img.size)
+            }
+            return nil
+        }()
+        let resolvedImage = thumbLoader.image ?? cachedSync?.0
+        let rawAspect = thumbLoader.aspectSize
+            ?? cachedSync?.1
+            ?? (url.flatMap { !missing ? ThumbnailCache.shared.headerAspectSize(for: $0) : nil })
+
         Group {
-            if let url = item.fileURL, let nsImage = NSImage(contentsOf: url) {
-                let size = fittedImageSize(nsImage.size, maxWidth: 104, maxHeight: 90)
-                Group {
-                    if !CatPointerTracker.headless && VoidGIF.isGIFFile(url) {
-                        AnimatedGIFThumbnail(url: url)
-                            .id(url)
-                    } else {
-                        Image(nsImage: nsImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                    }
-                }
+            if !missing, let url, isGIF && !CatPointerTracker.headless {
+                let size = fittedImageSize(rawAspect ?? CGSize(width: 96, height: 84), maxWidth: 104, maxHeight: 90)
+                AnimatedGIFThumbnail(url: url)
+                    .id(url)
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(imageShape)
+            } else if !missing, let nsImage = resolvedImage {
+                let size = fittedImageSize(rawAspect ?? nsImage.size, maxWidth: 104, maxHeight: 90)
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(imageShape)
+            } else if !missing, let aspect = rawAspect {
+                let size = fittedImageSize(aspect, maxWidth: 104, maxHeight: 90)
+                Color.black.opacity(0.22)
                     .frame(width: size.width, height: size.height)
                     .clipShape(imageShape)
             } else {
-                Image(systemName: "photo")
+                Image(systemName: missing ? "photo.badge.exclamationmark" : "photo")
                     .font(.system(size: 30, weight: .regular))
                     .foregroundStyle(Color.white.opacity(0.9))
                     .frame(width: 86, height: 72)
+                    .background(imageShape.fill(Color.black.opacity(0.32)))
                     .shadow(color: Color.black.opacity(0.45), radius: 2, y: 1)
             }
         }
@@ -127,7 +318,7 @@ struct OrbitMiniatureView: View {
         .contentShape(imageShape)
     }
 
-    private func fittedImageSize(_ size: NSSize, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
+    private func fittedImageSize(_ size: CGSize, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
         guard size.width > 0, size.height > 0 else {
             return CGSize(width: maxWidth, height: maxHeight)
         }
@@ -218,16 +409,16 @@ struct OrbitMiniatureView: View {
     private var fileMiniature: some View {
         VStack(spacing: 2) {
             Group {
-                if let url = item.fileURL {
+                if !isMissingFile, let url = item.fileURL {
                     Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
                 } else {
-                    Image(systemName: "doc")
+                    Image(systemName: isMissingFile ? "doc.badge.ellipsis" : "doc")
                         .resizable()
                         .scaledToFit()
-                        .foregroundStyle(Color.white.opacity(0.9))
+                        .foregroundStyle(Color.white.opacity(0.85))
                 }
             }
             .frame(width: 64, height: 64)
@@ -262,78 +453,147 @@ struct OrbitMiniatureView: View {
             .shadow(color: Color.black.opacity(0.25), radius: 1.5, y: 0.5)
     }
 
+    private var missingBadge: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .font(.system(size: 8.5, weight: .bold))
+            .foregroundStyle(Color.white)
+            .frame(width: 16, height: 16)
+            .background(Circle().fill(Color(red: 0.90, green: 0.45, blue: 0.14)))
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 0.8))
+            .shadow(color: Color.black.opacity(0.32), radius: 2, y: 1)
+            .help(L10n.t(.fileMissing, language: store.settings.language))
+    }
+
     // MARK: - Right-click menu
 
     @ViewBuilder
     private var miniatureContextMenu: some View {
-        switch item.kind {
-        case .image:
-            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
-            Button(L10n.t(.copyImage, language: store.settings.language)) {
-                if CardActions.copyImage(for: item) {
-                    store.showToast(L10n.t(.copiedImage, language: store.settings.language))
+        let lang = store.settings.language
+
+        if isMissingFile {
+            Button(L10n.t(.delete, language: lang)) {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                    store.removeItem(id: item.id)
                 }
             }
-            Button(L10n.t(.recognizeText, language: store.settings.language)) {
-                CardActions.runOfflineOCR(for: item) { result in
-                    switch result {
-                    case .success(let text):
-                        store.showToast(L10n.copiedCharacters(text.count, language: store.settings.language))
-                    case .failure(let err):
-                        if let cardError = err as? CardActionError {
-                            switch cardError {
-                            case .imageLoadFailed:
-                                store.showToast(L10n.t(.imageLoadFailed, language: store.settings.language))
-                            case .noTextRecognized:
-                                store.showToast(L10n.t(.noTextRecognized, language: store.settings.language))
-                            }
-                        } else {
-                            store.showToast(err.localizedDescription)
-                        }
+            if store.hasMissingFiles {
+                Button(L10n.t(.cleanMissing, language: lang)) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        store.removeMissingFiles()
                     }
                 }
             }
-        case .text:
-            Button(L10n.t(.copyText, language: store.settings.language)) {
-                if CardActions.copyPlainText(for: item) {
-                    store.showToast(L10n.t(.copied, language: store.settings.language))
+        } else {
+            switch item.kind {
+            case .image:
+                if let url = item.fileURL {
+                    Button(L10n.t(.quickLook, language: lang)) {
+                        QuickLookPreviewer.shared.preview(url: url)
+                    }
+                }
+                Button(L10n.t(.open, language: lang)) { CardActions.openItem(item) }
+                Button(L10n.t(.copyImage, language: lang)) {
+                    if CardActions.copyImage(for: item) {
+                        store.showToast(L10n.t(.copiedImage, language: lang))
+                    }
+                }
+                if let url = item.fileURL, !VoidGIF.isGIFFile(url) {
+                    Button(L10n.t(.compressJPEG, language: lang)) {
+                        if let res = CardActions.compressToJPEG(for: item, persistence: store.persistence) {
+                            store.showToast(
+                                L10n.compressedJPEG(
+                                    old: CardActions.formatByteSize(res.oldBytes),
+                                    new: CardActions.formatByteSize(res.newBytes),
+                                    language: lang
+                                )
+                            )
+                        } else {
+                            store.showToast(L10n.t(.imageLoadFailed, language: lang))
+                        }
+                    }
+                }
+                Button(L10n.t(.recognizeText, language: lang)) {
+                    CardActions.runOfflineOCR(for: item) { result in
+                        switch result {
+                        case .success(let text):
+                            store.showToast(L10n.copiedCharacters(text.count, language: lang))
+                        case .failure(let err):
+                            if let cardError = err as? CardActionError {
+                                switch cardError {
+                                case .imageLoadFailed:
+                                    store.showToast(L10n.t(.imageLoadFailed, language: lang))
+                                case .noTextRecognized:
+                                    store.showToast(L10n.t(.noTextRecognized, language: lang))
+                                }
+                            } else {
+                                store.showToast(err.localizedDescription)
+                            }
+                        }
+                    }
+                }
+                if let url = item.fileURL {
+                    Button(L10n.t(.revealInFinder, language: lang)) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+            case .text:
+                Button(L10n.t(.copyText, language: lang)) {
+                    if CardActions.copyPlainText(for: item) {
+                        store.showToast(L10n.t(.copied, language: lang))
+                    }
+                }
+            case .url:
+                Button(L10n.t(.open, language: lang)) { CardActions.openItem(item) }
+                Button(L10n.t(.copyText, language: lang)) {
+                    if CardActions.copyPlainText(for: item) {
+                        store.showToast(L10n.t(.copiedLink, language: lang))
+                    }
+                }
+            case .file:
+                if let url = item.fileURL {
+                    Button(L10n.t(.quickLook, language: lang)) {
+                        QuickLookPreviewer.shared.preview(url: url)
+                    }
+                }
+                Button(L10n.t(.open, language: lang)) { CardActions.openItem(item) }
+                if let url = item.fileURL {
+                    Button(L10n.t(.revealInFinder, language: lang)) {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
                 }
             }
-        case .url:
-            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
-            Button(L10n.t(.copyText, language: store.settings.language)) {
-                if CardActions.copyPlainText(for: item) {
-                    store.showToast(L10n.t(.copiedLink, language: store.settings.language))
+
+            Divider()
+
+            Button(item.isPinned ? L10n.t(.unpin, language: lang) : L10n.t(.pin, language: lang)) {
+                store.togglePin(id: item.id)
+            }
+            Button(L10n.t(.delete, language: lang)) {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                    store.removeItem(id: item.id)
                 }
             }
-        case .file:
-            Button(L10n.t(.open, language: store.settings.language)) { CardActions.openItem(item) }
+            if store.hasMissingFiles {
+                Button(L10n.t(.cleanMissing, language: lang)) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        store.removeMissingFiles()
+                    }
+                }
+            }
         }
 
         Divider()
 
-        Button(item.isPinned ? L10n.t(.unpin, language: store.settings.language) : L10n.t(.pin, language: store.settings.language)) {
-            store.togglePin(id: item.id)
-        }
-        Button(L10n.t(.delete, language: store.settings.language)) {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                store.removeItem(id: item.id)
-            }
-        }
-
-        Divider()
-
-        Button(L10n.t(.swallowClipboard, language: store.settings.language)) {
+        Button(L10n.t(.swallowClipboard, language: lang)) {
             store.swallowClipboard()
         }
         if !store.items.isEmpty {
-            Button(L10n.t(.clearVoid, language: store.settings.language)) {
+            Button(L10n.t(.clearVoid, language: lang)) {
                 store.clearVoid()
             }
         }
     }
 }
-
 
 /// Native animated thumbnail for stored GIF files.
 private struct AnimatedGIFThumbnail: NSViewRepresentable {

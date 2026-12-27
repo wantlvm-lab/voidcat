@@ -63,7 +63,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 690),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 750),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -74,7 +74,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: launchModel))
         hosting.sizingOptions = []
         window.contentView = hosting
-        window.setContentSize(NSSize(width: 540, height: 690))
+        window.setContentSize(NSSize(width: 540, height: 750))
         return window
     }
 
@@ -159,6 +159,13 @@ struct SettingsView: View {
                 }
 
                 Toggle(isOn: Binding(
+                    get: { store.settings.globalHotKeysEnabled },
+                    set: { store.setGlobalHotKeysEnabled($0) }
+                )) {
+                    labeled(t(.globalHotKeys), detail: t(.globalHotKeysDetail))
+                }
+
+                Toggle(isOn: Binding(
                     get: { launchModel.isEnabled },
                     set: { newValue in
                         launchModel.setEnabled(newValue) {
@@ -200,7 +207,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .environment(\.layoutDirection, L10n.isRightToLeft(language) ? .rightToLeft : .leftToRight)
-        .frame(minWidth: 540, minHeight: 690)
+        .frame(minWidth: 540, minHeight: 750)
     }
 
     private func styleCard(_ style: VoidCatStyle) -> some View {

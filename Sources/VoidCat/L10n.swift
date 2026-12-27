@@ -63,6 +63,16 @@ enum L10nKey: String, CaseIterable {
     case catStyle
     case catClassicBlack
     case catOrangeTabby
+    case dragAllShort
+    case dragAllHelp
+    case quickLook
+    case revealInFinder
+    case compressJPEG
+    case fileMissing
+    case cleanMissing
+    case globalHotKeys
+    case globalHotKeysDetail
+    case movedToTop
 }
 
 enum L10n {
@@ -143,6 +153,23 @@ enum L10n {
 
     static func versionLine(version: String, build: String, language: VoidLanguage) -> String {
         "\(t(.version, language: language)) \(version) (\(build))"
+    }
+
+    static func compressedJPEG(old: String, new: String, language: VoidLanguage) -> String {
+        switch resolved(language) {
+        case .zhHans: return "已压缩 JPEG（\(old) → \(new)）"
+        case .zhHant: return "已壓縮 JPEG（\(old) → \(new)）"
+        case .ja: return "JPEG圧縮コピー済（\(old) → \(new)）"
+        case .ko: return "JPEG 압축 복사됨 (\(old) → \(new))"
+        case .es: return "JPEG copiado (\(old) → \(new))"
+        case .fr: return "JPEG copié (\(old) → \(new))"
+        case .de: return "JPEG kopiert (\(old) → \(new))"
+        case .pt: return "JPEG copiado (\(old) → \(new))"
+        case .ru: return "JPEG скопирован (\(old) → \(new))"
+        case .it: return "JPEG copiato (\(old) → \(new))"
+        case .ar: return "تم نسخ JPEG (\(old) ← \(new))"
+        default: return "Copied JPEG (\(old) → \(new))"
+        }
     }
 
     static func languagePickerTitle(_ language: VoidLanguage, uiLanguage: VoidLanguage) -> String {
@@ -234,6 +261,16 @@ enum L10n {
             .catStyle: "猫咪风格",
             .catClassicBlack: "经典黑猫",
             .catOrangeTabby: "暖橘条纹猫",
+            .dragAllShort: "拖出全部",
+            .dragAllHelp: "按住拖出次元袋里的全部内容",
+            .quickLook: "快速预览",
+            .revealInFinder: "在访达中显示",
+            .compressJPEG: "压缩为 JPEG 并复制",
+            .fileMissing: "原文件已移动或删除",
+            .cleanMissing: "清理全部失效项",
+            .globalHotKeys: "全局快捷键",
+            .globalHotKeysDetail: "⌥⇧Space 展开/收起次元袋 · ⌥⇧V 一键吞入剪贴板。",
+            .movedToTop: "已在次元袋中，已置顶",
         ],
         .zhHant: [
             .openShelf: "打開次元袋",
@@ -295,6 +332,16 @@ enum L10n {
             .catStyle: "貓咪風格",
             .catClassicBlack: "經典黑貓",
             .catOrangeTabby: "暖橘條紋貓",
+            .dragAllShort: "拖出全部",
+            .dragAllHelp: "按住拖出次元袋裡的全部內容",
+            .quickLook: "快速預覽",
+            .revealInFinder: "在 Finder 中顯示",
+            .compressJPEG: "壓縮為 JPEG 並拷貝",
+            .fileMissing: "原檔案已移動或刪除",
+            .cleanMissing: "清理全部失效項",
+            .globalHotKeys: "全域快捷鍵",
+            .globalHotKeysDetail: "⌥⇧Space 展開/收起次元袋 · ⌥⇧V 一鍵吞入剪貼簿。",
+            .movedToTop: "已在次元袋中，已置頂",
         ],
         .en: [
             .openShelf: "Open Void Pocket",
@@ -356,6 +403,16 @@ enum L10n {
             .catStyle: "Cat Style",
             .catClassicBlack: "Classic Black Cat",
             .catOrangeTabby: "Orange Tabby",
+            .dragAllShort: "Drag All",
+            .dragAllHelp: "Hold and drag out all stored items at once",
+            .quickLook: "Quick Look",
+            .revealInFinder: "Show in Finder",
+            .compressJPEG: "Compress to JPEG & Copy",
+            .fileMissing: "Original file moved or deleted",
+            .cleanMissing: "Remove Missing Items",
+            .globalHotKeys: "Global Shortcuts",
+            .globalHotKeysDetail: "⌥⇧Space toggles the pocket · ⌥⇧V swallows the clipboard.",
+            .movedToTop: "Already in pocket, moved to top",
         ],
         .ja: [
             .openShelf: "次元袋を開く",
@@ -417,6 +474,16 @@ enum L10n {
             .catStyle: "猫のスタイル",
             .catClassicBlack: "クラシック黒猫",
             .catOrangeTabby: "茶トラ猫",
+            .dragAllShort: "すべてドラッグ",
+            .dragAllHelp: "長押しして保存中の項目をまとめてドラッグ",
+            .quickLook: "クイックルック",
+            .revealInFinder: "Finderで表示",
+            .compressJPEG: "JPEG圧縮してコピー",
+            .fileMissing: "元のファイルが移動または削除されました",
+            .cleanMissing: "見つからない項目を削除",
+            .globalHotKeys: "グローバルショートカット",
+            .globalHotKeysDetail: "⌥⇧Space で次元袋を開閉 · ⌥⇧V でクリップボードを飲み込みます。",
+            .movedToTop: "すでに保存済みのため先頭に移動しました",
         ],
         .ko: [
             .openShelf: "차원 주머니 열기",
@@ -478,6 +545,16 @@ enum L10n {
             .catStyle: "고양이 스타일",
             .catClassicBlack: "클래식 검은 고양이",
             .catOrangeTabby: "치즈 태비 고양이",
+            .dragAllShort: "모두 드래그",
+            .dragAllHelp: "누른 채 저장된 모든 항목을 한 번에 드래그",
+            .quickLook: "훑어보기",
+            .revealInFinder: "Finder에서 보기",
+            .compressJPEG: "JPEG로 압축 후 복사",
+            .fileMissing: "원본 파일이 이동되거나 삭제됨",
+            .cleanMissing: "유실된 항목 정리",
+            .globalHotKeys: "전역 단축키",
+            .globalHotKeysDetail: "⌥⇧Space로 주머니 열기/접기 · ⌥⇧V로 클립보드 삼키기.",
+            .movedToTop: "이미 보관 중이라 맨 앞으로 이동됨",
         ],
         .es: [
             .openShelf: "Abrir la bolsa del vacío",
@@ -539,6 +616,16 @@ enum L10n {
             .catStyle: "Estilo del gato",
             .catClassicBlack: "Gato negro clásico",
             .catOrangeTabby: "Atigrado naranja",
+            .dragAllShort: "Arrastrar todo",
+            .dragAllHelp: "Mantén para arrastrar todos los elementos a la vez",
+            .quickLook: "Vista rápida",
+            .revealInFinder: "Mostrar en el Finder",
+            .compressJPEG: "Comprimir a JPEG y copiar",
+            .fileMissing: "El archivo original se movió o eliminó",
+            .cleanMissing: "Limpiar elementos perdidos",
+            .globalHotKeys: "Atajos globales",
+            .globalHotKeysDetail: "⌥⇧Space abre/cierra la bolsa · ⌥⇧V traga el portapapeles.",
+            .movedToTop: "Ya estaba guardado, movido al inicio",
         ],
         .fr: [
             .openShelf: "Ouvrir la poche du vide",
@@ -600,6 +687,16 @@ enum L10n {
             .catStyle: "Style du chat",
             .catClassicBlack: "Chat noir classique",
             .catOrangeTabby: "Roux tigré",
+            .dragAllShort: "Tout glisser",
+            .dragAllHelp: "Maintenez pour glisser tous les éléments en une fois",
+            .quickLook: "Coup d’œil",
+            .revealInFinder: "Afficher dans le Finder",
+            .compressJPEG: "Compresser en JPEG et copier",
+            .fileMissing: "Fichier d’origine déplacé ou supprimé",
+            .cleanMissing: "Supprimer les éléments manquants",
+            .globalHotKeys: "Raccourcis globaux",
+            .globalHotKeysDetail: "⌥⇧Space ouvre/ferme la poche · ⌥⇧V avale le presse-papiers.",
+            .movedToTop: "Déjà dans la poche, placé en tête",
         ],
         .de: [
             .openShelf: "Dimensionstasche öffnen",
@@ -661,6 +758,16 @@ enum L10n {
             .catStyle: "Katzenstil",
             .catClassicBlack: "Klassische Schwarzkatze",
             .catOrangeTabby: "Rote Tigerkatze",
+            .dragAllShort: "Alle ziehen",
+            .dragAllHelp: "Gedrückt halten, um alle Objekte zusammen herauszuziehen",
+            .quickLook: "Übersicht",
+            .revealInFinder: "Im Finder zeigen",
+            .compressJPEG: "Als JPEG komprimieren & kopieren",
+            .fileMissing: "Originaldatei verschoben oder gelöscht",
+            .cleanMissing: "Fehlende Objekte entfernen",
+            .globalHotKeys: "Globale Kurzbefehle",
+            .globalHotKeysDetail: "⌥⇧Leertaste öffnet/schließt die Tasche · ⌥⇧V verschluckt die Zwischenablage.",
+            .movedToTop: "Bereits enthalten, nach oben geschoben",
         ],
         .pt: [
             .openShelf: "Abrir a bolsa do vazio",
@@ -722,6 +829,16 @@ enum L10n {
             .catStyle: "Estilo do gato",
             .catClassicBlack: "Gato preto clássico",
             .catOrangeTabby: "Laranja rajado",
+            .dragAllShort: "Arrastar tudo",
+            .dragAllHelp: "Segure para arrastar todos os itens de uma vez",
+            .quickLook: "Visualização Rápida",
+            .revealInFinder: "Mostrar no Finder",
+            .compressJPEG: "Comprimir para JPEG e copiar",
+            .fileMissing: "Arquivo original movido ou excluído",
+            .cleanMissing: "Remover itens ausentes",
+            .globalHotKeys: "Atalhos globais",
+            .globalHotKeysDetail: "⌥⇧Space abre/fecha a bolsa · ⌥⇧V engole a área de transferência.",
+            .movedToTop: "Já está na bolsa, movido para o topo",
         ],
         .ru: [
             .openShelf: "Открыть карман пустоты",
@@ -783,6 +900,16 @@ enum L10n {
             .catStyle: "Стиль кота",
             .catClassicBlack: "Классический чёрный",
             .catOrangeTabby: "Рыжий полосатый",
+            .dragAllShort: "Вытащить всё",
+            .dragAllHelp: "Удерживайте, чтобы перетащить все элементы сразу",
+            .quickLook: "Быстрый просмотр",
+            .revealInFinder: "Показать в Finder",
+            .compressJPEG: "Сжать в JPEG и скопировать",
+            .fileMissing: "Исходный файл перемещён или удалён",
+            .cleanMissing: "Удалить недоступные",
+            .globalHotKeys: "Глобальные клавиши",
+            .globalHotKeysDetail: "⌥⇧Space — открыть/свернуть карман · ⌥⇧V — проглотить буфер.",
+            .movedToTop: "Уже в кармане, перемещено в начало",
         ],
         .it: [
             .openShelf: "Apri la sacca del vuoto",
@@ -844,6 +971,16 @@ enum L10n {
             .catStyle: "Stile del gatto",
             .catClassicBlack: "Gatto nero classico",
             .catOrangeTabby: "Rosso tigrato",
+            .dragAllShort: "Trascina tutto",
+            .dragAllHelp: "Tieni premuto per trascinare fuori tutti gli elementi insieme",
+            .quickLook: "Visualizzazione rapida",
+            .revealInFinder: "Mostra nel Finder",
+            .compressJPEG: "Comprimi in JPEG e copia",
+            .fileMissing: "File originale spostato o eliminato",
+            .cleanMissing: "Rimuovi elementi mancanti",
+            .globalHotKeys: "Abbreviazioni globali",
+            .globalHotKeysDetail: "⌥⇧Spazio apre/chiude la sacca · ⌥⇧V inghiotte gli appunti.",
+            .movedToTop: "Già presente, spostato in cima",
         ],
         .ar: [
             .openShelf: "فتح جيب الفراغ",
@@ -905,6 +1042,16 @@ enum L10n {
             .catStyle: "نمط القطة",
             .catClassicBlack: "قطة سوداء كلاسيكية",
             .catOrangeTabby: "قطة برتقالية مخططة",
+            .dragAllShort: "سحب الكل",
+            .dragAllHelp: "اضغط مطولًا لسحب كل العناصر المحفوظة دفعة واحدة",
+            .quickLook: "معاينة سريعة",
+            .revealInFinder: "إظهار في Finder",
+            .compressJPEG: "ضغط إلى JPEG ونسخه",
+            .fileMissing: "تم نقل الملف الأصلي أو حذفه",
+            .cleanMissing: "إزالة العناصر المفقودة",
+            .globalHotKeys: "اختصارات عامة",
+            .globalHotKeysDetail: "⌥⇧Space لفتح/طي الجيب · ⌥⇧V لابتلاع الحافظة.",
+            .movedToTop: "موجود بالفعل، تم نقله للأعلى",
         ],
     ]
 }

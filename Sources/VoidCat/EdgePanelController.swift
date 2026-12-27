@@ -476,14 +476,15 @@ final class EdgePanelController {
     private let closeAnimationDuration: TimeInterval = 0.46
     private let outsideClickMonitor = GlobalEventMonitorBox()
     private let scrollMonitor = GlobalEventMonitorBox()
+    private let keyMonitor = GlobalEventMonitorBox()
     /// Accumulated scroll delta for the orbit carousel (trackpads send many small deltas).
     private var scrollAccumulator: CGFloat = 0
     /// Item count used for the current expanded width (kept in sync from the emitted publisher values).
     private var layoutItemCount: Int = 0
-    /// Stacked deck (default) vs horizontal spread; drives the expanded panel width.
-    private var layoutStacked: Bool = true
     private var lastAppliedWidth: CGFloat = 0
     private var lastAppliedHeight: CGFloat = 0
+    /// Tracks whichever display the cat is currently docked on (supports seamless multi-monitor dragging!).
+    private var currentDockScreen: NSScreen?
 
     private let compactWidth: CGFloat = EdgeShelfRootView.compactPanelWidth
     private let compactHeight: CGFloat = EdgeShelfRootView.compactPanelHeight
@@ -571,10 +572,11 @@ final class EdgePanelController {
 
         panel.contentView = container
         layoutItemCount = store.items.count
-        layoutStacked = store.isShelfStacked
+        currentDockScreen = NSScreen.main ?? NSScreen.screens.first
         observeStore()
         installOutsideClickMonitor()
         installScrollMonitor()
+        installQuickLookKeyMonitor()
         frameIsExpanded = store.isShelfOpen
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
         installPointerTracking()
@@ -604,7 +606,8 @@ final class EdgePanelController {
             return true
         }
         let geo = CatPointerTracker.geometry(panelSize: size)
-        if geo.containsCat(point, pawReach: CatPointerTracker.currentPose.pawReach) {
+        let pose = CatPointerTracker.currentPose
+        if geo.containsCat(point, pawReach: pose.pawReach, pawAimY: pose.pawAimY, pawSwatArc: pose.pawSwatArc) {
             return true
         }
         guard store.isShelfOpen, !store.items.isEmpty else { return false }
@@ -617,8 +620,8 @@ final class EdgePanelController {
             let rect = CGRect(x: c.x - 74, y: c.y - 72, width: 154, height: 144)
             if rect.contains(point) { return true }
         }
-        let pill = CGPoint(x: center.x + (isRight ? 46 : -46), y: center.y + 96)
-        return CGRect(x: pill.x - 85, y: pill.y - 18, width: 170, height: 36).contains(point)
+        let pill = CGPoint(x: center.x + (isRight ? 32 : -32), y: center.y + 104)
+        return CGRect(x: pill.x - 95, y: pill.y - 34, width: 190, height: 74).contains(point)
     }
 
     private func updatePointerPassthrough() {
@@ -646,8 +649,8 @@ final class EdgePanelController {
 
     /// Expanded width hugs the actual number of cards, so 0–2 items never leave a huge invisible
     /// click-blocking strip of transparent panel next to the cat.
-    static func expandedWidth(for itemCount: Int, stacked: Bool = true) -> CGFloat {
-        EdgeShelfRootView.expandedPanelWidth(for: itemCount, stacked: stacked)
+    static func expandedWidth(for itemCount: Int) -> CGFloat {
+        EdgeShelfRootView.expandedPanelWidth(for: itemCount)
     }
 
     private var currentExpandedWidth: CGFloat {
@@ -719,6 +722,26 @@ final class EdgePanelController {
         )
     }
 
+    private func installQuickLookKeyMonitor() {
+        keyMonitor.token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let isPlainSpace = event.keyCode == 49
+                && event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            guard isPlainSpace else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self,
+                      self.store.isShelfOpen,
+                      let item = CatPointerTracker.hoveredOrbitItem,
+                      !self.store.isMissingFile(for: item),
+                      let url = item.fileURL else {
+                    return false
+                }
+                QuickLookPreviewer.shared.togglePreview(url: url)
+                return true
+            }
+            return handled ? nil : event
+        }
+    }
+
     var isHidden: Bool {
         !panel.isVisible
     }
@@ -755,17 +778,15 @@ final class EdgePanelController {
     private func observeStore() {
         // CRITICAL: @Published emits during willSet; always use the emitted values
         // rather than re-reading store.isShelfOpen / store.settings.edgeSide inside sink.
-        Publishers.CombineLatest4(
+        Publishers.CombineLatest3(
             store.$isShelfOpen.removeDuplicates(),
             store.$settings.map(\.edgeSide).removeDuplicates(),
-            store.$items.map(\.count).removeDuplicates(),
-            store.$isShelfStacked.removeDuplicates()
+            store.$items.map(\.count).removeDuplicates()
         )
         .receive(on: DispatchQueue.main)
-        .sink { [weak self] isOpen, edgeSide, itemCount, stacked in
+        .sink { [weak self] isOpen, edgeSide, itemCount in
             guard let self else { return }
             self.layoutItemCount = itemCount
-            self.layoutStacked = stacked
             self.updatePanelLayout(isShelfOpen: isOpen, edgeSide: edgeSide)
         }
         .store(in: &cancellables)
@@ -774,13 +795,41 @@ final class EdgePanelController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                if let docked = self.currentDockScreen, !NSScreen.screens.contains(docked) {
+                    self.currentDockScreen = NSScreen.main ?? NSScreen.screens.first
+                }
                 self.layoutPanel(expanded: self.frameIsExpanded, edgeSide: self.store.settings.edgeSide)
             }
             .store(in: &cancellables)
     }
 
     private var activeScreen: NSScreen? {
-        panel.screen ?? NSScreen.main ?? NSScreen.screens.first
+        if let docked = currentDockScreen, NSScreen.screens.contains(docked) {
+            return docked
+        }
+        return panel.screen ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    private func screenContaining(_ point: NSPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
+    /// Returns true if another display touches `side` of `screen` so dragging across multi-monitor
+    /// boundaries isn't blocked by an internal screen edge!
+    private func hasAdjacentScreen(on side: VoidEdgeSide, of screen: NSScreen) -> Bool {
+        let f = screen.frame
+        for other in NSScreen.screens where other !== screen {
+            let of = other.frame
+            let verticalOverlap = min(f.maxY, of.maxY) - max(f.minY, of.minY)
+            guard verticalOverlap > 40 else { continue }
+            switch side {
+            case .left:
+                if abs(of.maxX - f.minX) <= 6 { return true }
+            case .right:
+                if abs(of.minX - f.maxX) <= 6 { return true }
+            }
+        }
+        return false
     }
 
     /// Open/close sequencing:
@@ -980,16 +1029,24 @@ final class EdgePanelController {
     }
 
     private func moveFreely(delta: CGSize) {
-        guard let screen = activeScreen else { return }
+        let mouse = NSEvent.mouseLocation
+        let targetScreen = dragSessionActive
+            ? (screenContaining(mouse) ?? currentDockScreen ?? activeScreen)
+            : (activeScreen ?? screenContaining(mouse))
+        guard let screen = targetScreen else { return }
+        if dragSessionActive {
+            currentDockScreen = screen
+        }
         let visible = screen.visibleFrame
         carryReleaseWork?.cancel()
         carryReleaseWork = nil
         cancelFreeFall(restoreAlpha: true)
 
         if !dragSessionActive {
+            currentDockScreen = screen
             beginUnifiedDrag(in: visible)
         }
-        updateUnifiedDrag(in: visible)
+        updateUnifiedDrag(in: visible, screen: screen)
     }
 
     private func beginUnifiedDrag(in visible: NSRect) {
@@ -1049,7 +1106,7 @@ final class EdgePanelController {
         CatPointerTracker.panelFrame = panel.frame
     }
 
-    private func updateUnifiedDrag(in visible: NSRect) {
+    private func updateUnifiedDrag(in visible: NSRect, screen: NSScreen) {
         let mouse = NSEvent.mouseLocation
         let now = Date().timeIntervalSinceReferenceDate
         if let last = lastCarryMouse {
@@ -1082,29 +1139,37 @@ final class EdgePanelController {
         var desiredX = mouse.x - grabOffsetX * offsetKeep
         var desiredY = mouse.y - grabOffsetY * offsetKeep
 
-        // Only turn around once deliberately carried close to the opposite screen bezel
+        // Only turn around once deliberately carried close to an OUTER screen bezel
         // (~225pt from the opposite edge, just outside the 210pt panel clamp so scruff stays centered
-        // at x = 210 with 0.0pt drift, leaving the vast middle ~70% of the screen flip-free for shaking/dragging!).
+        // at x = 210 with 0.0pt drift, leaving the vast middle ~70% of the screen flip-free for shaking/dragging
+        // and allowing smooth multi-monitor crossings over internal display seams!).
+        let hasLeftNeighbor = hasAdjacentScreen(on: .left, of: screen)
+        let hasRightNeighbor = hasAdjacentScreen(on: .right, of: screen)
         let flipMargin = min(225.0, visible.width * 0.22)
         if hasReachedFullCarry || carryT > 0.65 {
-            if currentCarrySide == .left && desiredX > visible.maxX - flipMargin {
+            if currentCarrySide == .left && !hasRightNeighbor && desiredX > visible.maxX - flipMargin {
                 currentCarrySide = .right
                 hasCrossedMidDuringDrag = true
                 CatPointerTracker.carryFacingSide = .right
-            } else if currentCarrySide == .right && desiredX < visible.minX + flipMargin {
+            } else if currentCarrySide == .right && !hasLeftNeighbor && desiredX < visible.minX + flipMargin {
                 currentCarrySide = .left
                 hasCrossedMidDuringDrag = true
                 CatPointerTracker.carryFacingSide = .left
             }
         }
 
-        // Once crossed to the opposite half, approaching the new bezel symmetrically eases carry 1 → 0
+        // Once crossed to the opposite outer bezel, approaching that bezel symmetrically eases carry 1 → 0
         // so the cat begins tilting horizontal and tucking behind the opposite edge as you bring it home!
         if hasCrossedMidDuringDrag {
-            let distToCurrentEdge: CGFloat = currentCarrySide == .right
-                ? max(0, visible.maxX - desiredX)
-                : max(0, desiredX - visible.minX)
-            carryT = min(1.0, max(0.0, Double((distToCurrentEdge - dragDockedScruffInset - 8.0) / 112.0)))
+            let currentEdgeIsOuter = currentCarrySide == .right ? !hasRightNeighbor : !hasLeftNeighbor
+            if currentEdgeIsOuter {
+                let distToCurrentEdge: CGFloat = currentCarrySide == .right
+                    ? max(0, visible.maxX - desiredX)
+                    : max(0, desiredX - visible.minX)
+                carryT = min(1.0, max(0.0, Double((distToCurrentEdge - dragDockedScruffInset - 8.0) / 112.0)))
+            } else {
+                carryT = 1.0
+            }
         }
         dragMaxCarry = max(dragMaxCarry, carryT)
         CatPointerTracker.carryTarget = carryT
@@ -1120,20 +1185,19 @@ final class EdgePanelController {
             }
         }
 
-        // Never push the cat deeper behind either bezel than its docked rest position.
+        // Never push the cat deeper behind an OUTER bezel than its docked rest position,
+        // while allowing seamless crossing over internal multi-monitor boundaries!
         if !hasCrossedMidDuringDrag {
             if dragStartEdge == .right {
-                desiredX = min(desiredX, dragStartScruffScreen.x)
-                desiredX = max(desiredX, visible.minX + dragDockedScruffInset)
+                if !hasRightNeighbor { desiredX = min(desiredX, dragStartScruffScreen.x) }
+                if !hasLeftNeighbor { desiredX = max(desiredX, visible.minX + dragDockedScruffInset) }
             } else {
-                desiredX = max(desiredX, dragStartScruffScreen.x)
-                desiredX = min(desiredX, visible.maxX - dragDockedScruffInset)
+                if !hasLeftNeighbor { desiredX = max(desiredX, dragStartScruffScreen.x) }
+                if !hasRightNeighbor { desiredX = min(desiredX, visible.maxX - dragDockedScruffInset) }
             }
         } else {
-            desiredX = min(
-                max(desiredX, visible.minX + dragDockedScruffInset),
-                visible.maxX - dragDockedScruffInset
-            )
+            if !hasLeftNeighbor { desiredX = max(desiredX, visible.minX + dragDockedScruffInset) }
+            if !hasRightNeighbor { desiredX = min(desiredX, visible.maxX - dragDockedScruffInset) }
         }
 
         let anchorHalf = max(expandedHeight, compactHeight) / 2.0
@@ -1148,11 +1212,11 @@ final class EdgePanelController {
         let panelH = VoidCatCarryLayout.panelHeight
         let centerScruffX = VoidCatCarryLayout.scruff.x
 
-        // Symmetric panel clamping against BOTH left and right bezels:
-        // keeps the panel flush against whichever bezel the cat approaches so hind limbs clip cleanly at the bezel,
-        // and centers the scruff at x = 210 in open desktop air so mid-air turnaround has 0.0pt drift.
-        let maxPanelX = max(visible.minX, visible.maxX - panelW)
-        let panelX = min(max(desiredX - centerScruffX, visible.minX), maxPanelX)
+        // Symmetric panel clamping against OUTER bezels; across internal multi-monitor seams,
+        // let the panel glide freely centered on the scruff so the cat passes cleanly into the next display!
+        let minPanelX = hasLeftNeighbor ? -CGFloat.greatestFiniteMagnitude : visible.minX
+        let maxPanelX = hasRightNeighbor ? CGFloat.greatestFiniteMagnitude : max(visible.minX, visible.maxX - panelW)
+        let panelX = min(max(desiredX - centerScruffX, minPanelX), maxPanelX)
         let visualScruffXInPanel = desiredX - panelX
         let canvasScruffX = currentCarrySide == .left
             ? (panelW - visualScruffXInPanel)
@@ -1173,13 +1237,15 @@ final class EdgePanelController {
     }
 
     private func finishUnifiedDragAndSnap() {
-        guard let screen = activeScreen else {
+        let releaseScreen = screenContaining(NSEvent.mouseLocation) ?? currentDockScreen ?? activeScreen
+        guard let screen = releaseScreen else {
             dragSessionActive = false
             CatPointerTracker.carryActive = false
             CatPointerTracker.carryTarget = 0
             store.isCarried = false
             return
         }
+        currentDockScreen = screen
         let visible = screen.visibleFrame
         let releaseVelY = CatPointerTracker.carryVelocityY
         dragSessionActive = false
@@ -1317,6 +1383,9 @@ final class EdgePanelController {
         CatPointerTracker.freeFallProgress = 0
         CatPointerTracker.carryTarget = 1.0
         panel.ignoresMouseEvents = true
+        if store.settings.soundEnabled {
+            SoundSynthesizer.shared.playFall()
+        }
 
         // Crisp initial drop velocity: tiny comedic apex if flicked up, immediate drop if let go still/down.
         freeFallVelocityY = initialVelocityY > 90
