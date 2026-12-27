@@ -23,6 +23,14 @@ private final class EdgeDropContainerView: NSView {
     var acceptsPoint: ((CGPoint) -> Bool)?
     var capturesPointer: ((CGPoint) -> Bool)?
     var geometry: (() -> VoidCatInteractionGeometry)?
+    weak var contentHostView: NSView?
+
+    override func layout() {
+        super.layout()
+        if let host = contentHostView, host.frame != bounds {
+            host.frame = bounds
+        }
+    }
 
     private struct SavedItem {
         var frame: NSRect
@@ -504,6 +512,7 @@ final class EdgePanelController {
         hostingView.frame = container.bounds
         hostingView.autoresizingMask = [.width, .height]
         container.addSubview(hostingView)
+        container.contentHostView = hostingView
         self.hostingView = hostingView
 
         container.onDragEntered = { [weak store] in
@@ -743,6 +752,10 @@ final class EdgePanelController {
         if isShelfOpen {
             pendingShrink?.cancel()
             pendingShrink = nil
+            // If user opened the shelf right during re-emergence, ensure the panel is visible & unhidden.
+            if CatPointerTracker.holdEdgeHidden {
+                cancelFreeFall(restoreAlpha: true)
+            }
             frameIsExpanded = true
             layoutPanel(expanded: true, edgeSide: edgeSide)
         } else if frameIsExpanded {
@@ -765,8 +778,25 @@ final class EdgePanelController {
         }
     }
 
-    private func layoutPanel(expanded: Bool, edgeSide: VoidEdgeSide) {
-        guard let screen = activeScreen else { return }
+    /// Atomically sets the panel frame AND synchronizes `dropContainer` / `hostingView` BEFORE displaying,
+    /// eliminating any 1-frame or persistent clipping where NSHostingView lags at an older smaller size.
+    private func applyPanelFrame(_ targetFrame: NSRect, display: Bool = true) {
+        panel.setFrame(targetFrame, display: false)
+        let localBounds = NSRect(origin: .zero, size: targetFrame.size)
+        if dropContainer.frame != localBounds {
+            dropContainer.frame = localBounds
+        }
+        if hostingView.frame != dropContainer.bounds {
+            hostingView.frame = dropContainer.bounds
+        }
+        hostingView.layoutSubtreeIfNeeded()
+        if display {
+            panel.displayIfNeeded()
+        }
+    }
+
+    private func layoutPanel(expanded: Bool, edgeSide: VoidEdgeSide, on explicitScreen: NSScreen? = nil) {
+        guard let screen = explicitScreen ?? activeScreen else { return }
         if CatPointerTracker.carryActive || store.isCarried { return }
         let visible = screen.visibleFrame
         let targetWidth = expanded ? currentExpandedWidth : compactWidth
@@ -800,6 +830,7 @@ final class EdgePanelController {
             && lastAppliedWidth > compactWidth + 1
             && (abs(lastAppliedWidth - targetWidth) > 0.5 || abs(lastAppliedHeight - targetHeight) > 0.5)
             && panel.isVisible
+            && panel.alphaValue > 0.01
         lastAppliedWidth = targetWidth
         lastAppliedHeight = targetHeight
         if resizeWhileOpen {
@@ -811,15 +842,15 @@ final class EdgePanelController {
                 panel.animator().setFrame(targetFrame, display: true)
             } completionHandler: { [weak self] in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, !CatPointerTracker.carryActive, !self.store.isCarried else { return }
                     self.hostingView.frame = self.dropContainer.bounds
+                    self.hostingView.layoutSubtreeIfNeeded()
                     CatPointerTracker.panelFrame = self.panel.frame
                 }
             }
             return
         }
-        panel.setFrame(targetFrame, display: true)
-        hostingView.frame = dropContainer.bounds
+        applyPanelFrame(targetFrame, display: true)
         CatPointerTracker.panelFrame = panel.frame
         CatPointerTracker.edgeSide = edgeSide
     }
@@ -852,16 +883,21 @@ final class EdgePanelController {
     private var freeFallReemergeWork: DispatchWorkItem?
     private var freeFallVelocityY: CGFloat = 0
     private var freeFallLastTick: TimeInterval = 0
+    private var freeFallScreen: NSScreen?
+    /// Monotonic token invalidated on every new drag, drop, or cancel so stale animation completions never collide.
+    private var dragAnimationToken: Int = 0
 
     /// Horizontal distance from either left/right screen bezel within which releasing triggers
     /// the smooth edge-snap return; releasing further out in open desktop air drops the cat vertically!
     private static let edgeSnapThreshold: CGFloat = 160.0
 
     private func cancelFreeFall(restoreAlpha: Bool = true) {
+        dragAnimationToken += 1
         freeFallTimer?.invalidate()
         freeFallTimer = nil
         freeFallReemergeWork?.cancel()
         freeFallReemergeWork = nil
+        freeFallScreen = nil
         CatPointerTracker.isFreeFalling = false
         CatPointerTracker.freeFallProgress = 0
         CatPointerTracker.holdEdgeHidden = false
@@ -928,8 +964,7 @@ final class EdgePanelController {
         if !store.isCarried { store.isCarried = true }
 
         let frame = NSRect(x: panelX, y: panelY, width: panelW, height: panelH)
-        panel.setFrame(frame, display: true)
-        hostingView.frame = dropContainer.bounds
+        applyPanelFrame(frame, display: true)
         CatPointerTracker.panelFrame = panel.frame
     }
 
@@ -955,6 +990,17 @@ final class EdgePanelController {
         let carryT = min(1.0, max(0.0, Double((pullDeltaX - 10.0) / 112.0)))
         dragMaxCarry = max(dragMaxCarry, carryT)
         CatPointerTracker.carryTarget = carryT
+
+        // Once the cat is actually pulled off the screen edge, cleanly collapse any open shelf so
+        // it can never re-emerge with an expanded orbit trapped inside a compact 200×188 panel!
+        if carryT >= 0.05 && (store.isShelfOpen || frameIsExpanded) {
+            pendingShrink?.cancel()
+            pendingShrink = nil
+            frameIsExpanded = false
+            if store.isShelfOpen {
+                store.setShelfOpen(false)
+            }
+        }
 
         // Smoothly ease cursor grab offset down to 0 so by full lift the cursor pinches right on the scruff.
         let smoothCarry = carryT * carryT * (3.0 - 2.0 * carryT)
@@ -1005,8 +1051,7 @@ final class EdgePanelController {
 
         CatPointerTracker.carryCanvasScruff = CGPoint(x: canvasScruffX, y: canvasScruffY)
         let frame = NSRect(x: panelX, y: panelY, width: panelW, height: panelH)
-        panel.setFrame(frame, display: true)
-        hostingView.frame = dropContainer.bounds
+        applyPanelFrame(frame, display: true)
         CatPointerTracker.panelFrame = panel.frame
     }
 
@@ -1056,7 +1101,8 @@ final class EdgePanelController {
             CatPointerTracker.carryTarget = 0
             CatPointerTracker.carryActive = false
             store.isCarried = false
-            layoutPanel(expanded: frameIsExpanded, edgeSide: targetSide)
+            frameIsExpanded = store.isShelfOpen
+            layoutPanel(expanded: store.isShelfOpen, edgeSide: targetSide, on: screen)
             return
         }
 
@@ -1073,6 +1119,9 @@ final class EdgePanelController {
         }
 
         // Released near a screen edge: curl smoothly back to horizontal while gliding onto that edge.
+        dragAnimationToken += 1
+        let snapToken = dragAnimationToken
+        freeFallScreen = screen
         store.setVerticalRatio(ratio)
         store.setEdgeSide(targetSide)
         CatPointerTracker.edgeSide = targetSide
@@ -1106,10 +1155,14 @@ final class EdgePanelController {
             panel.animator().setFrame(snapFrame, display: true)
         } completionHandler: { [weak self] in
             Task { @MainActor in
-                guard let self, !self.dragSessionActive else { return }
+                guard let self, !self.dragSessionActive, snapToken == self.dragAnimationToken else { return }
+                let targetScreen = self.freeFallScreen
+                self.freeFallScreen = nil
                 CatPointerTracker.carryActive = false
                 self.store.isCarried = false
-                self.layoutPanel(expanded: self.frameIsExpanded, edgeSide: targetSide)
+                let shouldExpand = self.store.isShelfOpen
+                self.frameIsExpanded = shouldExpand
+                self.layoutPanel(expanded: shouldExpand, edgeSide: targetSide, on: targetScreen)
             }
         }
     }
@@ -1121,6 +1174,14 @@ final class EdgePanelController {
         initialVelocityY: CGFloat
     ) {
         cancelFreeFall(restoreAlpha: true)
+        let fallToken = dragAnimationToken
+        freeFallScreen = screen
+        pendingShrink?.cancel()
+        pendingShrink = nil
+        frameIsExpanded = false
+        if store.isShelfOpen {
+            store.setShelfOpen(false)
+        }
         CatPointerTracker.isFreeFalling = true
         CatPointerTracker.freeFallProgress = 0
         CatPointerTracker.carryTarget = 1.0
@@ -1132,11 +1193,10 @@ final class EdgePanelController {
             : min(-140, max(-420, initialVelocityY * 0.35))
         freeFallLastTick = Date().timeIntervalSinceReferenceDate
 
-        let screenBottomY = screen.frame.minY
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.stepFreeFall(
-                    screenBottomY: screenBottomY,
+                    fallToken: fallToken,
                     targetSide: targetSide,
                     targetVerticalRatio: targetVerticalRatio
                 )
@@ -1148,11 +1208,14 @@ final class EdgePanelController {
     }
 
     private func stepFreeFall(
-        screenBottomY: CGFloat,
+        fallToken: Int,
         targetSide: VoidEdgeSide,
         targetVerticalRatio: Double
     ) {
-        guard CatPointerTracker.isFreeFalling, !dragSessionActive else {
+        guard CatPointerTracker.isFreeFalling,
+              !dragSessionActive,
+              fallToken == dragAnimationToken,
+              let screen = freeFallScreen ?? activeScreen else {
             cancelFreeFall(restoreAlpha: true)
             return
         }
@@ -1170,6 +1233,7 @@ final class EdgePanelController {
 
         // Cat's ear tips sit ~24pt below frame.maxY; fade smoothly across the final 56pt at the display bottom
         // so it disappears cleanly even if a secondary monitor sits directly beneath this display.
+        let screenBottomY = screen.frame.minY
         let earTopY = frame.maxY - 24.0
         if earTopY < screenBottomY + 56.0 {
             let remaining = max(0.0, (earTopY - screenBottomY) / 56.0)
@@ -1177,35 +1241,61 @@ final class EdgePanelController {
         }
 
         if earTopY <= screenBottomY {
-            finishFreeFallAndReemerge(targetSide: targetSide, targetVerticalRatio: targetVerticalRatio)
+            finishFreeFallAndReemerge(
+                screen: screen,
+                fallToken: fallToken,
+                targetSide: targetSide,
+                targetVerticalRatio: targetVerticalRatio
+            )
         }
     }
 
-    private func finishFreeFallAndReemerge(targetSide: VoidEdgeSide, targetVerticalRatio: Double) {
+    private func finishFreeFallAndReemerge(
+        screen: NSScreen,
+        fallToken: Int,
+        targetSide: VoidEdgeSide,
+        targetVerticalRatio: Double
+    ) {
         freeFallTimer?.invalidate()
         freeFallTimer = nil
+        freeFallScreen = screen
 
         // Phase 2: Completely vanished into the void while we silently reposition behind the target side edge.
+        // Ensure shelf is closed BEFORE clearing isCarried so orbitLayer never mounts inside the compact frame!
         panel.alphaValue = 0.0
+        pendingShrink?.cancel()
+        pendingShrink = nil
+        frameIsExpanded = false
+        if store.isShelfOpen {
+            store.setShelfOpen(false)
+        }
         CatPointerTracker.isFreeFalling = false
         CatPointerTracker.freeFallProgress = 0
+        CatPointerTracker.holdEdgeHidden = true
         CatPointerTracker.carryActive = false
         CatPointerTracker.carryTarget = 0
-        CatPointerTracker.holdEdgeHidden = true
         store.isCarried = false
 
         store.setVerticalRatio(targetVerticalRatio)
         store.setEdgeSide(targetSide)
         CatPointerTracker.edgeSide = targetSide
-        frameIsExpanded = false
-        layoutPanel(expanded: false, edgeSide: targetSide)
+        layoutPanel(expanded: false, edgeSide: targetSide, on: screen)
 
         // Phase 3: After a short comedic beat, pop freshly back out from behind the side screen edge!
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.dragSessionActive, !self.store.isCarried else { return }
+            guard let self,
+                  !self.dragSessionActive,
+                  !self.store.isCarried,
+                  fallToken == self.dragAnimationToken else { return }
             self.freeFallReemergeWork = nil
+            let targetScreen = self.freeFallScreen
+            self.freeFallScreen = nil
             CatPointerTracker.holdEdgeHidden = false
             CatPointerTracker.reemergeToken += 1
+            // Re-sync panel frame in case shelf state or screen bounds shifted during the void pause.
+            let shouldExpand = self.store.isShelfOpen
+            self.frameIsExpanded = shouldExpand
+            self.layoutPanel(expanded: shouldExpand, edgeSide: self.store.settings.edgeSide, on: targetScreen)
             self.panel.alphaValue = 1.0
             self.updatePointerPassthrough()
         }

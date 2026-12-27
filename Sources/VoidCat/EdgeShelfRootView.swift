@@ -161,7 +161,7 @@ struct EdgeShelfRootView: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
 
-                if !carried && !store.items.isEmpty && reveal.layerMounted {
+                if !carried && !CatPointerTracker.holdEdgeHidden && !store.items.isEmpty && reveal.layerMounted {
                     orbitLayer(catCenter: catCenter)
                         .zIndex(reveal.revealed ? 10 : 1)
                 }
@@ -179,11 +179,11 @@ struct EdgeShelfRootView: View {
                     floatingLabels(catCenter: catCenter)
                 }
 
-                if !carried && store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
+                if !carried && !CatPointerTracker.holdEdgeHidden && store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
                     clearAllPill(catCenter: catCenter)
                 }
             }
-            .frame(width: size.width, height: size.height)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
         .background(Color.clear)
         .onAppear {
@@ -239,7 +239,12 @@ struct EdgeShelfRootView: View {
         } else {
             emptyHint.cancel()
             reveal.suckBackTask?.cancel()
-            guard !CatPointerTracker.headless, !store.items.isEmpty else {
+            guard !CatPointerTracker.headless,
+                  !store.items.isEmpty,
+                  !store.isCarried,
+                  !CatPointerTracker.carryActive,
+                  !CatPointerTracker.isFreeFalling,
+                  !CatPointerTracker.holdEdgeHidden else {
                 reveal.revealed = false
                 reveal.layerMounted = false
                 return
@@ -329,7 +334,7 @@ struct EdgeShelfRootView: View {
                     dragState.didDrag = false
                     if wasDrag {
                         onVerticalDragEnded()
-                    } else {
+                    } else if !CatPointerTracker.isFreeFalling && !CatPointerTracker.holdEdgeHidden {
                         store.toggleShelf()
                     }
                 }
