@@ -159,32 +159,28 @@ public struct VoidCatInteractionGeometry: Sendable {
         }
         if inside { return true }
 
-        // Both front paws (always present in unified two-paw rest & reach poses) stay clickable & pettable.
-        let reach = max(0, min(1, (pawReach - 0.04) / 0.92))
-        let shoulderY = cy + hh * (0.28 + 0.022 * min(b, 1))
-        var anchor = p0
-        var best = Double.greatestFiniteMagnitude
-        for q in polygon.prefix(17) {
-            if abs(q.1 - shoulderY) < best {
-                best = abs(q.1 - shoulderY)
-                anchor = q
+        // Extended foreleg when open/reaching so the visible paw stays clickable & pettable.
+        if pawReach > 0.05 {
+            let reach = max(0, min(1, (pawReach - 0.06) / 0.90))
+            let shoulderY = cy + hh * (0.265 + 0.018 * min(b, 1))
+            var anchor = p0
+            var best = Double.greatestFiniteMagnitude
+            for q in polygon.prefix(17) {
+                if abs(q.1 - shoulderY) < best {
+                    best = abs(q.1 - shoulderY)
+                    anchor = q
+                }
             }
-        }
-        func hitsSegment(_ start: (Double, Double), _ end: (Double, Double), radius: Double) -> Bool {
+            let start = (anchor.0 + w * 0.05, anchor.1)
+            let target = (anchor.0 - w * 0.245, anchor.1 - hh * 0.045)
+            let tucked = (anchor.0 + w * 0.035, anchor.1 + hh * 0.01)
+            let end = (lerp(tucked.0, target.0, reach), lerp(tucked.1, target.1, reach))
             let vx = end.0 - start.0, vy = end.1 - start.1
             let len2 = vx * vx + vy * vy
             let t = len2 > 0 ? max(0, min(1, ((qx - start.0) * vx + (qy - start.1) * vy) / len2)) : 0
             let dx = qx - (start.0 + vx * t), dy = qy - (start.1 + vy * t)
-            return dx * dx + dy * dy <= radius * radius
+            if dx * dx + dy * dy <= 11 * 11 { return true }
         }
-        // Far front paw (left side of chest)
-        let farStart = (anchor.0 + 4, anchor.1)
-        let farEnd = (anchor.0 - lerp(22, 46, reach), anchor.1 + lerp(2, -4, reach))
-        if hitsSegment(farStart, farEnd, radius: 10) { return true }
-        // Near front paw (right/near shoulder)
-        let nearStart = (cx + 44, cy + 44)
-        let nearEnd = (anchor.0 - lerp(4, 24, reach), anchor.1 + lerp(12, 8, reach))
-        if hitsSegment(nearStart, nearEnd, radius: 10) { return true }
         return false
     }
 

@@ -683,7 +683,7 @@ private struct FullBodyProgressionSheet: View {
         }
         return [
             FullBodyCardSpec(
-                title: "1. 默认常态 (双手探头)",
+                title: "1. 停靠常态探头 (0%)",
                 pose: makePose { $0.emerge = 0.35; $0.carry = 0; $0.pawReach = 0 },
                 anchor: CGPoint(x: edgeX - 58, y: 146),
                 alignToScruff: false,
@@ -693,7 +693,7 @@ private struct FullBodyProgressionSheet: View {
                 splitBackdrop: true
             ),
             FullBodyCardSpec(
-                title: "2. 展开伸双手 (同体未裁切)",
+                title: "2. 停靠展开伸爪 (同体未裁切)",
                 pose: makePose { $0.emerge = 0.85; $0.carry = 0; $0.pawReach = 0.85; $0.eyeWide = 0.85 },
                 anchor: CGPoint(x: 82, y: 144),
                 alignToScruff: false,

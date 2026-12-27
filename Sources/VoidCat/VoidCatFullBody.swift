@@ -347,12 +347,14 @@ struct VoidCatBodySkeleton {
             + Double(s) * (-5.5)
             + Double(upperSwingDeg) * 0.35 * Double(s)
 
-        // 3. Soft plush torso silhouette around the spine (exact `拎起 · 0件` base + 0→6 belly roundness).
-        let bellyBulge = belly * lerp(25, 24, s)
+        // 3. Soft plush torso silhouette around the spine.
+        // At carry=0: smooth, rounded, uninterrupted chest & belly curve matching the classic docked comfort.
+        // At carry=1: exact approved `拎起 · 0件` proportions + 0→6 belly roundness.
+        let bellyBulge = belly * lerp(26, 24, s)
         let breathExpand = breath * 1.1
 
         let throat = CGPoint(
-            x: headCenter.x - w * lerp(0.09, 0.06, s),
+            x: headCenter.x - w * lerp(0.10, 0.06, s),
             y: headCenter.y + h * lerp(0.08, 0.10, s)
         )
         let nape = CGPoint(
@@ -360,9 +362,9 @@ struct VoidCatBodySkeleton {
             y: headCenter.y + h * lerp(0.01, -0.06, s)
         )
 
-        let chestR: CGFloat = lerp(28, 23, s) + bellyBulge * 0.28 + breathExpand
-        let midBellyR: CGFloat = lerp(37, 34, s) + bellyBulge * 0.92 + breathExpand
-        let lowBellyR: CGFloat = lerp(38, 39, s) + bellyBulge * 0.96 + breathExpand
+        let chestR: CGFloat = lerp(31, 23, s) + bellyBulge * lerp(0.42, 0.28, s) + breathExpand
+        let midBellyR: CGFloat = lerp(40, 34, s) + bellyBulge * lerp(1.02, 0.92, s) + breathExpand
+        let lowBellyR: CGFloat = lerp(40, 39, s) + bellyBulge * 0.96 + breathExpand
         let rumpR: CGFloat = lerp(31, 31, s) + bellyBulge * 0.28
 
         let upperBackR: CGFloat = lerp(27, 24, s)
@@ -370,8 +372,8 @@ struct VoidCatBodySkeleton {
         let lowBackR: CGFloat = lerp(30, 35, s) + belly * 5.0
 
         let chestOuter = CGPoint(
-            x: shoulder.x + v1.x * chestR - lerp(12, 1, s) - bellyBulge * lerp(0.26, 0.05, s),
-            y: shoulder.y + v1.y * chestR + lerp(5, 8, s)
+            x: shoulder.x + v1.x * chestR - lerp(15, 1, s) - bellyBulge * lerp(0.32, 0.05, s),
+            y: shoulder.y + v1.y * chestR + lerp(6, 8, s)
         )
         let bellyMid = CGPoint(x: midTorso.x + v2.x * midBellyR, y: midTorso.y + v2.y * midBellyR)
         let bellyLower = CGPoint(x: lowerBelly.x + v3.x * lowBellyR, y: lowerBelly.y + v3.y * lowBellyR)
@@ -395,12 +397,12 @@ struct VoidCatBodySkeleton {
         torso.addCurve(
             to: bellyMid,
             control1: CGPoint(
-                x: lerp(throat.x - 4, chestOuter.x, 0.65),
-                y: lerp(throat.y + 8, chestOuter.y, 0.66)
+                x: lerp(throat.x - lerp(6, 4, s), chestOuter.x, lerp(0.54, 0.65, s)),
+                y: lerp(throat.y + lerp(12, 8, s), chestOuter.y, 0.66)
             ),
             control2: CGPoint(
-                x: lerp(chestOuter.x, bellyMid.x, 0.50) + v2.x * 2.5 - bellyBulge * 0.12,
-                y: lerp(chestOuter.y, bellyMid.y, 0.56) + v2.y * 2.5
+                x: lerp(chestOuter.x, bellyMid.x, lerp(0.36, 0.50, s)) + v2.x * lerp(4.5, 2.5, s) - bellyBulge * lerp(0.22, 0.12, s),
+                y: lerp(chestOuter.y, bellyMid.y, 0.58) + v2.y * lerp(4.5, 2.5, s)
             )
         )
         torso.addCurve(
@@ -489,17 +491,23 @@ struct VoidCatBodySkeleton {
         torso.closeSubpath()
 
         // 4. PURE FORWARD-KINEMATICS LIMBS (anchored to the exact `拎起 · 0件` bone lengths & left/right sockets!).
-        let reach = smoothstep(0.04, 0.96, CGFloat(pose.pawReach)) * (1 - s)
+        // Docked comfort rule:
+        // - Idle docked (carry=0, pawReach=0): clean iconic peeking silhouette with zero cluttered paws!
+        // - Open / reaching docked (carry=0, pawReach>0): ONE short chubby paw (`farFrontLeg`) reaching smoothly
+        //   out from behind the clean, uninterrupted round cream chest/belly (zero orange arm slicing across the chest!).
+        // - Pulling out & lifted (carry: 0 → 1): BOTH left & right front arms + both hind legs emerge cleanly
+        //   into the exact approved `拎起 · 0件` full-body pose!
+        let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach)) * (1 - s)
         let effort = CGFloat(pose.effort) * (1 - s)
         let aimRad = CGFloat(pose.pawAimY) * 0.24 * effort
         let grabWave = sin(CGFloat(pose.strainPhase) * 5.2) * 0.08 * smoothstep(0.35, 1.0, effort)
         let idleBreath = breath * 0.03 * (1 - s) * (1 - effort)
 
-        // 4a. FAR Front Arm (left side of chest, behind torso).
-        // Socket shifts smoothly with belly so a 6-item round belly pushes the left arm gently outward!
+        // 4a. FAR Front Arm (left side of chest, drawn behind torso).
+        // Follows the growing belly outward (`-bellyBulge * 0.36`) so a 6-item round belly never shortens the paw!
         let ffDockSocket = CGPoint(
-            x: chestOuter.x + 12,
-            y: headCenter.y + h * (0.28 + 0.022 * min(belly, 1))
+            x: chestOuter.x + 20 - bellyBulge * 0.36,
+            y: headCenter.y + h * (0.265 + 0.018 * min(belly, 1))
         )
         let ffCarrySocket = CGPoint(
             x: shoulder.x - 16 - bellyBulge * 0.30,
@@ -507,10 +515,16 @@ struct VoidCatBodySkeleton {
         )
         let ffSocket = lerpPoint(ffDockSocket, ffCarrySocket, s)
 
-        // Elbow bends softly when docked idle, unbends smoothly to reach/grab, and relaxes down when lifted!
-        let ffDockA0 = lerp(2.18, lerp(2.86, 3.04, effort), reach) + aimRad * 0.8 + idleBreath
-        let ffDockA1 = lerp(2.96, lerp(3.08, 3.14, effort), reach) + aimRad + grabWave
-        let ffDockA2 = lerp(3.18, lerp(3.16, 3.16, effort), reach) + aimRad
+        // Tucked neatly inside chest when idle docked (reach=0); reaches forward cleanly when open/grabbing (reach=1).
+        let ffDockLenScale = lerp(0.45, lerp(0.95, 1.12, effort), reach)
+        let ffLengths: (CGFloat, CGFloat, CGFloat) = (
+            lerp(farFrontLengths.0 * ffDockLenScale, farFrontLengths.0, s),
+            lerp(farFrontLengths.1 * ffDockLenScale, farFrontLengths.1, s),
+            lerp(farFrontLengths.2 * ffDockLenScale, farFrontLengths.2, s)
+        )
+        let ffDockA0 = lerp(2.55, lerp(2.96, 3.08, effort), reach) + aimRad * 0.8 + idleBreath
+        let ffDockA1 = lerp(2.95, lerp(3.10, 3.16, effort), reach) + aimRad + grabWave
+        let ffDockA2 = lerp(3.12, lerp(3.18, 3.20, effort), reach) + aimRad
 
         let ffBellyOut = belly * 0.14
         let ffCarryA0 = 2.33 + ffBellyOut + frontSwingRad * 0.70
@@ -519,32 +533,34 @@ struct VoidCatBodySkeleton {
 
         let farFrontLeg = VoidCatLimb.fromFK(
             socket: ffSocket,
-            lengths: farFrontLengths,
+            lengths: ffLengths,
             angles: (
                 lerp(ffDockA0, ffCarryA0, s),
                 lerp(ffDockA1, ffCarryA1, s),
                 lerp(ffDockA2, ffCarryA2, s)
             ),
-            rootHalfWidth: 8.8,
-            midHalfWidth: 7.6,
-            ankleHalfWidth: 6.4,
-            pawHalfWidth: 7.4,
+            rootHalfWidth: lerp(9.2, 8.8, s),
+            midHalfWidth: lerp(8.0, 7.6, s),
+            ankleHalfWidth: lerp(6.8, 6.4, s),
+            pawHalfWidth: lerp(8.0, 7.4, s),
             pawTipStretch: 1.05,
             leftStrokeStartT: 0.08,
             rightStrokeStartT: 0.08,
             effort: effort,
-            detailVisibility: 1.0,
+            detailVisibility: max(s, smoothstep(0.18, 0.48, reach)),
             blackInteriorRim: 0,
-            visibility: 1.0,
+            // Hidden cleanly inside the chest at idle docked (reach=0, carry=0); appears on open/reach or pull-out!
+            visibility: max(smoothstep(0.04, 0.18, reach), smoothstep(0.05, 0.25, s)),
             isFar: true,
             sockStartT: 0.72,
             stripeCount: 2
         )
 
-        // 4b. NEAR Front Arm (right/near orange shoulder — cream chest glows cleanly BETWEEN left & right arms!).
+        // 4b. NEAR Front Arm (right/near orange shoulder — stays tucked away while docked so the cream chest
+        // stays 100% clean & uncut, then smoothly unfolds down the right side of the chest as the cat is pulled out!)
         let nfDockSocket = CGPoint(
-            x: shoulder.x + 12,
-            y: shoulder.y + 8 + belly * 3
+            x: shoulder.x + 14,
+            y: shoulder.y + 8
         )
         let nfCarrySocket = CGPoint(
             x: shoulder.x + 13 + bellyBulge * 0.08,
@@ -552,9 +568,9 @@ struct VoidCatBodySkeleton {
         )
         let nfSocket = lerpPoint(nfDockSocket, nfCarrySocket, s)
 
-        let nfDockA0 = lerp(1.78, lerp(2.38, 2.66, effort), reach) + aimRad * 0.75 - idleBreath
-        let nfDockA1 = lerp(2.68, lerp(2.96, 3.08, effort), reach) + aimRad * 0.90 + grabWave * 0.8
-        let nfDockA2 = lerp(3.10, lerp(3.14, 3.16, effort), reach) + aimRad
+        let nfDockA0 = 1.65
+        let nfDockA1 = 2.20
+        let nfDockA2 = 2.65
 
         let nfBellyOut = belly * 0.08
         let nfCarryA0 = 1.47 - nfBellyOut + frontSwingRad * 0.70
@@ -569,17 +585,18 @@ struct VoidCatBodySkeleton {
                 lerp(nfDockA1, nfCarryA1, s),
                 lerp(nfDockA2, nfCarryA2, s)
             ),
-            rootHalfWidth: lerp(10.0, 10.6, s),
-            midHalfWidth: lerp(8.0, 8.4, s),
-            ankleHalfWidth: lerp(6.6, 6.8, s),
-            pawHalfWidth: lerp(7.8, 7.8, s),
+            rootHalfWidth: 10.6,
+            midHalfWidth: 8.4,
+            ankleHalfWidth: 6.8,
+            pawHalfWidth: 7.8,
             pawTipStretch: 1.05,
-            leftStrokeStartT: lerp(0.24, 0.16, s),
-            rightStrokeStartT: lerp(0.18, 0.38, s),
-            effort: effort,
-            detailVisibility: 1.0,
-            blackInteriorRim: lerp(0.42, 0.62, s),
-            visibility: 1.0,
+            leftStrokeStartT: 0.16,
+            rightStrokeStartT: 0.38,
+            effort: 0,
+            detailVisibility: smoothstep(0.14, 0.40, s),
+            blackInteriorRim: lerp(0.0, 0.62, smoothstep(0.10, 0.45, s)),
+            // Only emerges during pull-out / scruff-carry (`s > 0.06`), keeping docked single-paw look razor-clean!
+            visibility: smoothstep(0.06, 0.32, s),
             isFar: false,
             sockStartT: 0.72,
             stripeCount: 2
@@ -741,13 +758,18 @@ enum VoidCatFullBodyArtist {
             drawLimb(skel.farFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
         }
 
-        // 3. Unified torso.
-        drawTorso(skel: skel, orange: orange, in: g)
+        // 3. Unified torso (mask chest outline cleanly where docked reaching paw exits so it merges softly!).
+        let dockedArmMask: VoidCatLimb? = (skel.carry < 0.25 && skel.farFrontLeg.visibility > 0.02)
+            ? skel.farFrontLeg
+            : nil
+        drawTorso(skel: skel, orange: orange, armMask: dockedArmMask, in: g)
 
-        // 4. Near limbs on viewer-facing near shoulder & haunch.
+        // 4. Near limbs on viewer-facing near shoulder & haunch (fade in smoothly on pull-out!).
         drawLimb(skel.nearHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
         if skel.nearFrontLeg.visibility > 0.02 {
-            drawLimb(skel.nearFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+            var nearCtx = g
+            nearCtx.opacity = Double(skel.nearFrontLeg.visibility)
+            drawLimb(skel.nearFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: nearCtx)
         }
 
         // 5. Beloved original head, face, whiskers & mouth VFX (with live suction / strain tremble!).
@@ -775,8 +797,12 @@ enum VoidCatFullBodyArtist {
         if !orange {
             let mapping = g.transform.concatenating(headCtx.transform.inverted())
             var combined = Path()
-            combined.addPath(skel.nearFrontLeg.silhouettePath.applying(mapping))
-            combined.addPath(skel.farFrontLeg.silhouettePath.applying(mapping))
+            if skel.nearFrontLeg.visibility > 0.05 {
+                combined.addPath(skel.nearFrontLeg.silhouettePath.applying(mapping))
+            }
+            if skel.farFrontLeg.visibility > 0.05 {
+                combined.addPath(skel.farFrontLeg.silhouettePath.applying(mapping))
+            }
             whiskerPaw = combined
         }
 
@@ -804,6 +830,7 @@ enum VoidCatFullBodyArtist {
     private static func drawTorso(
         skel: VoidCatBodySkeleton,
         orange: Bool,
+        armMask: VoidCatLimb?,
         in ctx: GraphicsContext
     ) {
         let body = skel.torsoPath
@@ -889,7 +916,11 @@ enum VoidCatFullBodyArtist {
         cream.closeSubpath()
         clipped.fill(cream, with: .color(OrangeTabby.cream))
 
-        ctx.stroke(
+        var outlineCtx = ctx
+        if let armMask = armMask {
+            outlineCtx.clip(to: armMask.silhouettePath, options: .inverse)
+        }
+        outlineCtx.stroke(
             body,
             with: .color(OrangeTabby.ink),
             style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
