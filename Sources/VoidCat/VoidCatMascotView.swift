@@ -784,7 +784,8 @@ enum VoidCatArtist {
     }
 
 
-    /// Hanging question-mark tail: drops from the lower rear hip along the bezel, then curls inward.
+    /// Soft cartoon tail: one continuous curve that slips out from the rear hip,
+    /// sweeps down in a plump J, and lifts the tip inward. Drawn with round caps.
     private static func drawHangingTail(
         pose: VoidCatPose,
         in ctx: GraphicsContext,
@@ -794,101 +795,79 @@ enum VoidCatArtist {
     ) {
         let belly = CGFloat(min(max(pose.belly, 0), 1.35))
         let sway = CGFloat(pose.tailSway)
-        // Root is buried in the lower rear, close to the screen edge, so the body covers the join.
-        // Local +x runs toward the bezel, but the torso is translated past the canvas edge.
-        // Keep the visible tail just inside that cut so the rear drop is not clipped.
+        // Root is buried in the rear hip, toward the bezel and behind the torso,
+        // so the visible tail leaves from the back-lower side instead of the belly center.
+        // Follow the rounding belly downward so a full belly does not swallow the tail,
+        // but keep the lowest stroke above the panel bottom.
+        let bellyShift = belly * h * 0.038
         let root = CGPoint(
-            x: lerp(w * 0.66, w * 0.62, lean),
-            y: lerp(h * 0.66, h * 0.64, lean) + belly * h * 0.03
+            x: lerp(w * 0.88, w * 0.86, lean),
+            y: lerp(h * 0.70, h * 0.68, lean) + bellyShift * 0.55
         )
-        let drop = CGPoint(
-            x: lerp(w * 0.68, w * 0.65, lean),
-            y: min(h * 0.90, lerp(h * 0.84, h * 0.85, lean) + belly * h * 0.035)
+        let c1 = CGPoint(
+            x: lerp(w * 0.84, w * 0.80, lean),
+            y: min(h * 0.93, lerp(h * 0.90, h * 0.88, lean) + bellyShift)
         )
-        let low = CGPoint(
-            x: lerp(w * 0.62, w * 0.59, lean) + sway * 0.08,
-            y: min(h * 0.955, h * 0.925 + belly * h * 0.012)
-        )
-        let hook = CGPoint(
-            x: lerp(w * 0.50, w * 0.46, lean) + sway * 0.18,
-            y: min(h * 0.945, h * 0.915)
+        let c2 = CGPoint(
+            x: lerp(w * 0.58, w * 0.54, lean) + sway * 0.04,
+            y: min(h * 0.955, h * 0.935 + bellyShift * 0.7)
         )
         let tip = CGPoint(
-            x: lerp(w * 0.42, w * 0.38, lean) + sway * 0.28,
-            y: h * 0.845 - abs(sway) * 0.010
+            x: lerp(w * 0.40, w * 0.36, lean) + sway * 0.12,
+            y: min(h * 0.90, h * 0.835 + bellyShift * 0.45) - sway * 0.008
         )
 
-        var center: [CGPoint] = []
-        let steps = 18
-        for i in 0...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            center.append(cubic(root, CGPoint(x: root.x + w * 0.06, y: root.y + h * 0.10), CGPoint(x: drop.x, y: drop.y - h * 0.06), drop, t))
-        }
-        for i in 1...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            center.append(cubic(drop, CGPoint(x: drop.x - w * 0.01, y: drop.y + h * 0.055), CGPoint(x: low.x + w * 0.06, y: low.y), low, t))
-        }
-        for i in 1...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            center.append(cubic(low, CGPoint(x: low.x - w * 0.08, y: low.y), CGPoint(x: hook.x + w * 0.05, y: hook.y + h * 0.01), hook, t))
-        }
-        for i in 1...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            center.append(cubic(hook, CGPoint(x: hook.x - w * 0.05, y: hook.y - h * 0.005), CGPoint(x: tip.x + w * 0.01, y: tip.y + h * 0.03), tip, t))
-        }
+        var path = Path()
+        path.move(to: root)
+        path.addCurve(to: tip, control1: c1, control2: c2)
 
-        let rootWidth = w * 0.058
-        let tipWidth = w * 0.040
-        let outlinePad: CGFloat = pose.catStyle == .orangeTabby ? 1.7 : 0
+        let tailWidth: CGFloat = 13.5
+        let round = StrokeStyle(lineWidth: tailWidth, lineCap: .round, lineJoin: .round)
 
-        func ribbon(extra: CGFloat, from start: CGFloat, to end: CGFloat) -> Path {
-            let count = center.count
-            var left: [CGPoint] = []
-            var right: [CGPoint] = []
-            let i0 = max(0, min(count - 1, Int((start * CGFloat(count - 1)).rounded())))
-            let i1 = max(i0 + 1, min(count - 1, Int((end * CGFloat(count - 1)).rounded())))
-            for i in i0...i1 {
-                let t = CGFloat(i) / CGFloat(count - 1)
-                let prev = center[max(0, i - 1)]
-                let next = center[min(count - 1, i + 1)]
-                var tx = next.x - prev.x
-                var ty = next.y - prev.y
+        if pose.catStyle == .orangeTabby {
+            ctx.stroke(
+                path,
+                with: .color(OrangeTabby.ink),
+                style: StrokeStyle(lineWidth: tailWidth + 4, lineCap: .round, lineJoin: .round)
+            )
+            ctx.stroke(path, with: .color(OrangeTabby.fur), style: round)
+
+            let outline = path.strokedPath(round)
+            var clipped = ctx
+            clipped.clip(to: outline)
+
+            let marks: [CGFloat] = [0.42, 0.58, 0.74]
+            for t in marks {
+                let pt = cubic(root, c1, c2, tip, t)
+                let ahead = cubic(root, c1, c2, tip, min(1, t + 0.02))
+                let behind = cubic(root, c1, c2, tip, max(0, t - 0.02))
+                var tx = ahead.x - behind.x
+                var ty = ahead.y - behind.y
                 let len = max(0.001, hypot(tx, ty))
                 tx /= len
                 ty /= len
                 let nx = -ty
                 let ny = tx
-                let half = (rootWidth + (tipWidth - rootWidth) * t) * 0.5 + extra
-                left.append(CGPoint(x: center[i].x + nx * half, y: center[i].y + ny * half))
-                right.append(CGPoint(x: center[i].x - nx * half, y: center[i].y - ny * half))
+                let reach = tailWidth * 0.72
+                var band = Path()
+                band.move(to: CGPoint(x: pt.x + nx * reach, y: pt.y + ny * reach))
+                band.addLine(to: CGPoint(x: pt.x - nx * reach, y: pt.y - ny * reach))
+                clipped.stroke(
+                    band,
+                    with: .color(OrangeTabby.stripe),
+                    style: StrokeStyle(lineWidth: 3.2, lineCap: .butt, lineJoin: .round)
+                )
             }
-            var path = Path()
-            path.move(to: left[0])
-            for p in left.dropFirst() { path.addLine(to: p) }
-            let tipCenter = center[i1]
-            let tipHalf = (rootWidth + (tipWidth - rootWidth) * end) * 0.5 + extra
-            path.addArc(center: tipCenter, radius: tipHalf, startAngle: .radians(atan2(left.last!.y - tipCenter.y, left.last!.x - tipCenter.x)), endAngle: .radians(atan2(right.last!.y - tipCenter.y, right.last!.x - tipCenter.x)), clockwise: false)
-            for p in right.reversed() { path.addLine(to: p) }
-            if start <= 0.001 {
-                let rootCenter = center[i0]
-                let rootHalf = rootWidth * 0.5 + extra
-                path.addArc(center: rootCenter, radius: rootHalf, startAngle: .radians(atan2(right[0].y - rootCenter.y, right[0].x - rootCenter.x)), endAngle: .radians(atan2(left[0].y - rootCenter.y, left[0].x - rootCenter.x)), clockwise: false)
-            }
-            path.closeSubpath()
-            return path
-        }
 
-        if pose.catStyle == .orangeTabby {
-            ctx.fill(ribbon(extra: outlinePad, from: 0, to: 1), with: .color(OrangeTabby.ink))
-            ctx.fill(ribbon(extra: 0, from: 0, to: 1), with: .color(OrangeTabby.fur))
-            var clipped = ctx
-            clipped.clip(to: ribbon(extra: 0, from: 0, to: 1))
-            for band in [CGFloat(0.34), 0.52, 0.70] {
-                clipped.fill(ribbon(extra: 0.4, from: band, to: min(1, band + 0.075)), with: .color(OrangeTabby.stripe))
-            }
-            clipped.fill(ribbon(extra: 0.2, from: 0.86, to: 1), with: .color(OrangeTabby.cream))
+            let tipStart: CGFloat = 0.86
+            let tipRoot = cubic(root, c1, c2, tip, tipStart)
+            let tipC1 = cubic(root, c1, c2, tip, tipStart + 0.05)
+            var tipPath = Path()
+            tipPath.move(to: tipRoot)
+            tipPath.addCurve(to: tip, control1: tipC1, control2: tip)
+            clipped.stroke(tipPath, with: .color(OrangeTabby.cream), style: round)
         } else {
-            ctx.fill(ribbon(extra: 0, from: 0, to: 1), with: .color(.black))
+            ctx.stroke(path, with: .color(.black), style: round)
         }
     }
 
