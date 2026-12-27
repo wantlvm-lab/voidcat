@@ -137,6 +137,7 @@ enum SnapshotRenderer {
         try renderMenuBarIcons(to: outputDir.appendingPathComponent("16_menu_bar_icons.png"))
 
         // 7. Settings window content in Simplified Chinese and English, to verify layout.
+        try renderClassicPaws(to: outputDir.appendingPathComponent("17_black_paws.png"))
         try renderSettings(language: .zhHans, to: outputDir.appendingPathComponent("07_settings_zh.png"))
         try renderSettings(language: .en, to: outputDir.appendingPathComponent("08_settings_en.png"))
         try renderSettings(language: .de, to: outputDir.appendingPathComponent("09_settings_de.png"))
@@ -242,6 +243,69 @@ enum SnapshotRenderer {
     }
 
 
+
+    private static func renderClassicPaws(to url: URL) throws {
+        var samples: [(String, VoidCatPose, Bool, Bool)] = []
+        for n in 0...6 {
+            samples.append(("\(n) items · relaxed", VoidCatPose(emerge: 0.85, pawReach: 0.85, belly: Double(n) / 6, eyeWide: 0.85), false, false))
+        }
+        for n in 0...6 {
+            samples.append(("\(n) items · grab", VoidCatPose(emerge: 0.76, pawReach: 1, effort: 1, pawAimY: -0.15, belly: Double(n) / 6, headTilt: -8.5, headShiftX: -7, eyeWide: 0.9), true, true))
+        }
+        samples.append(("Near", VoidCatPose(emerge: 0.24, pawReach: 0.24, eyeWide: 0.55), true, false))
+        samples.append(("Mid", VoidCatPose(emerge: 0.50, pawReach: 0.50, eyeWide: 0.8), false, true))
+        samples.append(("Spit out", VoidCatPose(emerge: 1, pawReach: 0.85, belly: 0.5, eyeWide: 1, mouthOpen: 0.72), true, false))
+        samples.append(("Transition", VoidCatPose(emerge: 0.85, pawReach: 0.9, effort: 0.33, belly: 0.5, eyeWide: 0.85), false, true))
+        samples.append(("Grab upward", VoidCatPose(emerge: 0.76, pawReach: 1, effort: 1, pawAimY: -1, belly: 1, headTilt: -8.5, headShiftX: -7), true, false))
+        samples.append(("Grab downward", VoidCatPose(emerge: 0.76, pawReach: 1, effort: 1, pawAimY: 1, belly: 0.3), false, true))
+        samples.append(("Thumbnail", VoidCatPose(emerge: 1, pawReach: 0.65, belly: 0.25, eyeWide: 0.85), true, false))
+
+        let columns = 7
+        let rows = (samples.count + columns - 1) / columns
+        let grid = VStack(spacing: 10) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: 10) {
+                    ForEach(0..<columns, id: \.self) { col in
+                        let index = row * columns + col
+                        if index < samples.count {
+                            let sample = samples[index]
+                            VStack(spacing: 5) {
+                                Text(sample.0)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(.black)
+                                ZStack {
+                                    sample.3 ? Color(red: 0.09, green: 0.10, blue: 0.12) : Color(red: 0.91, green: 0.93, blue: 0.96)
+                                    if index == samples.count - 1 {
+                                        VoidCatStylePreview(style: .classicBlack)
+                                    } else {
+                                        Canvas { ctx, size in
+                                            VoidCatArtist.draw(pose: sample.1, in: &ctx, size: size)
+                                        }
+                                        .scaleEffect(x: sample.2 ? 1 : -1, y: 1)
+                                        .shadow(color: Color.white.opacity(0.55), radius: 0.9)
+                                    }
+                                }
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+        let renderer = ImageRenderer(content: grid)
+        renderer.scale = 2
+        guard let cg = renderer.cgImage else {
+            throw NSError(domain: "VoidCatSnapshot", code: 17)
+        }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw NSError(domain: "VoidCatSnapshot", code: 17)
+        }
+        try data.write(to: url)
+    }
 
     private static func orangePose(_ make: (inout VoidCatPose) -> Void) -> VoidCatPose {
         var pose = VoidCatPose()

@@ -682,7 +682,7 @@ enum VoidCatArtist {
         let hy = baseHeadY + CGFloat(pose.headShiftY) * 0.85
         let headCenter = CGPoint(x: hx, y: hy)
 
-        drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
+        let bodyForeleg = drawSeamlessEdgeClingBody(pose: pose, in: base, w: w, h: h, lean: lean, headCenter: headCenter)
 
         // Head group rotates subtly around the upper neck/head pivot (+ micro suction tremble when inhaling hard)
         let inhalePower = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen))
@@ -696,7 +696,12 @@ enum VoidCatArtist {
         head.translateBy(x: neckPivot.x + trembleX, y: neckPivot.y + trembleY)
         head.rotate(by: .degrees(pose.headTilt * 0.85 + Double(-lean) * 3.0))
         head.translateBy(x: -neckPivot.x, y: -neckPivot.y)
-        drawHead(pose: pose, in: head, w: w, h: h, headCenter: headCenter, sit: lean)
+        var whiskerPaw: Path? = nil
+        if pose.catStyle == .classicBlack, let bodyForeleg = bodyForeleg {
+            let mapping = base.transform.concatenating(head.transform.inverted())
+            whiskerPaw = bodyForeleg.paw.applying(mapping)
+        }
+        drawHead(pose: pose, in: head, w: w, h: h, headCenter: headCenter, sit: lean, whiskerPaw: whiskerPaw)
 
         drawMouthAndSuctionVFX(pose: pose, in: base, headCtx: head, w: w, h: h, headCenter: headCenter)
     }
@@ -709,6 +714,7 @@ enum VoidCatArtist {
     }
 
     /// Grounded edge-clinging upper body + smooth rounded back/belly + cute paws gripping the bezel.
+    @discardableResult
     private static func drawSeamlessEdgeClingBody(
         pose: VoidCatPose,
         in ctx: GraphicsContext,
@@ -716,7 +722,7 @@ enum VoidCatArtist {
         h: CGFloat,
         lean: CGFloat,
         headCenter: CGPoint
-    ) {
+    ) -> VoidCatForeleg? {
         let belly = CGFloat(min(max(pose.belly, 0), 1.35))
         // Noticeable, adorable round belly growth from 0 -> 6 items (max roundness at belly == 1.0)
         let bellyBulge = belly * w * 0.20
@@ -784,14 +790,16 @@ enum VoidCatArtist {
             }
             ctx.fill(body, with: .color(.black))
         }
-
+        return foreleg
     }
 
     private static func drawClassicPawDetails(in ctx: GraphicsContext, arm: VoidCatForeleg) {
         let b = arm.paw.boundingRect
         let visibility = smoothstep(0.18, 0.48, arm.reach)
         guard visibility > 0 else { return }
-        let palm = smoothstep(0.18, 0.48, arm.effort)
+        // A short, continuous crossfade keeps the paw from becoming blank mid-turn.
+        let palm = smoothstep(0.26, 0.40, arm.effort)
+        let toeFade = 1 - palm
 
         var detail = ctx
         detail.clip(to: arm.paw)
@@ -801,15 +809,15 @@ enum VoidCatArtist {
         }
 
         // Two delicate curved toe divisions, slightly finer than the white ω smile.
-        if palm < 1 {
+        if toeFade > 0 {
             var toes = Path()
-            toes.move(to: pt(0.12, 0.31))
-            toes.addQuadCurve(to: pt(0.40, 0.40), control: pt(0.28, 0.30))
-            toes.move(to: pt(0.12, 0.69))
-            toes.addQuadCurve(to: pt(0.40, 0.60), control: pt(0.28, 0.70))
+            toes.move(to: pt(0.14, 0.33))
+            toes.addQuadCurve(to: pt(0.41, 0.37), control: pt(0.27, 0.32))
+            toes.move(to: pt(0.14, 0.67))
+            toes.addQuadCurve(to: pt(0.41, 0.63), control: pt(0.27, 0.68))
             detail.stroke(
                 toes,
-                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92).opacity(Double(0.80 * visibility * (1 - palm)))),
+                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92).opacity(Double(0.80 * visibility * toeFade))),
                 style: StrokeStyle(lineWidth: 1.30 * arm.w / 158, lineCap: .round, lineJoin: .round)
             )
         }
@@ -922,7 +930,8 @@ enum VoidCatArtist {
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint,
-        sit: CGFloat
+        sit: CGFloat,
+        whiskerPaw: Path? = nil
     ) {
         let cx = headCenter.x
         let cy = headCenter.y
@@ -1061,7 +1070,12 @@ enum VoidCatArtist {
                 ctx.stroke(p, with: .color(OrangeTabby.cream.opacity(0.75)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 ctx.stroke(p, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
             } else {
-                ctx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+                var whiskerCtx = ctx
+                if let whiskerPaw = whiskerPaw {
+                    // Keep the classic black paw's small markings clear of crossing whiskers.
+                    whiskerCtx.clip(to: whiskerPaw, options: .inverse)
+                }
+                whiskerCtx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
             }
         }
     }
