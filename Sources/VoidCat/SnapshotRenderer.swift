@@ -988,19 +988,19 @@ private struct MousePlayShowcaseSheet: View {
             return p
         }
         return [
-            ("常态伸爪待机", make { $0.emerge = 0.38; $0.pawReach = 0.74; $0.eyeWide = 0.74 }),
-            ("蓄力起手", make { $0.emerge = 0.48; $0.pawReach = 0.78; $0.pawSwat = -0.28; $0.pawSwatArc = -0.50; $0.pawOpen = 0.25; $0.playfulness = 1.0 }),
-            ("扑抓抢鼠标!", make { $0.emerge = 0.60; $0.pawReach = 0.82; $0.pawSwat = 1.12; $0.pawSwatArc = 0.50; $0.pawOpen = 1.0; $0.playfulness = 1.0; $0.headTilt = -8; $0.headShiftX = -5 }),
-            ("勾爪往回拉", make { $0.emerge = 0.50; $0.pawReach = 0.78; $0.pawSwat = -0.44; $0.pawSwatArc = 0.18; $0.playfulness = 1.0; $0.headTilt = -3 }),
-            ("向上拍鼠标", make { $0.emerge = 0.56; $0.pawReach = 0.82; $0.pawAimY = -0.95; $0.pupilY = -0.85; $0.pawSwat = 0.78; $0.pawOpen = 0.95; $0.playfulness = 1.0 }),
-            ("向下拍鼠标", make { $0.emerge = 0.56; $0.pawReach = 0.82; $0.pawAimY = 0.95; $0.pupilY = 0.85; $0.pawSwat = 0.78; $0.pawOpen = 0.95; $0.playfulness = 1.0 }),
-            ("远端尽力够", make { $0.emerge = 0.76; $0.pawReach = 1.0; $0.effort = 1.0; $0.headTilt = -8.5; $0.headShiftX = -7; $0.pupilX = -1.0 }),
+            ("常态探头+露尾", make { $0.emerge = 0.38; $0.pawReach = 0.74; $0.eyeWide = 0.74; $0.tailSway = 8 }),
+            ("伏击蓄力摇尾", make { $0.emerge = 0.42; $0.pawReach = 0.78; $0.pawSwat = -0.30; $0.pawWristCurl = 0.45; $0.stalkWiggle = 0.9; $0.tailHunting = 1.0; $0.eyeWide = 1.0; $0.playfulness = 1.0; $0.headTilt = 5 }),
+            ("飞扑抢鼠标!", make { $0.emerge = 0.62; $0.pawReach = 0.84; $0.pawSwat = 1.30; $0.pawSwatArc = 0.35; $0.pawWristCurl = -0.5; $0.pawOpen = 1.0; $0.swatVFX = 1.0; $0.tailHunting = 0.9; $0.playfulness = 1.0; $0.headTilt = -9; $0.headShiftX = -5 }),
+            ("高举爪准备拍", make { $0.emerge = 0.50; $0.pawReach = 0.80; $0.pawSwat = -0.05; $0.pawSwatArc = -1.22; $0.pawWristCurl = -0.72; $0.pawOpen = 0.92; $0.playfulness = 1.0; $0.headTilt = -10; $0.pupilY = -0.7 }),
+            ("猛拍压鼠标!", make { $0.emerge = 0.60; $0.pawReach = 0.84; $0.pawSwat = 1.08; $0.pawSwatArc = 0.98; $0.pawOpen = 1.0; $0.swatVFX = 1.0; $0.playfulness = 1.0; $0.headTilt = 5; $0.pupilY = 0.75 }),
+            ("歪头试探轻戳", make { $0.emerge = 0.50; $0.pawReach = 0.78; $0.pawSwat = 0.68; $0.pawSwatArc = 0.25; $0.pawWristCurl = 0.32; $0.pawOpen = 0.55; $0.playfulness = 1.0; $0.headTilt = 11 }),
+            ("划弧勾回窝", make { $0.emerge = 0.54; $0.pawReach = 0.80; $0.pawSwat = -0.46; $0.pawSwatArc = 0.40; $0.pawWristCurl = 1.05; $0.playfulness = 1.0; $0.headTilt = -4; $0.tailSway = -12 }),
         ]
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("VoidCat 始终伸爪 + 周围玩/抢鼠标动作分解（蓄力 → 扑抓露肉垫 → 勾爪回拉 → 上下追拍）")
+            Text("VoidCat 丰富抓鼠标动作库（露尾待机 → 伏击摇尾 → 飞扑挥爪 → 高举猛拍 → 歪头轻戳 → 划弧勾回）")
                 .font(.system(size: 14, weight: .bold, design: .rounded))
                 .foregroundColor(Color(white: 0.14))
 

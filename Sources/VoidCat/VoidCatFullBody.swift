@@ -308,18 +308,20 @@ struct VoidCatBodySkeleton {
         let tailSwingRad = tailSwingDeg * .pi / 180.0
 
         // 1. Canonical 4-joint FK spine rooted at shoulder = (0, 0).
-        // Exact bone lengths from the approved `拎起 · 0件` base (subtle ~6% gravity stretch when lifted,
-        // plus rushing-air elongation & playful limb flail when free-falling!).
+        // Slightly compact sitting perch when docked (`carry=0`) stretching naturally ~25% longer like a real
+        // liquid cat when picked up by the scruff (`carry=1`) — also lets the curled tail peek naturally under the belly!
         let fall = CGFloat(min(max(pose.freeFall, 0), 1)) * s
         let fallFlutter = sin(CGFloat(pose.strainPhase) * 24.0) * fall
+        let stalkWiggle = CGFloat(min(max(pose.stalkWiggle, 0), 1)) * (1 - s)
+        let stalkWave = sin(CGFloat(pose.strainPhase) * 26.0) * stalkWiggle
         let stretchMul = 1 + stretch + fall * 0.055
-        let l1 = lerp(42, 45, s) * stretchMul
-        let l2 = lerp(41, 44, s) * stretchMul
-        let l3 = lerp(29, 30, s) * stretchMul
+        let l1 = lerp(35, 45, s) * stretchMul
+        let l2 = lerp(34, 44, s) * stretchMul
+        let l3 = lerp(24, 30, s) * stretchMul
 
-        let a1 = lerp(0.07, 1.40, s) + upperSwingRad * 0.95 * s
-        let a2 = lerp(0.01, 1.56, s) + lerp(upperSwingRad, lowerSwingRad, 0.72) * s
-        let a3 = lerp(-0.06, 1.70, s) + lowerSwingRad * 1.18 * s
+        let a1 = lerp(0.07, 1.40, s) + upperSwingRad * 0.95 * s + stalkWave * 0.045
+        let a2 = lerp(0.01, 1.56, s) + lerp(upperSwingRad, lowerSwingRad, 0.72) * s - stalkWave * 0.055
+        let a3 = lerp(-0.06, 1.70, s) + lowerSwingRad * 1.18 * s + stalkWave * 0.065
 
         let shoulder = CGPoint.zero
         let midTorso = CGPoint(x: shoulder.x + cos(a1) * l1, y: shoulder.y + sin(a1) * l1)
@@ -508,14 +510,15 @@ struct VoidCatBodySkeleton {
         let effort = CGFloat(pose.effort) * (1 - s)
         let swatLunge = CGFloat(pose.pawSwat) * (1 - s)
         let swatArc = CGFloat(pose.pawSwatArc) * (1 - s)
+        let wristCurl = CGFloat(pose.pawWristCurl) * (1 - s)
         let palmOpen = max(effort, CGFloat(pose.pawOpen) * (1 - s))
         let playfulness = CGFloat(pose.playfulness) * (1 - s)
         let reachEase = pow(reach, 0.58)
         // Negative sign maps canvas-down (+pawAimY) to downward angle (< π) and canvas-up (-pawAimY) to upward angle (> π)!
-        let aimTrackWeight = lerp(0.58, 1.0, max(reachEase, max(effort, playfulness)))
-        let aimRad = -CGFloat(pose.pawAimY) * 0.34 * aimTrackWeight - swatArc * 0.28
+        let aimTrackWeight = lerp(0.62, 1.0, max(reachEase, max(effort, playfulness)))
+        let aimRad = -CGFloat(pose.pawAimY) * 0.44 * aimTrackWeight - swatArc * 0.40
         let grabWave = sin(CGFloat(pose.strainPhase) * 5.2) * 0.08 * smoothstep(0.35, 1.0, effort)
-            + sin(CGFloat(pose.strainPhase) * 4.4) * 0.04 * playfulness * (1 - min(1, abs(swatLunge)))
+            + sin(CGFloat(pose.strainPhase) * 4.4) * 0.045 * playfulness * (1 - min(1, abs(swatLunge)))
         let idleBreath = breath * 0.03 * (1 - s) * (1 - max(effort, playfulness))
 
         let ffCarrySocket = CGPoint(x: shoulder.x - 16 - bellyBulge * 0.30, y: shoulder.y + 6)
@@ -533,19 +536,20 @@ struct VoidCatBodySkeleton {
             2.03 + frontSwingRad * 1.25 - fall * 1.62 - fallFlutter * 0.18
         )
 
-        // 4a. FAR Front Arm (always reaches out to track/chase the cursor, lunges & rakes playfully when cursor is nearby!).
+        // 4a. FAR Front Arm (always reaches out to track/chase the cursor, with full 6-move hunting articulation!).
         let ffDockSocket = CGPoint(
             x: chestOuter.x + 12 - bellyBulge * 0.40,
-            y: headCenter.y + h * (0.255 + 0.016 * min(belly, 1))
+            y: headCenter.y + h * (0.255 + 0.016 * min(belly, 1)) - swatArc * 5.0
         )
         let baseLenScale = lerp(0.55, lerp(1.16, 1.32, effort), reachEase)
-        let ffDockLenScale = max(0.48, baseLenScale + swatLunge * 0.22)
-        let hookCurl = max(0, -swatLunge) * 0.48
+        let ffDockLenScale = max(0.46, baseLenScale + swatLunge * 0.23)
+        let hookCurl = max(0, -swatLunge) * 0.44 + max(0, wristCurl) * 0.46
+        let cockBack = max(0, -wristCurl) * 0.42
         let lungeExtend = max(0, swatLunge) * 0.14
         let ffDockA = (
-            lerp(2.42, lerp(3.00, 3.12, effort), reachEase) + aimRad * 0.78 + idleBreath - hookCurl * 0.48 + lungeExtend * 0.35,
-            lerp(2.84, lerp(3.12, 3.18, effort), reachEase) + aimRad * 1.02 + grabWave + hookCurl * 0.38 + lungeExtend * 0.20,
-            lerp(3.08, lerp(3.20, 3.22, effort), reachEase) + aimRad * 1.12 - hookCurl * 1.25 + lungeExtend * 0.16
+            lerp(2.42, lerp(3.00, 3.12, effort), reachEase) + aimRad * 0.76 + idleBreath - hookCurl * 0.42 + lungeExtend * 0.32,
+            lerp(2.84, lerp(3.12, 3.18, effort), reachEase) + aimRad * 1.04 + grabWave + hookCurl * 0.34 - cockBack * 0.28 + lungeExtend * 0.22,
+            lerp(3.08, lerp(3.20, 3.22, effort), reachEase) + aimRad * 1.18 - hookCurl * 1.12 + cockBack * 0.65 + lungeExtend * 0.16
         )
         let farFrontLeg = VoidCatLimb.fromFK(
             socket: lerpPoint(ffDockSocket, ffCarrySocket, s),
@@ -694,13 +698,26 @@ struct VoidCatBodySkeleton {
         )
 
         // 5. Soft, Plump, FK-driven Tail (rooted genuinely inside rear rump, cascading follow-through!).
+        // When docked (`s = 0`), sweeps gracefully down from the rump and curls forward & UPWARD into a soft
+        // J-hook tip peeking playfully out from behind the screen edge (flicking excitedly when hunting!),
+        // then smoothly unfurls downward into the hanging J-tail as the cat is pulled out (`s: 0 → 1`)!
         let tailRoot = CGPoint(
             x: hip.x + dHip.x * 16 + tHip.x * 12,
             y: hip.y + dHip.y * 16 + tHip.y * 12
         )
-        let tailDockC1 = CGPoint(x: hip.x + 54, y: hip.y + 12)
-        let tailDockC2 = CGPoint(x: hip.x + 48 + sway * 0.08, y: hip.y + 56 + belly * 6)
-        let tailDockTip = CGPoint(x: hip.x + 14 + sway * 0.14, y: hip.y + 54 + belly * 6)
+        let huntWag = CGFloat(pose.tailHunting) * sin(CGFloat(pose.strainPhase) * 14.0) * 7.5 * (1 - s)
+        let tailDockC1 = CGPoint(
+            x: hip.x + 22,
+            y: hip.y + 42 + belly * 6
+        )
+        let tailDockC2 = CGPoint(
+            x: shoulder.x + 14 + sway * 0.22,
+            y: min(68, shoulder.y + 68 + belly * 4) + sway * 0.14
+        )
+        let tailDockTip = CGPoint(
+            x: shoulder.x - 24 - belly * 11 + sway * 0.36 + huntWag * 0.65,
+            y: shoulder.y + 38 + belly * 5 - sway * 0.34 - huntWag * 1.15
+        )
 
         let tailBaseSweepX = -sin(tailSwingRad) * 24 * s
         let tailHoldC1 = CGPoint(x: tailRoot.x + 38 + tailBaseSweepX * 0.42, y: tailRoot.y + 14)
@@ -796,6 +813,7 @@ enum VoidCatFullBodyArtist {
         }
         if skel.farFrontLeg.visibility > 0.02 {
             drawLimb(skel.farFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+            drawSwatVFX(pose: pose, limb: skel.farFrontLeg, orange: orange, in: g)
         }
 
         // 3. Unified torso (mask chest outline cleanly where docked reaching paw exits so it merges softly!).
@@ -1039,6 +1057,58 @@ enum VoidCatFullBodyArtist {
             ctx.stroke(shape, with: .color(OrangeTabby.ink), style: outlineStyle)
         } else {
             ctx.stroke(limb.openContourPath(), with: .color(OrangeTabby.ink), style: outlineStyle)
+        }
+    }
+
+    /// Crisp dual-stroke comic motion-swish arcs right beside the reaching paw during peak mouse-snatch strikes!
+    private static func drawSwatVFX(
+        pose: VoidCatPose,
+        limb: VoidCatLimb,
+        orange: Bool,
+        in ctx: GraphicsContext
+    ) {
+        let strength = CGFloat(min(max(pose.swatVFX, 0), 1)) * (1 - CGFloat(min(max(pose.carry, 0), 1)))
+        guard strength > 0.08 else { return }
+
+        let alpha = Double(smoothstep(0.08, 0.50, strength))
+        let tip = limb.p3
+        let tg = limb.tipTangent
+        let n = CGPoint(x: -tg.y, y: tg.x)
+        let arcDir: CGFloat = pose.pawSwatArc >= 0 ? 1.0 : -1.0
+
+        let outerColor = orange
+            ? OrangeTabby.ink.opacity(0.86 * alpha)
+            : Color(red: 0.42, green: 0.24, blue: 0.88).opacity(0.92 * alpha)
+        let innerColor = orange
+            ? OrangeTabby.cream.opacity(0.96 * alpha)
+            : Color(red: 0.96, green: 0.94, blue: 1.00).opacity(0.98 * alpha)
+
+        let specs: [(dist: CGFloat, span: CGFloat, sideOffset: CGFloat, lineW: CGFloat)] = [
+            (11.5, 13.0, 2.0, 1.55),
+            (17.0, 10.0, 5.5, 1.25),
+        ]
+        for s in specs {
+            let center = CGPoint(
+                x: tip.x + tg.x * s.dist - n.x * arcDir * s.sideOffset,
+                y: tip.y + tg.y * s.dist - n.y * arcDir * s.sideOffset
+            )
+            let p0 = CGPoint(
+                x: center.x - n.x * s.span * 0.55 - tg.x * 3.5,
+                y: center.y - n.y * s.span * 0.55 - tg.y * 3.5
+            )
+            let p1 = CGPoint(
+                x: center.x + n.x * s.span * 0.65 - tg.x * 1.5,
+                y: center.y + n.y * s.span * 0.65 - tg.y * 1.5
+            )
+            let ctrl = CGPoint(
+                x: center.x + tg.x * 4.5,
+                y: center.y + tg.y * 4.5
+            )
+            var swish = Path()
+            swish.move(to: p0)
+            swish.addQuadCurve(to: p1, control: ctrl)
+            ctx.stroke(swish, with: .color(outerColor), style: StrokeStyle(lineWidth: s.lineW + 1.5, lineCap: .round))
+            ctx.stroke(swish, with: .color(innerColor), style: StrokeStyle(lineWidth: s.lineW, lineCap: .round))
         }
     }
 

@@ -148,8 +148,16 @@ struct VoidCatPose {
     var pawAimY: Double = 0
     /// Playful mouse-snatch lunge (+ = dart forward to grab, - = hook & rake pull-back).
     var pawSwat: Double = 0
-    /// Vertical cat-bat swing arc perpendicular to the lunge (-1..+1).
+    /// Vertical cat-bat swing arc perpendicular to the lunge (-1.3 = raised high up, +1.3 = slapped low down).
     var pawSwatArc: Double = 0
+    /// Wrist curl articulation (-1 = cocked back open slap, +1 = hooked inward scooping cursor back).
+    var pawWristCurl: Double = 0
+    /// 0..1 comic paw-swipe motion lines at peak strike velocity.
+    var swatVFX: Double = 0
+    /// 0..1 pre-pounce crouch & butt-wiggle hunting tension.
+    var stalkWiggle: Double = 0
+    /// 0..1 hunting tail-twitch energy when locking onto the cursor.
+    var tailHunting: Double = 0
     /// Open palm / pink toe-bean visibility for playful grabs without triggering the straining face (0..1).
     var pawOpen: Double = 0
     /// 0..1 playful engagement when the cursor is teasing around the cat.
@@ -219,6 +227,10 @@ final class VoidCatRigController: ObservableObject {
     private var effort = RigSpring(0)
     private var pawSwat = RigSpring(0)
     private var pawSwatArc = RigSpring(0)
+    private var pawWristCurl = RigSpring(0)
+    private var swatVFX = RigSpring(0)
+    private var stalkWiggle = RigSpring(0)
+    private var tailHunting = RigSpring(0)
     private var pawOpen = RigSpring(0)
     private var playAttention = RigSpring(0)
     private var pawAimY = RigSpring(0)
@@ -286,15 +298,25 @@ final class VoidCatRigController: ObservableObject {
     private var petting = VoidCatPettingDetector()
     private var purrUntil: Double = -10
 
-    // Playful mouse-snatching ("抢鼠标") state when the cursor teases around the cat.
+    // Playful mouse-snatching ("抢鼠标") repertoire when the cursor teases around the cat.
+    private enum MousePlayMove: Int {
+        case stalkPounce   // crouch, butt-wiggle, explosive forward lunge, hook drag-in
+        case rapidFlurry   // fast triple "bap-bap-bap!" alternating cat slaps
+        case curiousTap    // head-tilt, ginger double boop-tap on a still/slow cursor
+        case overheadSlap  // raise paw high above face, smack straight down & hold
+        case scoopSweep    // wide circular arc sweeping & scooping cursor toward chest
+        case feintFlutter  // eager forward stretch + kitten paw-flutter at cursor
+    }
     private var lastMouseScreen: NSPoint?
     private var lastPlayMotionAt: Double = -10
     private var swatStartAt: Double = -10
-    private var swatDuration: Double = 0.42
+    private var swatDuration: Double = 0.55
     private var swatDir: Double = 1.0
-    private var swatComboLeft: Int = 0
+    private var currentPlayMove: MousePlayMove = .stalkPounce
     private var nextSwatAllowedAt: Double = 0
     private var swatCounter: Int = 0
+    private var playHeadTiltOffset: Double = 0
+    private var playEmergeOffset: Double = 0
 
     /// Called on click/poke: immediate squash-and-stretch impulse.
     func poke() {
@@ -617,86 +639,273 @@ final class VoidCatRigController: ObservableObject {
         let mouseRecentlyMoved = (clock - lastPlayMotionAt) < 3.8
         playAttention.target = playZone
 
-        // Launch playful single or double "bap-bap!" snatch lunges when the cursor teases nearby.
+        // Rich multi-move cat hunting repertoire when the cursor teases nearby!
         var swatTarget = 0.0
         var swatArcTarget = 0.0
         var pawOpenTarget = 0.0
-        if canPlayWithMouse && playZone > 0.15 {
+        var wristCurlTarget = 0.0
+        var swatVFXTarget = 0.0
+        var stalkWiggleTarget = 0.0
+        var huntingTailTarget = playZone * 0.65
+        playHeadTiltOffset = 0
+        playEmergeOffset = 0
+
+        if canPlayWithMouse && playZone > 0.14 {
             let activeT = (clock - swatStartAt) / max(0.1, swatDuration)
-            if activeT >= 1.0 {
-                if swatComboLeft > 0 && clock >= swatStartAt + swatDuration + 0.05 {
-                    swatComboLeft -= 1
-                    swatStartAt = clock
-                    swatDuration = 0.36
-                    swatDir = -swatDir
-                    squash.velocity += 1.9
-                    earPerk.velocity += 2.6
-                } else if mouseSpeed > 38 && clock >= nextSwatAllowedAt {
+            if activeT >= 1.0 && clock >= nextSwatAllowedAt {
+                let triggerMoving = mouseSpeed > 36
+                let triggerParked = playZone > 0.45 && mouseRecentlyMoved && clock >= nextSwatAllowedAt + 0.35
+                if triggerMoving || triggerParked {
                     swatCounter += 1
+                    let candidate: MousePlayMove
+                    if triggerMoving && mouseSpeed > 210 {
+                        // Fast teasing wiggle: alternate rapid bap-bap-bap flurry, overhead slap, and wide scoop!
+                        let fastMoves: [MousePlayMove] = [.rapidFlurry, .overheadSlap, .scoopSweep, .stalkPounce]
+                        candidate = fastMoves[swatCounter % fastMoves.count]
+                    } else if triggerParked && !triggerMoving {
+                        // Cursor parked teasingly near paw: curious double-tap, stalk-and-pounce, or playful flutter!
+                        let slowMoves: [MousePlayMove] = [.curiousTap, .stalkPounce, .feintFlutter, .overheadSlap]
+                        candidate = slowMoves[swatCounter % slowMoves.count]
+                    } else {
+                        // Normal drifting cursor: rich full rotation across all 6 moves!
+                        let allMoves: [MousePlayMove] = [
+                            .stalkPounce, .overheadSlap, .rapidFlurry, .scoopSweep, .curiousTap, .feintFlutter
+                        ]
+                        candidate = allMoves[swatCounter % allMoves.count]
+                    }
+                    // Anti-repeat: never play the exact same move twice in a row.
+                    if candidate == currentPlayMove {
+                        let nextIdx = (candidate.rawValue + 1) % 6
+                        currentPlayMove = MousePlayMove(rawValue: nextIdx) ?? .stalkPounce
+                    } else {
+                        currentPlayMove = candidate
+                    }
+
                     swatStartAt = clock
-                    swatDuration = 0.42
-                    if toMouseY < -24 {
+                    if toMouseY < -28 {
                         swatDir = -1.0
-                    } else if toMouseY > 24 {
+                    } else if toMouseY > 28 {
                         swatDir = 1.0
                     } else {
                         swatDir = (swatCounter % 2 == 0) ? 1.0 : -1.0
                     }
-                    swatComboLeft = (playZone > 0.50 && swatCounter % 2 == 1) ? 1 : 0
-                    nextSwatAllowedAt = clock + (playZone > 0.58 ? 0.58 : 0.88)
-                    squash.velocity += 2.4
-                    earPerk.velocity += 3.2
-                } else if playZone > 0.52 && mouseRecentlyMoved && clock >= nextSwatAllowedAt + 0.35 {
-                    // Curious little poke when the cursor parks teasingly right in front of the paw!
-                    swatCounter += 1
-                    swatStartAt = clock
-                    swatDuration = 0.44
-                    swatDir = (swatCounter % 2 == 0) ? 1.0 : -1.0
-                    swatComboLeft = 0
-                    nextSwatAllowedAt = clock + 1.30
-                    squash.velocity += 1.6
-                    earPerk.velocity += 2.2
+
+                    switch currentPlayMove {
+                    case .stalkPounce:
+                        swatDuration = 1.02
+                        nextSwatAllowedAt = clock + swatDuration + (playZone > 0.55 ? 0.36 : 0.62)
+                        squash.velocity -= 2.2
+                    case .rapidFlurry:
+                        swatDuration = 0.78
+                        nextSwatAllowedAt = clock + swatDuration + (playZone > 0.55 ? 0.32 : 0.58)
+                        squash.velocity += 2.6
+                    case .curiousTap:
+                        swatDuration = 0.92
+                        nextSwatAllowedAt = clock + swatDuration + 0.68
+                        squash.velocity += 1.4
+                    case .overheadSlap:
+                        swatDuration = 0.84
+                        nextSwatAllowedAt = clock + swatDuration + (playZone > 0.55 ? 0.38 : 0.64)
+                        squash.velocity += 2.2
+                    case .scoopSweep:
+                        swatDuration = 0.88
+                        nextSwatAllowedAt = clock + swatDuration + (playZone > 0.55 ? 0.36 : 0.62)
+                        squash.velocity += 2.0
+                    case .feintFlutter:
+                        swatDuration = 0.82
+                        nextSwatAllowedAt = clock + swatDuration + 0.52
+                        squash.velocity += 1.8
+                    }
+                    earPerk.velocity += 2.4
                 }
             }
 
             let t = (clock - swatStartAt) / max(0.1, swatDuration)
             if t >= 0 && t < 1.0 {
-                if t < 0.17 {
-                    // Quick coil/wind-up anticipation before batting
-                    swatTarget = -0.28
-                    swatArcTarget = -0.52 * swatDir
-                    pawOpenTarget = 0.25
-                } else if t < 0.52 {
-                    // Fast forward snatch lunge with open pink toe beans!
-                    swatTarget = 1.12
-                    swatArcTarget = 0.68 * swatDir
-                    pawOpenTarget = 1.0
-                } else if t < 0.84 {
-                    // Hook & rake pull-back (trying to steal the mouse back!)
-                    swatTarget = -0.44
-                    swatArcTarget = 0.18 * swatDir
-                    pawOpenTarget = 0.0
-                } else {
-                    swatTarget = 0.0
-                    swatArcTarget = 0.0
-                    pawOpenTarget = 0.0
+                switch currentPlayMove {
+                case .stalkPounce:
+                    // 1. Crouch + cute pre-pounce butt-wiggle → 2. Explosive forward pounce → 3. Hook drag-in!
+                    if t < 0.42 {
+                        let c = t / 0.42
+                        swatTarget = -0.34 * sin(c * .pi * 0.65)
+                        swatArcTarget = sin(t * 28.0) * 0.14
+                        wristCurlTarget = 0.45
+                        stalkWiggleTarget = sin(c * .pi)
+                        huntingTailTarget = 1.0
+                        playEmergeOffset = -0.09 * sin(c * .pi * 0.8)
+                        playHeadTiltOffset = sin(t * 26.0) * 3.8 + 4.0
+                    } else if t < 0.68 {
+                        let p = (t - 0.42) / 0.26
+                        swatTarget = 1.32
+                        swatArcTarget = 0.45 * swatDir * sin(p * .pi)
+                        pawOpenTarget = 1.0
+                        wristCurlTarget = -0.55
+                        swatVFXTarget = sin(p * .pi)
+                        huntingTailTarget = 0.95
+                        playEmergeOffset = 0.24
+                        playHeadTiltOffset = -9.5
+                    } else {
+                        let r = (t - 0.68) / 0.32
+                        swatTarget = -0.52 * sin(r * .pi)
+                        swatArcTarget = 0.22 * swatDir * (1.0 - r)
+                        wristCurlTarget = 0.92 * sin(r * .pi)
+                        playEmergeOffset = 0.06 * (1.0 - r)
+                        playHeadTiltOffset = -3.0 * (1.0 - r)
+                    }
+
+                case .rapidFlurry:
+                    // Triple rapid alternating cat slaps ("bap-bap-bap!") with crisp swoosh lines!
+                    let beat = t * 3.0
+                    let beatIdx = Int(beat)
+                    let u = beat - Double(beatIdx)
+                    let altDir = (beatIdx % 2 == 0) ? swatDir : -swatDir
+                    huntingTailTarget = 1.0
+                    playEmergeOffset = 0.14
+                    if u < 0.24 {
+                        swatTarget = -0.22
+                        swatArcTarget = -0.78 * altDir
+                        wristCurlTarget = -0.30
+                        pawOpenTarget = 0.35
+                        playHeadTiltOffset = -4.0 * altDir
+                    } else if u < 0.66 {
+                        let s = (u - 0.24) / 0.42
+                        swatTarget = 1.08
+                        swatArcTarget = 0.84 * altDir
+                        pawOpenTarget = 1.0
+                        wristCurlTarget = -0.45
+                        swatVFXTarget = sin(s * .pi)
+                        playHeadTiltOffset = 6.5 * altDir - 5.0
+                    } else {
+                        swatTarget = -0.28
+                        swatArcTarget = 0.20 * altDir
+                        wristCurlTarget = 0.55
+                    }
+
+                case .curiousTap:
+                    // Head-tilted ginger double boop-tap ("poke... poke? is it alive?")
+                    huntingTailTarget = 0.72
+                    if t < 0.24 {
+                        swatTarget = 0.32
+                        swatArcTarget = -0.35
+                        playHeadTiltOffset = 11.0
+                        playEmergeOffset = 0.08
+                    } else if t < 0.48 {
+                        let u = (t - 0.24) / 0.24
+                        swatTarget = 0.58 + 0.22 * sin(u * .pi)
+                        swatArcTarget = -0.30 + 0.75 * sin(u * .pi)
+                        pawOpenTarget = 0.55 * sin(u * .pi)
+                        wristCurlTarget = 0.25 * sin(u * .pi)
+                        playHeadTiltOffset = 10.5
+                        playEmergeOffset = 0.12
+                    } else if t < 0.76 {
+                        let u = (t - 0.48) / 0.28
+                        swatTarget = 0.62 + 0.28 * sin(u * .pi)
+                        swatArcTarget = -0.22 + 0.82 * sin(u * .pi)
+                        pawOpenTarget = 0.80 * sin(u * .pi)
+                        wristCurlTarget = 0.35 * sin(u * .pi)
+                        playHeadTiltOffset = -9.5
+                        playEmergeOffset = 0.15
+                    } else {
+                        let u = (t - 0.76) / 0.24
+                        swatTarget = -0.20 * sin(u * .pi)
+                        swatArcTarget = 0.0
+                        playHeadTiltOffset = -6.0 * (1.0 - u)
+                    }
+
+                case .overheadSlap:
+                    // High dramatic wind-up above face → smack straight down & pin!
+                    huntingTailTarget = 0.95
+                    if t < 0.34 {
+                        let u = t / 0.34
+                        swatTarget = -0.18 + 0.15 * u
+                        swatArcTarget = -1.25 * sin(u * .pi * 0.5)
+                        pawOpenTarget = 0.90 * u
+                        wristCurlTarget = -0.75 * u
+                        playHeadTiltOffset = -10.0 * u
+                        playEmergeOffset = 0.06
+                    } else if t < 0.58 {
+                        let u = (t - 0.34) / 0.24
+                        swatTarget = 1.10
+                        swatArcTarget = -1.25 + 2.35 * min(1.0, u * 1.25)
+                        pawOpenTarget = 1.0
+                        wristCurlTarget = 0.20
+                        swatVFXTarget = sin(u * .pi)
+                        playHeadTiltOffset = 8.5 * u - 5.0
+                        playEmergeOffset = 0.20
+                    } else if t < 0.78 {
+                        // Cheeky brief "gotcha!" pin hold
+                        swatTarget = 0.92
+                        swatArcTarget = 0.96
+                        pawOpenTarget = 0.85
+                        wristCurlTarget = 0.40
+                        playHeadTiltOffset = 4.0
+                        playEmergeOffset = 0.16
+                    } else {
+                        let u = (t - 0.78) / 0.22
+                        swatTarget = 0.92 * (1.0 - u) - 0.25 * sin(u * .pi)
+                        swatArcTarget = 0.96 * (1.0 - u)
+                        wristCurlTarget = 0.75 * sin(u * .pi)
+                    }
+
+                case .scoopSweep:
+                    // Wide graceful 180° circular sweep scooping the cursor back into its den!
+                    huntingTailTarget = 0.90
+                    let angle = t * .pi * 2.0
+                    swatTarget = sin(angle - 0.45) * 0.92 + 0.28
+                    swatArcTarget = -cos(angle) * 0.96 * swatDir
+                    pawOpenTarget = (t > 0.18 && t < 0.60) ? 1.0 : 0.0
+                    wristCurlTarget = (t > 0.52) ? 1.05 * sin(((t - 0.52) / 0.48) * .pi) : -0.35 * sin(t * .pi)
+                    swatVFXTarget = (t > 0.22 && t < 0.62) ? sin(((t - 0.22) / 0.40) * .pi) : 0.0
+                    playHeadTiltOffset = -7.5 * sin(t * .pi) + swatArcTarget * 4.0
+                    playEmergeOffset = 0.18 * sin(t * .pi)
+
+                case .feintFlutter:
+                    // Eager forward stretch + rapid kitten paw-flutter trying to snag a slippery cursor!
+                    huntingTailTarget = 0.88
+                    if t < 0.76 {
+                        let env = sin((t / 0.76) * .pi)
+                        swatTarget = 0.88 * env + sin(t * 28.0) * 0.24 * env
+                        swatArcTarget = cos(t * 24.0) * 0.56 * env * swatDir
+                        pawOpenTarget = 0.95 * env
+                        wristCurlTarget = sin(t * 26.0) * 0.55 * env
+                        swatVFXTarget = 0.65 * env
+                        playHeadTiltOffset = -6.0 * env + sin(t * 14.0) * 5.0 * env
+                        playEmergeOffset = 0.16 * env
+                    } else {
+                        let u = (t - 0.76) / 0.24
+                        swatTarget = -0.30 * sin(u * .pi)
+                        wristCurlTarget = 0.65 * sin(u * .pi)
+                    }
                 }
             } else {
-                // Between swipes: eager, alive hover-bob poised to pounce on the cursor!
-                swatTarget = sin(clock * 3.8) * 0.08 * playZone
-                swatArcTarget = cos(clock * 2.9) * 0.14 * playZone
+                // Between moves: alert, alive hunter's poise with curious head-tilt & subtle paw hover-bob!
+                swatTarget = sin(clock * 3.6) * 0.09 * playZone
+                swatArcTarget = cos(clock * 2.7) * 0.18 * playZone
+                wristCurlTarget = (0.18 + 0.18 * sin(clock * 4.2)) * playZone
+                playHeadTiltOffset = sin(clock * 1.9) * 5.5 * playZone
             }
-        } else {
-            swatComboLeft = 0
+        } else if farPeek > 0.25 && canPlayWithMouse {
+            // Even when cursor is further across the screen: occasional playful "come here!" finger-flex beckon!
+            let cycle = (clock * 0.42).truncatingRemainder(dividingBy: 1.0)
+            if cycle < 0.28 {
+                let u = cycle / 0.28
+                wristCurlTarget = sin(u * .pi * 2.0) * 0.45 * farPeek
+                pawOpenTarget = sin(u * .pi) * 0.55 * farPeek
+            }
+            huntingTailTarget = farPeek * 0.45
         }
         pawSwat.target = swatTarget
         pawSwatArc.target = swatArcTarget
+        pawWristCurl.target = wristCurlTarget
+        swatVFX.target = swatVFXTarget
+        stalkWiggle.target = stalkWiggleTarget
+        tailHunting.target = huntingTailTarget
         pawOpen.target = pawOpenTarget
 
         // Targets ---------------------------------------------------------
         // Keep the cat comfortably peeking out with its reaching paw ALWAYS out to chase/snatch the cursor!
         let basePeek = 0.36
-        let playLean = 0.14 * playAttention.value + 0.11 * max(0, pawSwat.value)
+        let playLean = 0.14 * playAttention.value + 0.10 * max(0, pawSwat.value) + playEmergeOffset
         var emergeTarget: Double
         if isDigesting {
             // Satisfied digestion pose: stay comfortably visible while slimming down & squinting happily
@@ -809,7 +1018,7 @@ final class VoidCatRigController: ObservableObject {
         tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1)
         if !isBurpLocked {
             tilt += -9.0 * farPeek // crane curiously toward distant mouse
-            tilt += -5.0 * playAttention.value - 4.2 * max(0, pawSwat.value) + 5.0 * pawAimY.value * playAttention.value
+            tilt += -4.5 * playAttention.value - 3.6 * max(0, pawSwat.value) + 5.0 * pawAimY.value * playAttention.value + playHeadTiltOffset
         }
         if swallowing { tilt += 5 }
         if sinceSpit < 0.35 { tilt += -7 * (1 - sinceSpit / 0.35) }
@@ -942,7 +1151,7 @@ final class VoidCatRigController: ObservableObject {
         // Integrate -------------------------------------------------------
         if headless {
             proximity.snap()
-            emerge.snap(); pawReach.snap(); effort.snap(); pawSwat.snap(); pawSwatArc.snap(); pawOpen.snap(); playAttention.snap(); pawAimY.snap()
+            emerge.snap(); pawReach.snap(); effort.snap(); pawSwat.snap(); pawSwatArc.snap(); pawWristCurl.snap(); swatVFX.snap(); stalkWiggle.snap(); tailHunting.snap(); pawOpen.snap(); playAttention.snap(); pawAimY.snap()
             squash.snap(); belly.snap(); headTilt.snap(); eyeWide.snap()
             earPerk.snap(); mouth.snap(); purr.snap(); pupilX.snap(); pupilY.snap(); dragTilt.snap()
             carry.snap(); carrySwing.snap()
@@ -958,9 +1167,13 @@ final class VoidCatRigController: ObservableObject {
             emerge.step(dt: dt, omega: emergeOmega, zeta: emergeZeta)
             pawReach.step(dt: dt, omega: 11.5, zeta: 0.92)
             effort.step(dt: dt, omega: 10.5, zeta: 0.90)
-            pawSwat.step(dt: dt, omega: 21.0, zeta: 0.56)
-            pawSwatArc.step(dt: dt, omega: 18.5, zeta: 0.52)
-            pawOpen.step(dt: dt, omega: 22.0, zeta: 0.78)
+            pawSwat.step(dt: dt, omega: 22.0, zeta: 0.56)
+            pawSwatArc.step(dt: dt, omega: 20.0, zeta: 0.54)
+            pawWristCurl.step(dt: dt, omega: 20.0, zeta: 0.62)
+            swatVFX.step(dt: dt, omega: 28.0, zeta: 0.85)
+            stalkWiggle.step(dt: dt, omega: 14.0, zeta: 0.80)
+            tailHunting.step(dt: dt, omega: 9.0, zeta: 0.85)
+            pawOpen.step(dt: dt, omega: 24.0, zeta: 0.78)
             playAttention.step(dt: dt, omega: 9.5, zeta: 0.86)
             pawAimY.step(dt: dt, omega: 15.0, zeta: 0.78)
             squash.step(dt: dt, omega: 14, zeta: 0.88)
@@ -1011,9 +1224,10 @@ final class VoidCatRigController: ObservableObject {
         let twitch = (twT >= 0 && twT < 0.3) ? sin(twT / 0.3 * .pi) : 0
 
         let happyTail = max(purr.value, burpT > 0.02 ? 0.75 : 0)
-        let excitement = max(happyTail, max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(playAttention.value * 0.85, max(proximity.value * 0.5, farPeek * 0.45)))))
-        tailPhase += dt * (2.6 + 4.8 * excitement)
-        let tailSway = (sin(tailPhase) + 0.35 * sin(tailPhase * 1.7 + 0.8)) * (10.0 + 10.0 * excitement)
+        let excitement = max(happyTail, max(swallowing ? 1 : 0, max(shelfOpen ? 0.6 : 0, max(tailHunting.value, max(proximity.value * 0.5, farPeek * 0.45)))))
+        tailPhase += dt * (2.6 + 5.6 * excitement)
+        let huntingTwitch = sin(tailPhase * 2.7) * 7.5 * tailHunting.value
+        let tailSway = (sin(tailPhase) + 0.35 * sin(tailPhase * 1.7 + 0.8)) * (11.0 + 11.0 * excitement) + huntingTwitch
 
         vortexAngle += dt * 380 * max(0.15, mouth.value)
         if vortexAngle > 3600 { vortexAngle -= 3600 }
@@ -1023,8 +1237,12 @@ final class VoidCatRigController: ObservableObject {
         pose.pawReach = Self.clamp(pawReach.value, 0, 1)
         pose.effort = Self.clamp(effort.value, 0, 1)
         pose.pawAimY = Self.clamp(pawAimY.value, -1, 1)
-        pose.pawSwat = Self.clamp(pawSwat.value, -0.6, 1.35)
-        pose.pawSwatArc = Self.clamp(pawSwatArc.value, -1.2, 1.2)
+        pose.pawSwat = Self.clamp(pawSwat.value, -0.7, 1.45)
+        pose.pawSwatArc = Self.clamp(pawSwatArc.value, -1.4, 1.4)
+        pose.pawWristCurl = Self.clamp(pawWristCurl.value, -1.2, 1.25)
+        pose.swatVFX = Self.clamp(swatVFX.value, 0, 1)
+        pose.stalkWiggle = Self.clamp(stalkWiggle.value, 0, 1)
+        pose.tailHunting = Self.clamp(tailHunting.value, 0, 1)
         pose.pawOpen = Self.clamp(pawOpen.value, 0, 1)
         pose.playfulness = Self.clamp(playAttention.value, 0, 1)
         pose.strainPhase = headless ? 0.25 : clock
