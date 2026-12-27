@@ -23,6 +23,61 @@ enum CatPointerTracker {
     static let slotWidth: CGFloat = 196
     static let slotHeight: CGFloat = 180
 
+    static var currentPose = VoidCatPose(emerge: 0.24)
+    private static var dragBaseline: Int = NSPasteboard(name: .drag).changeCount
+    private static var anchorPose: VoidCatPose?
+    private(set) static var externalDragActive = false
+
+    /// A pressed button alone is not a drag. Require a new system dragging pasteboard session.
+    static func refreshDragDetection() {
+        guard !headless else { return }
+        let pb = NSPasteboard(name: .drag)
+        let leftDown = (NSEvent.pressedMouseButtons & 1) != 0
+        guard leftDown else {
+            dragBaseline = pb.changeCount
+            anchorPose = nil
+            externalDragActive = false
+            return
+        }
+        if anchorPose == nil { anchorPose = currentPose }
+        guard !VoidDragCoordinator.isInternalDrag, !isVerticalDragging,
+              pb.changeCount != dragBaseline else {
+            externalDragActive = false
+            return
+        }
+        let types = pb.types ?? []
+        externalDragActive = types.contains { EdgeDropTypes.supported.contains($0) }
+    }
+
+    static func beginPointerPress() {
+        guard !headless else { return }
+        dragBaseline = NSPasteboard(name: .drag).changeCount
+        externalDragActive = false
+        anchorPose = currentPose
+    }
+
+    static func geometry(panelSize: CGSize, pose: VoidCatPose? = nil) -> VoidCatInteractionGeometry {
+        let p = pose ?? currentPose
+        return VoidCatInteractionGeometry(
+            panelSize: panelSize,
+            edgeSide: edgeSide,
+            emerge: p.emerge,
+            belly: p.belly,
+            headShiftX: p.headShiftX,
+            headShiftY: p.headShiftY
+        )
+    }
+
+    /// Keep the entry zone stable while the cat leans forward to inhale.
+    static func acceptsDrop(_ point: CGPoint, panelSize: CGSize) -> Bool {
+        let current = geometry(panelSize: panelSize)
+        if let anchor = anchorPose {
+            return geometry(panelSize: panelSize, pose: anchor).containsDrop(point)
+                || current.containsFace(point)
+        }
+        return current.containsDrop(point)
+    }
+
     static func noteVerticalDrag(deltaY: CGFloat) {
         isVerticalDragging = true
         verticalDragVelocity = verticalDragVelocity * 0.6 + deltaY * 0.4
@@ -252,7 +307,6 @@ final class VoidCatRigController: ObservableObject {
         var toMouseX: Double = 0   // interior-space, + = toward screen interior
         var toMouseY: Double = 0   // canvas-space, + = down
         var screenWidth: Double = 1440.0
-        var buttonsDown = false
         if !headless && CatPointerTracker.panelFrame != .zero {
             let mouse = NSEvent.mouseLocation
             let head = headScreenPoint()
@@ -265,7 +319,6 @@ final class VoidCatRigController: ObservableObject {
             if let screen = NSScreen.screens.first(where: { $0.frame.intersects(CatPointerTracker.panelFrame) }) ?? NSScreen.main {
                 screenWidth = max(600.0, Double(screen.frame.width))
             }
-            buttonsDown = NSEvent.pressedMouseButtons != 0
         }
 
         let prox = max(0, min(1, 1 - dist / 260.0))
@@ -279,13 +332,20 @@ final class VoidCatRigController: ObservableObject {
         let farPeek: Double = Self.clamp((acrossRatio - 0.14) / 0.74, 0.0, 1.0)
         let oppositeEdgeEffort: Double = Self.clamp((acrossRatio - 0.78) / 0.17, 0.0, 1.0)
 
-        // Drag approach: a file being dragged FROM OUTSIDE toward the cat.
-        let approachActive = !hovered && buttonsDown && dist < 240 && !CatPointerTracker.isVerticalDragging
+        // Only an actual external drag immediately in front of the face or mouth triggers inhalation.
+        var approachActive = false
+        if !headless && CatPointerTracker.panelFrame != .zero {
+            CatPointerTracker.refreshDragDetection()
+            let frame = CatPointerTracker.panelFrame
+            let mouse = NSEvent.mouseLocation
+            let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+            approachActive = CatPointerTracker.externalDragActive
+                && !CatPointerTracker.isVerticalDragging
+                && CatPointerTracker.acceptsDrop(point, panelSize: frame.size)
+        }
         var approach = 0.0
-        if dragTargeted {
+        if dragTargeted || approachActive {
             approach = 1.0
-        } else if approachActive {
-            approach = max(0, min(1, 1 - dist / 240.0))
         }
         if dragTargeted || approach > 0.35 {
             lastDragApproachAt = clock
@@ -510,6 +570,7 @@ final class VoidCatRigController: ObservableObject {
         pose.vortexAngle = vortexAngle
         pose.suctionPhase = headless ? 0.3 : (clock * 1.6).truncatingRemainder(dividingBy: 1)
         pose.puffPhase = headless ? 0.4 : (clock * 0.8).truncatingRemainder(dividingBy: 1)
+        if !headless { CatPointerTracker.currentPose = pose }
         return pose
     }
 

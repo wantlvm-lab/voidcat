@@ -4,18 +4,48 @@ import SwiftUI
 import VoidCatCore
 
 private final class NonActivatingEdgePanel: NSPanel {
+    var onMouseDown: (() -> Void)?
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown || event.type == .rightMouseDown || event.type == .otherMouseDown {
+            onMouseDown?()
+        }
+        super.sendEvent(event)
+    }
 }
 
 private final class EdgeDropContainerView: NSView {
     var onDragEntered: (() -> Void)?
     var onDragExited: (() -> Void)?
     var onPerformDrop: ((NSPasteboard) -> Bool)?
+    var acceptsPoint: ((CGPoint) -> Bool)?
+    var capturesPointer: ((CGPoint) -> Bool)?
+    var geometry: (() -> VoidCatInteractionGeometry)?
+
+    private struct SavedItem {
+        var frame: NSRect
+        var components: [NSDraggingImageComponent]
+        var provider: (() -> [NSDraggingImageComponent])?
+        var cursorOffset: NSPoint
+    }
+
+    private var targeted = false
+    private var savedItems: [Int: SavedItem] = [:]
+    private var savedFormation: NSDraggingFormation?
+    private var appliedFrames: [Int: NSRect] = [:]
+    private var completedDrop = false
+    private var sequence: Int?
+
+    static let gifType = NSPasteboard.PasteboardType("com.compuserve.gif")
+    static let supportedTypes: [NSPasteboard.PasteboardType] = [
+        .fileURL, .URL, .png, .tiff, .string, gifType, .html
+    ]
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        registerForDraggedTypes([.fileURL, .URL, .png, .tiff, .string])
+        registerForDraggedTypes(Self.supportedTypes)
     }
 
     @available(*, unavailable)
@@ -23,39 +53,254 @@ private final class EdgeDropContainerView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if VoidDragCoordinator.isInternalDrag {
-            return []
+    private func topPoint(_ p: NSPoint) -> CGPoint {
+        CGPoint(x: p.x - bounds.minX, y: isFlipped ? p.y - bounds.minY : bounds.maxY - p.y)
+    }
+
+    private func viewRect(_ r: CGRect) -> NSRect {
+        NSRect(
+            x: r.minX + bounds.minX,
+            y: isFlipped ? r.minY + bounds.minY : bounds.maxY - r.maxY,
+            width: r.width,
+            height: r.height
+        )
+    }
+
+    private func location(_ sender: NSDraggingInfo) -> NSPoint {
+        convert(sender.draggingLocation, from: nil)
+    }
+
+    private func accepts(_ sender: NSDraggingInfo) -> Bool {
+        guard !VoidDragCoordinator.isInternalDrag else { return false }
+        return acceptsPoint?(topPoint(location(sender))) ?? false
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if let capturesPointer = capturesPointer, !capturesPointer(topPoint(local)) {
+            return nil
         }
-        onDragEntered?()
-        return .copy
+        return super.hitTest(point)
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if sequence != sender.draggingSequenceNumber {
+            clearPreviewState()
+            sequence = sender.draggingSequenceNumber
+        }
+        return updateDrag(sender)
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if VoidDragCoordinator.isInternalDrag {
+        updateDrag(sender)
+    }
+
+    private func updateDrag(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard accepts(sender) else {
+            leaveTarget(sender)
             return []
         }
+        if !targeted {
+            targeted = true
+            onDragEntered?()
+        }
+        shrinkPreview(sender)
+        sender.animatesToDestination = true
         return .copy
     }
 
+    private func scaledComponents(
+        _ components: [NSDraggingImageComponent],
+        from original: NSSize,
+        to size: NSSize
+    ) -> [NSDraggingImageComponent] {
+        guard original.width > 0, original.height > 0 else { return components }
+        let sx = size.width / original.width
+        let sy = size.height / original.height
+        return components.map { component in
+            let copy = NSDraggingImageComponent(key: component.key)
+            copy.contents = component.contents
+            copy.frame = NSRect(
+                x: component.frame.minX * sx,
+                y: component.frame.minY * sy,
+                width: component.frame.width * sx,
+                height: component.frame.height * sy
+            )
+            return copy
+        }
+    }
+
+    private func enumerate(_ sender: NSDraggingInfo, _ body: @escaping (NSDraggingItem, Int) -> Void) {
+        sender.enumerateDraggingItems(
+            options: [],
+            for: self,
+            classes: [NSPasteboardItem.self],
+            searchOptions: [:]
+        ) { item, index, _ in
+            body(item, index)
+        }
+    }
+
+    private func shrinkPreview(_ sender: NSDraggingInfo) {
+        guard let geo = geometry?() else { return }
+        let cursor = location(sender)
+        if savedFormation == nil {
+            savedFormation = sender.draggingFormation
+        }
+        enumerate(sender) { [self] item, index in
+            if savedItems[index] == nil {
+                let components = item.imageComponents ?? []
+                var frame = item.draggingFrame
+                if frame.width <= 0 || frame.height <= 0 || !frame.width.isFinite || !frame.height.isFinite {
+                    let union = components.reduce(NSRect.null) { $0.union($1.frame) }
+                    guard !union.isNull, union.width > 0, union.height > 0 else { return }
+                    frame = NSRect(origin: frame.origin, size: union.size)
+                }
+                savedItems[index] = SavedItem(
+                    frame: frame,
+                    components: components,
+                    provider: item.imageComponentsProvider,
+                    cursorOffset: NSPoint(x: frame.minX - cursor.x, y: frame.minY - cursor.y)
+                )
+            }
+            guard let saved = savedItems[index],
+                  let top = geo.thumbnailFrame(original: saved.frame.size, index: index) else { return }
+            let target = viewRect(top)
+            if let previous = appliedFrames[index],
+               abs(previous.minX - target.minX) < 0.5,
+               abs(previous.minY - target.minY) < 0.5,
+               abs(previous.width - target.width) < 0.5,
+               abs(previous.height - target.height) < 0.5 {
+                return
+            }
+            item.draggingFrame = target
+            if !saved.components.isEmpty {
+                let components = scaledComponents(saved.components, from: saved.frame.size, to: target.size)
+                item.imageComponentsProvider = { components }
+            }
+            appliedFrames[index] = target
+        }
+        if !savedItems.isEmpty && sender.draggingFormation != .none {
+            sender.draggingFormation = .none
+        }
+    }
+
+    private func restorePreview(_ sender: NSDraggingInfo?) {
+        if let sender = sender, !savedItems.isEmpty {
+            let cursor = location(sender)
+            enumerate(sender) { [self] item, index in
+                guard let saved = savedItems[index] else { return }
+                item.draggingFrame = NSRect(
+                    x: cursor.x + saved.cursorOffset.x,
+                    y: cursor.y + saved.cursorOffset.y,
+                    width: saved.frame.width,
+                    height: saved.frame.height
+                )
+                if let provider = saved.provider {
+                    item.imageComponentsProvider = provider
+                } else if !saved.components.isEmpty {
+                    let components = saved.components
+                    item.imageComponentsProvider = { components }
+                }
+            }
+            if let formation = savedFormation {
+                sender.draggingFormation = formation
+            }
+            sender.animatesToDestination = false
+        }
+        clearPreviewState()
+    }
+
+    private func clearPreviewState() {
+        savedItems.removeAll()
+        appliedFrames.removeAll()
+        savedFormation = nil
+        completedDrop = false
+    }
+
+    private func leaveTarget(_ sender: NSDraggingInfo?) {
+        if !completedDrop {
+            restorePreview(sender)
+        }
+        if targeted {
+            targeted = false
+            onDragExited?()
+        }
+    }
+
     override func draggingExited(_ sender: NSDraggingInfo?) {
-        onDragExited?()
+        leaveTarget(sender)
+        sequence = nil
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        !VoidDragCoordinator.isInternalDrag
+        guard accepts(sender) else {
+            leaveTarget(sender)
+            return false
+        }
+        sender.animatesToDestination = true
+        return true
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard !VoidDragCoordinator.isInternalDrag else { return false }
+        guard accepts(sender) else {
+            leaveTarget(sender)
+            return false
+        }
         let accepted = onPerformDrop?(sender.draggingPasteboard) ?? false
-        onDragExited?()
+        if accepted {
+            sender.animatesToDestination = true
+            if let geo = geometry?() {
+                let mouth = geo.panelPoint(geo.mouth)
+                enumerate(sender) { [self] item, index in
+                    guard let saved = savedItems[index],
+                          let size = VoidCatInteractionGeometry.thumbnailSize(for: saved.frame.size, maxSide: 8) else { return }
+                    let rect = CGRect(
+                        x: mouth.x - size.width / 2,
+                        y: mouth.y - size.height / 2,
+                        width: size.width,
+                        height: size.height
+                    )
+                    item.draggingFrame = viewRect(rect)
+                    if !saved.components.isEmpty {
+                        let components = scaledComponents(saved.components, from: saved.frame.size, to: size)
+                        item.imageComponentsProvider = { components }
+                    }
+                }
+            }
+            completedDrop = true
+            if targeted {
+                targeted = false
+                onDragExited?()
+            }
+        } else {
+            leaveTarget(sender)
+        }
         return accepted
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
-        onDragExited?()
+        if targeted {
+            targeted = false
+            onDragExited?()
+        }
     }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        if targeted {
+            targeted = false
+            onDragExited?()
+        }
+        clearPreviewState()
+        sequence = nil
+    }
+}
+
+enum EdgeDropTypes {
+    static let supported: [NSPasteboard.PasteboardType] = [
+        .fileURL, .URL, .png, .tiff, .string,
+        NSPasteboard.PasteboardType("com.compuserve.gif"), .html
+    ]
 }
 
 /// Owns a global NSEvent monitor and removes it when released (kept out of the @MainActor class
@@ -77,6 +322,9 @@ final class EdgePanelController {
     private let dropContainer: EdgeDropContainerView
     private var hostingView: NSHostingView<EdgeShelfRootView>!
     private var cancellables: Set<AnyCancellable> = []
+    private var pointerTimer: Timer?
+    private let pressMonitor = GlobalEventMonitorBox()
+    private var capturedMousePress = false
     /// Whether the panel currently has the expanded frame (may lag behind isShelfOpen while closing).
     private var frameIsExpanded = false
     private var pendingShrink: DispatchWorkItem?
@@ -147,14 +395,28 @@ final class EdgePanelController {
         self.hostingView = hostingView
 
         container.onDragEntered = { [weak store] in
-            Task { @MainActor in
-                store?.isDragTargeted = true
-            }
+            if store?.isDragTargeted == false { store?.isDragTargeted = true }
         }
         container.onDragExited = { [weak store] in
-            Task { @MainActor in
-                store?.isDragTargeted = false
+            if store?.isDragTargeted == true { store?.isDragTargeted = false }
+        }
+        container.acceptsPoint = { [weak self] point in
+            guard let self = self else { return false }
+            return CatPointerTracker.acceptsDrop(point, panelSize: self.dropContainer.bounds.size)
+        }
+        container.geometry = { [weak self] in
+            guard let self = self else {
+                return VoidCatInteractionGeometry(panelSize: .zero, edgeSide: .right)
             }
+            return CatPointerTracker.geometry(panelSize: self.dropContainer.bounds.size)
+        }
+        container.capturesPointer = { [weak self] point in
+            guard let self = self else { return true }
+            if self.capturedMousePress { return true }
+            return self.shouldCapturePointer(at: point)
+        }
+        panel.onMouseDown = { [weak self] in
+            self?.capturedMousePress = true
         }
         container.onPerformDrop = { [weak store] pb in
             store?.swallow(pasteboard: pb) ?? false
@@ -168,6 +430,69 @@ final class EdgePanelController {
         installScrollMonitor()
         frameIsExpanded = store.isShelfOpen
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
+        installPointerTracking()
+    }
+
+    private func installPointerTracking() {
+        pressMonitor.token = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { _ in
+            MainActor.assumeIsolated {
+                CatPointerTracker.beginPointerPress()
+            }
+        }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.updatePointerPassthrough()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        pointerTimer = timer
+        updatePointerPassthrough()
+    }
+
+    private func shouldCapturePointer(at point: CGPoint) -> Bool {
+        let size = dropContainer.bounds.size
+        if CatPointerTracker.externalDragActive &&
+            CatPointerTracker.acceptsDrop(point, panelSize: size) {
+            return true
+        }
+        let geo = CatPointerTracker.geometry(panelSize: size)
+        if geo.containsCat(point, pawReach: CatPointerTracker.currentPose.pawReach) {
+            return true
+        }
+        guard store.isShelfOpen, !store.items.isEmpty else { return false }
+        let isRight = store.settings.edgeSide == .right
+        let center = OrbitLayout.catCenter(panelSize: size, isRight: isRight)
+        let count = min(store.items.count, OrbitLayout.maxVisible)
+        for slot in 0..<count {
+            let c = OrbitLayout.point(slot: slot, visibleCount: count, catCenter: center, isRight: isRight)
+            // Include the hovered scale and the small remove button.
+            let rect = CGRect(x: c.x - 74, y: c.y - 72, width: 154, height: 144)
+            if rect.contains(point) { return true }
+        }
+        let pill = CGPoint(x: center.x + (isRight ? 46 : -46), y: center.y + 96)
+        return CGRect(x: pill.x - 85, y: pill.y - 18, width: 170, height: 36).contains(point)
+    }
+
+    private func updatePointerPassthrough() {
+        CatPointerTracker.refreshDragDetection()
+        let buttons = NSEvent.pressedMouseButtons
+        if buttons == 0 { capturedMousePress = false }
+
+        let mouse = NSEvent.mouseLocation
+        let frame = panel.frame
+        let point = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+        let capture: Bool
+        if capturedMousePress || CatPointerTracker.isVerticalDragging {
+            capture = true
+        } else if frame.contains(mouse) {
+            capture = shouldCapturePointer(at: point)
+        } else {
+            capture = false
+        }
+        if panel.ignoresMouseEvents == capture {
+            panel.ignoresMouseEvents = !capture
+        }
     }
 
     /// Expanded width hugs the actual number of cards, so 0–2 items never leave a huge invisible
@@ -251,6 +576,7 @@ final class EdgePanelController {
 
     func show() {
         layoutPanel(expanded: frameIsExpanded, edgeSide: store.settings.edgeSide)
+        updatePointerPassthrough()
         panel.orderFrontRegardless()
     }
 
