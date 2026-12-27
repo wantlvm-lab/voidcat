@@ -25,6 +25,7 @@
 		7E22695DD60DF693AF2BFA98 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399446CDC11EE4611280CF53 /* L10n.swift */; };
 		CA8963F66DE7B0F055793C83 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 836CCB9258CD8242DAE23A22 /* MenuBarController.swift */; };
 		2340F9B118F037405A34EBEF /* OrangeTabby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */; };
+		BB9FA93E00334A164901B4A1 /* PromoVideoRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */; };
 		D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */; };
 		D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */; };
 		4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1661CBC87A82D0788375B813 /* SettingsWindowController.swift */; };
@@ -78,6 +79,7 @@
 		399446CDC11EE4611280CF53 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n.swift"; sourceTree = "<group>"; };
 		836CCB9258CD8242DAE23A22 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarController.swift"; sourceTree = "<group>"; };
 		7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OrangeTabby.swift"; sourceTree = "<group>"; };
+		2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PromoVideoRenderer.swift"; sourceTree = "<group>"; };
 		E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuickLookPreviewer.swift"; sourceTree = "<group>"; };
 		21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotWatcher.swift"; sourceTree = "<group>"; };
 		1661CBC87A82D0788375B813 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsWindowController.swift"; sourceTree = "<group>"; };
@@ -165,6 +167,7 @@
 				399446CDC11EE4611280CF53 /* L10n.swift */,
 				836CCB9258CD8242DAE23A22 /* MenuBarController.swift */,
 				7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */,
+				2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */,
 				E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */,
 				21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */,
 				1661CBC87A82D0788375B813 /* SettingsWindowController.swift */,
@@ -375,6 +378,7 @@
 				7E22695DD60DF693AF2BFA98 /* L10n.swift */,
 				CA8963F66DE7B0F055793C83 /* MenuBarController.swift */,
 				2340F9B118F037405A34EBEF /* OrangeTabby.swift */,
+				BB9FA93E00334A164901B4A1 /* PromoVideoRenderer.swift */,
 				D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift */,
 				D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift */,
 				4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift */,

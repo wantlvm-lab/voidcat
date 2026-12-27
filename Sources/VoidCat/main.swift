@@ -16,6 +16,20 @@ MainActor.assumeIsolated {
         }
     }
 
+    if let idx = args.firstIndex(of: "--render-promo"), idx + 1 < args.count {
+        let outDir = args[idx + 1]
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        CatPointerTracker.headless = true
+        do {
+            try PromoVideoRenderer.run(outputDirPath: outDir, arguments: args)
+            exit(0)
+        } catch {
+            fputs("Promo video rendering failed: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
