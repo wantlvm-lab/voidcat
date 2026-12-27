@@ -12,6 +12,78 @@ enum OrangeTabby {
     static let nose = Color(red: 0.875, green: 0.475, blue: 0.455)
 }
 
+/// A tapered foreleg that emerges from the front of the chest, below the chin.
+struct OrangeTabbyArm {
+    var root: CGPoint
+    var control: CGPoint
+    var tip: CGPoint
+    var w: CGFloat
+    var h: CGFloat
+    var effort: CGFloat
+    var reach: CGFloat
+    var exitT: CGFloat = 0.35
+
+    func center(_ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(
+            x: u * u * root.x + 2 * u * t * control.x + t * t * tip.x,
+            y: u * u * root.y + 2 * u * t * control.y + t * t * tip.y
+        )
+    }
+
+    func normal(_ t: CGFloat) -> CGPoint {
+        let dx = 2 * (1 - t) * (control.x - root.x) + 2 * t * (tip.x - control.x)
+        let dy = 2 * (1 - t) * (control.y - root.y) + 2 * t * (tip.y - control.y)
+        let len = max(0.001, hypot(dx, dy))
+        return CGPoint(x: -dy / len, y: dx / len)
+    }
+
+    func halfWidth(_ t: CGFloat) -> CGFloat {
+        // Broad at the visible shoulder, gently tapering toward a rounded wrist.
+        let v = max(0, (t - exitT) / max(0.001, 1 - exitT))
+        let flare = pow(max(0, 1 - v / 0.55), 2)
+        return w * (0.049 - 0.011 * v + 0.014 * flare)
+    }
+
+    func edge(_ t: CGFloat, side: CGFloat) -> CGPoint {
+        let c = center(t)
+        let n = normal(t)
+        let half = halfWidth(t)
+        return CGPoint(x: c.x + side * n.x * half, y: c.y + side * n.y * half)
+    }
+
+    var shape: Path {
+        var upper: [CGPoint] = []
+        var lower: [CGPoint] = []
+        for i in 0...40 {
+            let t = CGFloat(i) / 40
+            let c = center(t)
+            let n = normal(t)
+            let half = halfWidth(t)
+            upper.append(CGPoint(x: c.x + n.x * half, y: c.y + n.y * half))
+            lower.append(CGPoint(x: c.x - n.x * half, y: c.y - n.y * half))
+        }
+        var p = Path()
+        p.move(to: upper[0])
+        for q in upper.dropFirst() { p.addLine(to: q) }
+        for q in lower.reversed() { p.addLine(to: q) }
+        p.closeSubpath()
+        return p
+    }
+
+    var paw: Path {
+        let scale = 0.72 + 0.28 * min(1, reach * 1.6)
+        let pawW = w * 0.116 * scale
+        let pawH = h * 0.080 * scale
+        return Path(ellipseIn: CGRect(
+            x: tip.x - pawW * 0.56,
+            y: tip.y - pawH * 0.50,
+            width: pawW,
+            height: pawH
+        ))
+    }
+}
+
 extension VoidCatArtist {
     private static func cubic(_ p0: CGPoint, _ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint, _ t: CGFloat) -> CGPoint {
         let u = 1 - t
@@ -58,8 +130,23 @@ extension VoidCatArtist {
         backCtrl1: CGPoint,
         backCtrl2: CGPoint,
         napeTop: CGPoint,
-        headCenter: CGPoint
+        headCenter: CGPoint,
+        arm: OrangeTabbyArm? = nil
     ) {
+        var outline = Path()
+        outline.move(to: throatTop)
+        outline.addCurve(to: bellyEdgeBottom, control1: chestCtrl1, control2: chestCtrl2)
+        outline.move(to: backEdgeTop)
+        outline.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
+
+        if let arm = arm {
+            // Draw the foreleg behind the torso so its root stays hidden inside the chest.
+            let outer = StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round)
+            ctx.stroke(arm.shape, with: .color(OrangeTabby.ink), style: outer)
+            ctx.stroke(arm.paw, with: .color(OrangeTabby.ink), style: outer)
+            drawOrangeArm(in: ctx, arm: arm)
+        }
+
         ctx.fill(body, with: .color(OrangeTabby.fur))
 
         var clipped = ctx
@@ -143,54 +230,39 @@ extension VoidCatArtist {
         clipped.fill(roundBelly, with: .color(OrangeTabby.cream))
 
         // Outline only the visible front and back; the closing edge is off-screen.
-        var outline = Path()
-        outline.move(to: throatTop)
-        outline.addCurve(to: bellyEdgeBottom, control1: chestCtrl1, control2: chestCtrl2)
-        outline.move(to: backEdgeTop)
-        outline.addCurve(to: napeTop, control1: backCtrl2, control2: backCtrl1)
-        ctx.stroke(outline, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+        var outlineCtx = ctx
+        if let arm = arm {
+            // Keep the chest contour open across the foreleg, without changing outline weight.
+            outlineCtx.clip(to: arm.shape, options: .inverse)
+            outlineCtx.clip(to: arm.paw, options: .inverse)
+        }
+        outlineCtx.stroke(outline, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
     }
 
-    static func drawOrangeArm(
-        in ctx: GraphicsContext,
-        arm: Path,
-        paw: Path,
-        shoulder: CGPoint,
-        elbow: CGPoint,
-        tip: CGPoint,
-        w: CGFloat,
-        h: CGFloat,
-        effort: CGFloat
-    ) {
-        let armWidth = w * 0.088
-        var connected = Path()
-        connected.move(to: CGPoint(x: shoulder.x - w * 0.005, y: shoulder.y - h * 0.115))
-        connected.addQuadCurve(to: shoulder, control: CGPoint(x: shoulder.x, y: shoulder.y - h * 0.05))
-        connected.addQuadCurve(to: tip, control: elbow)
-        let arm = connected
-        ctx.stroke(arm, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: armWidth + 3.4, lineCap: .round, lineJoin: .round))
-        ctx.stroke(paw, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round))
-        ctx.fill(paw, with: .color(OrangeTabby.ink))
-        ctx.stroke(arm, with: .color(OrangeTabby.fur), style: StrokeStyle(lineWidth: armWidth, lineCap: .round, lineJoin: .round))
+    static func drawOrangeArm(in ctx: GraphicsContext, arm: OrangeTabbyArm) {
+        let shape = arm.shape
+        let paw = arm.paw
+        let w = arm.w
 
-        // Two short stripes across the forearm.
+        // The torso is filled afterwards, hiding the root inside the chest.
+        ctx.fill(shape, with: .color(OrangeTabby.fur))
+
+        // Two tapered tabby marks on the visible forearm, distributed between chest and wrist.
         var armClip = ctx
-        armClip.clip(to: arm.strokedPath(StrokeStyle(lineWidth: armWidth, lineCap: .round, lineJoin: .round)))
-        for t in [CGFloat(0.30), CGFloat(0.53)] {
-            let u = 1 - t
-            let c = CGPoint(
-                x: u * u * shoulder.x + 2 * u * t * elbow.x + t * t * tip.x,
-                y: u * u * shoulder.y + 2 * u * t * elbow.y + t * t * tip.y
+        armClip.clip(to: shape)
+        let visible = max(0, 1 - arm.exitT)
+        for (fraction, length) in [(CGFloat(0.30), CGFloat(0.78)), (CGFloat(0.60), CGFloat(0.62))] {
+            let t = arm.exitT + visible * fraction
+            let c = arm.center(t)
+            let n = arm.normal(t)
+            let half = arm.halfWidth(t)
+            // normal points upward for the canonical leftward arm.
+            let root = CGPoint(x: c.x + n.x * (half + 1), y: c.y + n.y * (half + 1))
+            let end = CGPoint(
+                x: c.x + n.x * half * (1 - 2 * length) - 1.5,
+                y: c.y + n.y * half * (1 - 2 * length)
             )
-            let dx = 2 * u * (elbow.x - shoulder.x) + 2 * t * (tip.x - elbow.x)
-            let dy = 2 * u * (elbow.y - shoulder.y) + 2 * t * (tip.y - elbow.y)
-            let len = max(0.001, hypot(dx, dy))
-            let nx = -dy / len * armWidth
-            let ny = dx / len * armWidth
-            var stripe = Path()
-            stripe.move(to: CGPoint(x: c.x - nx, y: c.y - ny))
-            stripe.addLine(to: CGPoint(x: c.x + nx, y: c.y + ny))
-            armClip.stroke(stripe, with: .color(OrangeTabby.stripe), style: StrokeStyle(lineWidth: w * 0.022, lineCap: .round))
+            armClip.fill(tabbyMark(from: root, to: end, width: w * 0.027, bend: -0.6), with: .color(OrangeTabby.stripe))
         }
 
         // Cream mitten paw.
@@ -198,7 +270,7 @@ extension VoidCatArtist {
 
         let b = paw.boundingRect
         let pc = CGPoint(x: b.midX - b.width * 0.02, y: b.midY + b.height * 0.10)
-        if effort > 0.18 {
+        if arm.effort > 0.18 {
             // Reaching paw turns its palm outward, showing pink toe beans.
             let main = CGRect(x: pc.x - b.width * 0.17, y: pc.y - b.height * 0.10, width: b.width * 0.36, height: b.height * 0.36)
             ctx.fill(Path(ellipseIn: main), with: .color(OrangeTabby.nose.opacity(0.88)))
