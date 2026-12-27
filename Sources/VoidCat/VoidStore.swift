@@ -22,6 +22,7 @@ final class VoidStore: ObservableObject {
 
     let persistence: VoidPersistence
     private let sound = SoundSynthesizer.shared
+    private let securityScope = SecurityScopedAccessRegistry()
     private var pulseTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
 
@@ -31,12 +32,92 @@ final class VoidStore: ObservableObject {
         self.persistence = persistence
         self.settings = persistence.loadSettings()
         CatPointerTracker.soundEnabled = self.settings.soundEnabled
-        let loaded = persistence.loadItems()
+        var loaded = persistence.loadItems()
+        var itemsUpdated = false
+        for idx in loaded.indices {
+            guard let bookmark = loaded[idx].bookmarkData else { continue }
+            if let resolved = securityScope.activateItem(id: loaded[idx].id, bookmarkData: bookmark) {
+                let resolvedPath = resolved.url.standardizedFileURL.path
+                if loaded[idx].filePath != resolvedPath {
+                    loaded[idx].filePath = resolvedPath
+                    loaded[idx].title = resolved.url.lastPathComponent
+                    itemsUpdated = true
+                }
+                if let refreshed = resolved.refreshedBookmark {
+                    loaded[idx].bookmarkData = refreshed
+                    itemsUpdated = true
+                }
+            }
+        }
         self.items = loaded
+        if itemsUpdated {
+            try? persistence.saveItems(loaded)
+        }
+        if settings.autoCatchScreenshots {
+            activateSavedScreenshotDirectoryIfNeeded()
+        }
         persistence.pruneOrphanedStorageFiles(
             referencedPaths: Set(loaded.compactMap(\.filePath)),
             olderThan: 120
         )
+    }
+
+    var activeScreenshotDirectoryURL: URL? {
+        securityScope.screenshotDirectoryURL
+    }
+
+    var authorizedScreenshotFolderName: String? {
+        if let url = securityScope.screenshotDirectoryURL {
+            return url.lastPathComponent
+        }
+        if let data = settings.screenshotDirectoryBookmark,
+           let resolved = VoidBookmark.resolveBookmark(data) {
+            return resolved.url.lastPathComponent
+        }
+        return nil
+    }
+
+    func releaseSecurityScopedResources() {
+        securityScope.releaseAll()
+    }
+
+    @discardableResult
+    private func activateSavedScreenshotDirectoryIfNeeded() -> Bool {
+        guard let bookmark = settings.screenshotDirectoryBookmark else { return false }
+        guard let resolved = securityScope.activateScreenshotDirectory(bookmarkData: bookmark) else {
+            return false
+        }
+        if let refreshed = resolved.refreshedBookmark {
+            settings.screenshotDirectoryBookmark = refreshed
+            try? persistence.saveSettings(settings)
+        }
+        return true
+    }
+
+    @discardableResult
+    func requestScreenshotDirectoryAccess() -> Bool {
+        let lang = settings.language
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.directoryURL = securityScope.screenshotDirectoryURL
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
+        panel.message = L10n.t(.chooseScreenshotFolderMessage, language: lang)
+        panel.prompt = L10n.t(.authorizeFolderPrompt, language: lang)
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let chosenURL = panel.url else {
+            return false
+        }
+        guard let bookmark = VoidBookmark.makeBookmark(for: chosenURL) else {
+            return false
+        }
+        settings.screenshotDirectoryBookmark = bookmark
+        _ = securityScope.activateScreenshotDirectory(bookmarkData: bookmark)
+        persistSettings()
+        return true
     }
 
     var mascotState: VoidCatMascotState {
@@ -126,6 +207,16 @@ final class VoidStore: ObservableObject {
     func setAutoCatchScreenshots(_ enabled: Bool) {
         guard settings.autoCatchScreenshots != enabled else { return }
         settings.autoCatchScreenshots = enabled
+        if enabled {
+            let activated = activateSavedScreenshotDirectoryIfNeeded()
+            if VoidBookmark.isSandboxed && !activated && !CatPointerTracker.headless {
+                if !requestScreenshotDirectoryAccess() {
+                    showToast(L10n.t(.screenshotClipboardOnly, language: settings.language))
+                }
+            }
+        } else {
+            securityScope.releaseScreenshotDirectory()
+        }
         persistSettings()
     }
 
@@ -145,8 +236,7 @@ final class VoidStore: ObservableObject {
     }
 
     func toggleAutoCatchScreenshots() {
-        settings.autoCatchScreenshots.toggle()
-        persistSettings()
+        setAutoCatchScreenshots(!settings.autoCatchScreenshots)
     }
 
     func setAutoCollapse(_ enabled: Bool) {
@@ -225,6 +315,7 @@ final class VoidStore: ObservableObject {
 
     func removeItem(id: UUID, deleteManagedFileImmediately: Bool = true) {
         selectedItemIDs.remove(id)
+        securityScope.releaseItem(id: id)
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         let removed = items.remove(at: idx)
         if let path = removed.filePath, persistence.isManagedStorageFile(path) {
@@ -271,6 +362,7 @@ final class VoidStore: ObservableObject {
         }
         items.removeAll()
         selectedItemIDs.removeAll()
+        securityScope.releaseAllItems()
         persistItems()
         if hadItems {
             clearTrigger += 1
@@ -532,8 +624,9 @@ final class VoidStore: ObservableObject {
                 continue
             }
             let filename = url.lastPathComponent
+            let isManaged = persistence.isManagedStorageFile(standardized)
             if VoidGIF.isGIFFile(url) {
-                if !persistence.isManagedStorageFile(standardized) && VoidShelfLogic.shouldCopyLocalGIFToStorage(url) {
+                if !isManaged && VoidShelfLogic.shouldCopyLocalGIFToStorage(url) {
                     let id = UUID()
                     if let saved = try? VoidGIF.saveFile(url, persistence: persistence, id: id) {
                         let title = url.pathExtension.lowercased() == "gif"
@@ -544,15 +637,18 @@ final class VoidStore: ObservableObject {
                         continue
                     }
                 }
-                items.insert(VoidItem(kind: .image, title: filename, filePath: standardized), at: 0)
+                let bookmark = isManaged ? nil : VoidBookmark.makeBookmark(for: url)
+                items.insert(VoidItem(kind: .image, title: filename, filePath: standardized, bookmarkData: bookmark), at: 0)
                 added += 1
                 continue
             }
             let kind: VoidItemKind = ScreenshotMatcher.isImageFilename(filename) ? .image : .file
+            let bookmark = isManaged ? nil : VoidBookmark.makeBookmark(for: url)
             let item = VoidItem(
                 kind: kind,
                 title: filename,
-                filePath: standardized
+                filePath: standardized,
+                bookmarkData: bookmark
             )
             items.insert(item, at: 0)
             added += 1

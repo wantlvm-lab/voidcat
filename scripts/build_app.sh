@@ -66,16 +66,30 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 </plist>
 EOF
 
+USE_SANDBOX=false
+BUILD_DMG=false
+for arg in "$@"; do
+  case "$arg" in
+    --sandbox) USE_SANDBOX=true ;;
+    --dmg) BUILD_DMG=true ;;
+  esac
+done
+
 echo "==> Generating AppIcon.icns..."
 swift "$ROOT_DIR/scripts/generate_icon.swift" "$RESOURCES_DIR/AppIcon.icns"
 
-echo "==> Ad-hoc code signing..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+if [[ "$USE_SANDBOX" == true ]]; then
+  echo "==> Ad-hoc code signing with App Sandbox entitlements..."
+  codesign --force --deep --entitlements "$ROOT_DIR/Packaging/VoidCat.entitlements" --sign - "$APP_BUNDLE"
+else
+  echo "==> Ad-hoc code signing..."
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
 
 echo "==> Archiving ${APP_NAME}-macOS.zip..."
 ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$DIST_DIR/${APP_NAME}-macOS.zip"
 
-if [[ "${1:-}" == "--dmg" ]]; then
+if [[ "$BUILD_DMG" == true ]]; then
   echo "==> Creating ${APP_NAME}.dmg..."
   rm -f "$DIST_DIR/${APP_NAME}.dmg"
   hdiutil create -volname "$APP_NAME" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DIST_DIR/${APP_NAME}.dmg"

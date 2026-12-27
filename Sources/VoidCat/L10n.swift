@@ -76,6 +76,11 @@ enum L10nKey: String, CaseIterable {
     case cancelSelectionShort
     case clearSelection
     case deleteSelected
+    case screenshotFolder
+    case chooseFolderShort
+    case screenshotClipboardOnly
+    case chooseScreenshotFolderMessage
+    case authorizeFolderPrompt
 }
 
 enum L10n {
@@ -277,6 +282,11 @@ enum L10n {
             .cancelSelectionShort: "取消",
             .clearSelection: "取消选择",
             .deleteSelected: "删除已选",
+            .screenshotFolder: "截图目录",
+            .chooseFolderShort: "选择文件夹…",
+            .screenshotClipboardOnly: "未授权目录 · 仅监听剪贴板截图",
+            .chooseScreenshotFolderMessage: "请选择 macOS 截图保存目录（默认桌面），允许 VoidCat 自动捕获新截图。",
+            .authorizeFolderPrompt: "授权",
         ],
         .zhHant: [
             .openShelf: "打開次元袋",
@@ -351,6 +361,11 @@ enum L10n {
             .cancelSelectionShort: "取消",
             .clearSelection: "取消選取",
             .deleteSelected: "刪除已選",
+            .screenshotFolder: "截圖目錄",
+            .chooseFolderShort: "選擇檔案夾…",
+            .screenshotClipboardOnly: "未授權目錄 · 僅監聽剪貼簿截圖",
+            .chooseScreenshotFolderMessage: "請選擇 macOS 截圖儲存目錄（預設桌面），允許 VoidCat 自動捕獲新截圖。",
+            .authorizeFolderPrompt: "授權",
         ],
         .en: [
             .openShelf: "Open Void Pocket",
@@ -425,6 +440,11 @@ enum L10n {
             .cancelSelectionShort: "Cancel",
             .clearSelection: "Clear Selection",
             .deleteSelected: "Delete Selected",
+            .screenshotFolder: "Screenshot Folder",
+            .chooseFolderShort: "Choose Folder…",
+            .screenshotClipboardOnly: "Folder not granted · clipboard only",
+            .chooseScreenshotFolderMessage: "Choose your macOS screenshots folder (usually Desktop) so VoidCat can automatically catch new screenshots.",
+            .authorizeFolderPrompt: "Authorize",
         ],
         .ja: [
             .openShelf: "次元袋を開く",
@@ -499,6 +519,11 @@ enum L10n {
             .cancelSelectionShort: "キャンセル",
             .clearSelection: "選択を解除",
             .deleteSelected: "選択を削除",
+            .screenshotFolder: "スクショ保存先",
+            .chooseFolderShort: "フォルダを選択…",
+            .screenshotClipboardOnly: "未許可 · クリップボードのみ監視",
+            .chooseScreenshotFolderMessage: "macOS のスクリーンショット保存先フォルダ（通常はデスクトップ）を選択してください。",
+            .authorizeFolderPrompt: "許可",
         ],
         .ko: [
             .openShelf: "차원 주머니 열기",
@@ -573,6 +598,11 @@ enum L10n {
             .cancelSelectionShort: "취소",
             .clearSelection: "선택 해제",
             .deleteSelected: "선택 삭제",
+            .screenshotFolder: "스크린샷 폴더",
+            .chooseFolderShort: "폴더 선택…",
+            .screenshotClipboardOnly: "폴더 미허용 · 클립보드만 감지",
+            .chooseScreenshotFolderMessage: "macOS 스크린샷 저장 폴더(기본: 데스크탑)를 선택해 자동 수집을 허용하세요.",
+            .authorizeFolderPrompt: "허용",
         ],
         .es: [
             .openShelf: "Abrir la bolsa del vacío",
@@ -647,6 +677,11 @@ enum L10n {
             .cancelSelectionShort: "Cancelar",
             .clearSelection: "Quitar selección",
             .deleteSelected: "Eliminar sel.",
+            .screenshotFolder: "Carpeta de capturas",
+            .chooseFolderShort: "Elegir carpeta…",
+            .screenshotClipboardOnly: "Sin carpeta · solo portapapeles",
+            .chooseScreenshotFolderMessage: "Elige tu carpeta de capturas de macOS (normalmente Escritorio) para que VoidCat las capture automáticamente.",
+            .authorizeFolderPrompt: "Autorizar",
         ],
         .fr: [
             .openShelf: "Ouvrir la poche du vide",
@@ -721,6 +756,11 @@ enum L10n {
             .cancelSelectionShort: "Annuler",
             .clearSelection: "Désélectionner",
             .deleteSelected: "Supprimer sél.",
+            .screenshotFolder: "Dossier des captures",
+            .chooseFolderShort: "Choisir…",
+            .screenshotClipboardOnly: "Dossier non autorisé · presse-papiers seul",
+            .chooseScreenshotFolderMessage: "Choisissez votre dossier de captures macOS (généralement le Bureau) pour que VoidCat les capture automatiquement.",
+            .authorizeFolderPrompt: "Autoriser",
         ],
         .de: [
             .openShelf: "Dimensionstasche öffnen",
@@ -795,6 +835,11 @@ enum L10n {
             .cancelSelectionShort: "Abbrechen",
             .clearSelection: "Auswahl aufheben",
             .deleteSelected: "Auswahl löschen",
+            .screenshotFolder: "Screenshot-Ordner",
+            .chooseFolderShort: "Ordner wählen…",
+            .screenshotClipboardOnly: "Kein Ordner · nur Zwischenablage",
+            .chooseScreenshotFolderMessage: "Wähle deinen macOS-Screenshot-Ordner (meist Schreibtisch), damit VoidCat neue Screenshots automatisch erfasst.",
+            .authorizeFolderPrompt: "Erlauben",
         ],
         .pt: [
             .openShelf: "Abrir a bolsa do vazio",
@@ -869,6 +914,11 @@ enum L10n {
             .cancelSelectionShort: "Cancelar",
             .clearSelection: "Limpar seleção",
             .deleteSelected: "Apagar sel.",
+            .screenshotFolder: "Pasta de capturas",
+            .chooseFolderShort: "Escolher pasta…",
+            .screenshotClipboardOnly: "Sem pasta · apenas área de transferência",
+            .chooseScreenshotFolderMessage: "Escolha a pasta de capturas do macOS (normalmente Mesa) para que o VoidCat capture automaticamente.",
+            .authorizeFolderPrompt: "Autorizar",
         ],
         .ru: [
             .openShelf: "Открыть карман пустоты",
@@ -943,6 +993,11 @@ enum L10n {
             .cancelSelectionShort: "Отмена",
             .clearSelection: "Снять выбор",
             .deleteSelected: "Удалить выбр.",
+            .screenshotFolder: "Папка скриншотов",
+            .chooseFolderShort: "Выбрать…",
+            .screenshotClipboardOnly: "Папка не выбрана · только буфер",
+            .chooseScreenshotFolderMessage: "Выберите папку сохранения скриншотов macOS (обычно Рабочий стол), чтобы VoidCat автоматически их захватывал.",
+            .authorizeFolderPrompt: "Разрешить",
         ],
         .it: [
             .openShelf: "Apri la sacca del vuoto",
@@ -1017,6 +1072,11 @@ enum L10n {
             .cancelSelectionShort: "Annulla",
             .clearSelection: "Deseleziona",
             .deleteSelected: "Elimina sel.",
+            .screenshotFolder: "Cartella screenshot",
+            .chooseFolderShort: "Scegli cartella…",
+            .screenshotClipboardOnly: "Nessuna cartella · solo appunti",
+            .chooseScreenshotFolderMessage: "Scegli la cartella degli screenshot di macOS (di solito Scrivania) per catturarli automaticamente.",
+            .authorizeFolderPrompt: "Autorizza",
         ],
         .ar: [
             .openShelf: "فتح جيب الفراغ",
@@ -1091,6 +1151,11 @@ enum L10n {
             .cancelSelectionShort: "إلغاء",
             .clearSelection: "إلغاء التحديد",
             .deleteSelected: "حذف المحدد",
+            .screenshotFolder: "مجلد لقطات الشاشة",
+            .chooseFolderShort: "اختيار مجلد…",
+            .screenshotClipboardOnly: "بدون مجلد · الحافظة فقط",
+            .chooseScreenshotFolderMessage: "اختر مجلد حفظ لقطات الشاشة في macOS (عادةً سطح المكتب) للسماح لـ VoidCat بالتقاطها تلقائياً.",
+            .authorizeFolderPrompt: "سماح",
         ],
     ]
 }

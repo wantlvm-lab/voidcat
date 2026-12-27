@@ -404,4 +404,61 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Library/Containers/com.tencent.qq/Data/a.gif")))
         XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Desktop/noext")))
     }
+
+    @MainActor
+    func testSecurityScopedBookmarkRoundTripRenameAndRelease() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VoidCatBookmarkTest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let fileURL = tempDir.appendingPathComponent("sample.txt")
+        try "voidcat bookmark".write(to: fileURL, atomically: true, encoding: .utf8)
+
+        let bookmark = try XCTUnwrap(VoidBookmark.makeBookmark(for: fileURL))
+        let item = VoidItem(kind: .file, title: "sample.txt", filePath: fileURL.path, bookmarkData: bookmark)
+
+        // Codable round-trip preserves bookmarkData, and legacy JSON without bookmarkData decodes cleanly
+        let encoded = try JSONEncoder().encode(item)
+        let decoded = try JSONDecoder().decode(VoidItem.self, from: encoded)
+        XCTAssertEqual(decoded.bookmarkData, bookmark)
+
+        let legacyItemJSON = Data(#"{"id":"00000000-0000-0000-0000-000000000001","kind":"file","title":"old.txt","filePath":"/tmp/old.txt","isPinned":false,"createdAt":0}"#.utf8)
+        let legacyDecoded = try JSONDecoder().decode(VoidItem.self, from: legacyItemJSON)
+        XCTAssertNil(legacyDecoded.bookmarkData)
+
+        // Registry activates and balances security-scoped access cleanly
+        let registry = SecurityScopedAccessRegistry()
+        let firstResolved = try XCTUnwrap(registry.activateItem(id: item.id, bookmarkData: bookmark))
+        XCTAssertEqual(firstResolved.url.standardizedFileURL.path, fileURL.standardizedFileURL.path)
+        XCTAssertEqual(registry.activeItemCount, 1)
+
+        // Renaming the file on disk: security-scoped bookmark still tracks the renamed file!
+        let renamedURL = tempDir.appendingPathComponent("renamed.txt")
+        try FileManager.default.moveItem(at: fileURL, to: renamedURL)
+        let movedResolved = try XCTUnwrap(registry.activateItem(id: item.id, bookmarkData: bookmark))
+        XCTAssertEqual(movedResolved.url.standardizedFileURL.path, renamedURL.standardizedFileURL.path)
+        XCTAssertEqual(registry.activeItemCount, 1)
+
+        registry.releaseItem(id: item.id)
+        XCTAssertEqual(registry.activeItemCount, 0)
+
+        // Directory bookmark for sandboxed screenshot watching
+        let dirBookmark = try XCTUnwrap(VoidBookmark.makeBookmark(for: tempDir))
+        let resolvedDir = try XCTUnwrap(registry.activateScreenshotDirectory(bookmarkData: dirBookmark))
+        XCTAssertEqual(resolvedDir.url.standardizedFileURL.path, tempDir.standardizedFileURL.path)
+        XCTAssertNotNil(registry.screenshotDirectoryURL)
+
+        var settings = VoidSettings()
+        settings.screenshotDirectoryBookmark = dirBookmark
+        let settingsData = try JSONEncoder().encode(settings)
+        XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: settingsData).screenshotDirectoryBookmark, dirBookmark)
+
+        registry.releaseAll()
+        XCTAssertNil(registry.screenshotDirectoryURL)
+
+        // Deleting the target causes resolveBookmark to fail gracefully without crashing
+        try FileManager.default.removeItem(at: renamedURL)
+        XCTAssertNil(VoidBookmark.resolveBookmark(bookmark))
+    }
 }

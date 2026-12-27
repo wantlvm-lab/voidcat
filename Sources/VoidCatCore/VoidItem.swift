@@ -21,6 +21,9 @@ public struct VoidItem: Identifiable, Codable, Sendable, Equatable {
     public var urlString: String?
     public var isPinned: Bool
     public let createdAt: Date
+    /// Optional security-scoped bookmark data so local file/image references remain readable
+    /// across app relaunches inside the Mac App Store App Sandbox.
+    public var bookmarkData: Data?
 
     public init(
         id: UUID = UUID(),
@@ -30,7 +33,8 @@ public struct VoidItem: Identifiable, Codable, Sendable, Equatable {
         textContent: String? = nil,
         urlString: String? = nil,
         isPinned: Bool = false,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        bookmarkData: Data? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -40,6 +44,7 @@ public struct VoidItem: Identifiable, Codable, Sendable, Equatable {
         self.urlString = urlString
         self.isPinned = isPinned
         self.createdAt = createdAt
+        self.bookmarkData = bookmarkData
     }
 
     public var fileURL: URL? {
@@ -156,6 +161,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     public var language: VoidLanguage
     /// Visual skin of the desktop cat. Existing installs keep the original black cat.
     public var catStyle: VoidCatStyle
+    /// Optional security-scoped bookmark for the user-authorized screenshot folder (used under App Sandbox).
+    public var screenshotDirectoryBookmark: Data?
 
     /// Default vertical dock position in AppKit screen ratio (0 = bottom, 1 = top).
     /// 0.42 sits just slightly below vertical center with comfortable clearance above the Dock when expanded.
@@ -168,7 +175,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         verticalRatio: Double = VoidSettings.defaultVerticalRatio,
         autoCollapse: Bool = true,
         language: VoidLanguage = .system,
-        catStyle: VoidCatStyle = .classicBlack
+        catStyle: VoidCatStyle = .classicBlack,
+        screenshotDirectoryBookmark: Data? = nil
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
@@ -177,6 +185,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.autoCollapse = autoCollapse
         self.language = language
         self.catStyle = catStyle
+        self.screenshotDirectoryBookmark = screenshotDirectoryBookmark
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -187,6 +196,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case autoCollapse
         case language
         case catStyle
+        case screenshotDirectoryBookmark
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -210,6 +220,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         } else {
             catStyle = .classicBlack
         }
+        screenshotDirectoryBookmark = try? container.decodeIfPresent(Data.self, forKey: .screenshotDirectoryBookmark)
     }
 }
 

@@ -32,7 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store?.swallowFiles([url], silentIfDuplicate: true)
         }
         self.screenshotWatcher = watcher
-        watcher.updateEnabled(store.settings.autoCatchScreenshots)
+        watcher.updateEnabled(
+            store.settings.autoCatchScreenshots,
+            authorizedDirectory: store.activeScreenshotDirectoryURL
+        )
 
         let clipboardWatcher = ClipboardImageWatcher { [weak store] image in
             let formatter = DateFormatter()
@@ -47,8 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.clipboardImageWatcher = clipboardWatcher
         clipboardWatcher.updateEnabled(store.settings.autoCatchScreenshots)
 
-        store.onSettingsChanged = { [weak watcher, weak clipboardWatcher] newSettings in
-            watcher?.updateEnabled(newSettings.autoCatchScreenshots)
+        store.onSettingsChanged = { [weak store, weak watcher, weak clipboardWatcher] newSettings in
+            watcher?.updateEnabled(
+                newSettings.autoCatchScreenshots,
+                authorizedDirectory: store?.activeScreenshotDirectoryURL
+            )
             clipboardWatcher?.updateEnabled(newSettings.autoCatchScreenshots)
         }
 
@@ -58,5 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         screenshotWatcher?.stop()
         clipboardImageWatcher?.stop()
+        store?.releaseSecurityScopedResources()
     }
 }

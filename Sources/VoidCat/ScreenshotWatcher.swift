@@ -18,22 +18,31 @@ final class ScreenshotWatcher {
         source?.cancel()
     }
 
-    func updateEnabled(_ enabled: Bool) {
+    func updateEnabled(_ enabled: Bool, authorizedDirectory: URL? = nil) {
         if enabled {
-            start()
+            start(authorizedDirectory: authorizedDirectory)
         } else {
             stop()
         }
     }
 
-    func start() {
+    func start(authorizedDirectory: URL? = nil) {
         stop()
 
-        let customLoc = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
-        let dir = ScreenshotMatcher.resolveScreenshotDirectory(
-            customLocation: customLoc,
-            homeDirectory: FileManager.default.homeDirectoryForCurrentUser
-        )
+        let dir: URL
+        if let authorizedDirectory {
+            dir = authorizedDirectory
+        } else if VoidBookmark.isSandboxed {
+            // Under Mac App Store App Sandbox, do not read ~/Desktop or com.apple.screencapture
+            // without explicit user folder authorization via NSOpenPanel + security-scoped bookmark.
+            return
+        } else {
+            let customLoc = UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location")
+            dir = ScreenshotMatcher.resolveScreenshotDirectory(
+                customLocation: customLoc,
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser
+            )
+        }
         watchedDirectory = dir
 
         // Seed existing filenames so we never swallow old Desktop images on startup

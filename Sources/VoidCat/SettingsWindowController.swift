@@ -139,12 +139,25 @@ struct SettingsView: View {
                 Toggle(isOn: Binding(
                     get: { store.settings.autoCatchScreenshots },
                     set: { newValue in
-                        if newValue != store.settings.autoCatchScreenshots {
-                            store.toggleAutoCatchScreenshots()
-                        }
+                        store.setAutoCatchScreenshots(newValue)
                     }
                 )) {
                     labeled(t(.autoCatch), detail: t(.autoCatchDetail))
+                }
+
+                if store.settings.autoCatchScreenshots && (VoidBookmark.isSandboxed || store.settings.screenshotDirectoryBookmark != nil) {
+                    LabeledContent(t(.screenshotFolder)) {
+                        HStack(spacing: 8) {
+                            Text(store.authorizedScreenshotFolderName ?? t(.screenshotClipboardOnly))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Button(t(.chooseFolderShort)) {
+                                _ = store.requestScreenshotDirectoryAccess()
+                            }
+                        }
+                    }
                 }
 
                 Toggle(isOn: Binding(
