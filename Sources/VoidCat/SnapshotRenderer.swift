@@ -574,6 +574,13 @@ enum SnapshotRenderer {
             freeFall,
             to: outputDir.appendingPathComponent("fullbody_05_freefall_reemerge.png")
         )
+
+        // Sheet 6: Classic Black VoidCat eating (inhale + gulp sparkle) & burp VFX contrast on light/dark/split backdrops.
+        let blackVFX = BlackCatVFXSheet()
+        try writeView(
+            blackVFX,
+            to: outputDir.appendingPathComponent("fullbody_06_black_vfx.png")
+        )
     }
 
     private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
@@ -1129,6 +1136,71 @@ private struct FreeFallReemergeSheet: View {
         }
         .padding(16)
         .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct BlackCatVFXSheet: View {
+    private var samples: [(String, VoidCatPose)] {
+        func make(_ config: (inout VoidCatPose) -> Void) -> VoidCatPose {
+            var p = VoidCatPose()
+            p.catStyle = .classicBlack
+            config(&p)
+            return p
+        }
+        return [
+            ("吃东西 · 吸气", make { $0.emerge = 0.65; $0.mouthOpen = 1.0; $0.eyeWide = 1.0; $0.suctionPhase = 0.32; $0.belly = 0.35 }),
+            ("吃东西 · 吞咽闪光", make { $0.emerge = 0.62; $0.gulpProgress = 0.45; $0.belly = 0.60; $0.eyeWide = 0.85; $0.purr = 0.1 }),
+            ("吃饱 · 打嗝泡泡", make { $0.emerge = 0.68; $0.belly = 1.15; $0.burpProgress = 0.42; $0.purr = 0.92; $0.mouthOpen = 0.46; $0.eyeWide = 0.55 }),
+            ("吐出内容", make { $0.emerge = 1.0; $0.pawReach = 0.85; $0.mouthOpen = 0.78; $0.eyeWide = 1.0; $0.suctionPhase = 0.68; $0.belly = 0.5 }),
+        ]
+    }
+
+    private let backdrops: [(String, Color, Color)] = [
+        ("纯白浅色背景", Color(red: 0.97, green: 0.97, blue: 0.98), Color(red: 0.97, green: 0.97, blue: 0.98)),
+        ("深色背景", Color(red: 0.09, green: 0.10, blue: 0.13), Color(red: 0.09, green: 0.10, blue: 0.13)),
+        ("明暗对半背景", Color(red: 0.93, green: 0.95, blue: 0.98), Color(red: 0.10, green: 0.11, blue: 0.14)),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("经典黑猫（次元猫）吃东西与打嗝特效 — 纯白 / 深色 / 明暗对半全背景对比")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach(Array(backdrops.enumerated()), id: \.offset) { _, bg in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(bg.0)
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(Color(white: 0.30))
+                    HStack(spacing: 12) {
+                        ForEach(Array(samples.enumerated()), id: \.offset) { _, item in
+                            VStack(spacing: 5) {
+                                Text(item.0)
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                    .foregroundColor(Color(white: 0.18))
+                                ZStack(alignment: .leading) {
+                                    VStack(spacing: 0) {
+                                        bg.1
+                                        bg.2
+                                    }
+                                    Canvas { ctx, size in
+                                        VoidCatArtist.draw(pose: item.1, in: &ctx, size: size)
+                                    }
+                                    .scaleEffect(x: -1, y: 1)
+                                    .shadow(color: Color.white.opacity(0.55), radius: 0.9)
+                                    .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                                }
+                                .frame(width: CatPointerTracker.slotWidth + 8, height: CatPointerTracker.slotHeight)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.95, green: 0.96, blue: 0.97))
     }
 }
 

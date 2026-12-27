@@ -152,6 +152,8 @@ struct VoidCatPose {
     var playfulness: Double = 0
     var strainPhase: Double = 0
     var burpProgress: Double = 0
+    /// 0..1 brief celebratory sparkle pop right after gulping down an item.
+    var gulpProgress: Double = 0
     var squashX: Double = 1
     var squashY: Double = 1
     var belly: Double = 0
@@ -879,6 +881,7 @@ final class VoidCatRigController: ObservableObject {
         pose.playfulness = Self.clamp(playAttention.value, 0, 1)
         pose.strainPhase = headless ? 0.25 : clock
         pose.burpProgress = burpT
+        pose.gulpProgress = (!headless && sinceGulp >= 0 && sinceGulp < 0.44) ? (sinceGulp / 0.44) : 0.0
         let s = Self.clamp(squash.value, -0.25, 0.3)
         pose.squashX = 1 + s * 0.8 - purr.value * 0.02
         pose.squashY = 1 - s + purr.value * 0.03
@@ -1501,10 +1504,24 @@ enum VoidCatArtist {
         }
     }
 
+    /// Crisp 4-point storybook sparkle (`✦`) for void-cat eating & burping VFX.
+    private static func sparkleStar(center: CGPoint, radius r: CGFloat) -> Path {
+        let inner = r * 0.28
+        var p = Path()
+        p.move(to: CGPoint(x: center.x, y: center.y - r))
+        p.addQuadCurve(to: CGPoint(x: center.x + r, y: center.y), control: CGPoint(x: center.x + inner, y: center.y - inner))
+        p.addQuadCurve(to: CGPoint(x: center.x, y: center.y + r), control: CGPoint(x: center.x + inner, y: center.y + inner))
+        p.addQuadCurve(to: CGPoint(x: center.x - r, y: center.y), control: CGPoint(x: center.x - inner, y: center.y + inner))
+        p.addQuadCurve(to: CGPoint(x: center.x, y: center.y - r), control: CGPoint(x: center.x - inner, y: center.y - inner))
+        p.closeSubpath()
+        return p
+    }
+
     /// Clean B&W comic cat mouth:
     /// - Sitting open / purring: delicate minimal white 'ω' cat smile
-    /// - Inhaling / swallowing: classic cute B&W cartoon open D-mouth (solid crisp white cavity with soft-gray tongue crescent — zero creepy target rings!)
-    ///   plus dynamic suction wind streaks & particles streaming from the air IN FRONT of the mouth straight in.
+    /// - Inhaling / swallowing: classic cute cartoon open mouth + high-contrast suction VFX
+    ///   (classic black VoidCat gets luminous void-violet + starlight suction ripples, ribbons & sparkles
+    ///   plus glossy iridescent burp bubbles so both effects pop cleanly on light AND dark wallpapers!).
     static func drawMouthAndSuctionVFX(
         pose: VoidCatPose,
         in bodyCtx: GraphicsContext,
@@ -1513,9 +1530,35 @@ enum VoidCatArtist {
         h: CGFloat,
         headCenter: CGPoint
     ) {
+        let orange = pose.catStyle == .orangeTabby
         let m = CGFloat(pose.mouthOpen)
         let cx = headCenter.x
         let cy = headCenter.y
+
+        // Brief gulp-complete sparkle pop right after snapping the mouth shut on a swallowed item!
+        let gulpT = CGFloat(pose.gulpProgress)
+        if gulpT > 0.02 && gulpT < 0.98 {
+            let fade = Double(sin(gulpT * .pi))
+            let spread = 0.40 + 0.85 * gulpT
+            let origin = CGPoint(x: cx - w * 0.14, y: cy + h * 0.04)
+            let stars: [(dx: CGFloat, dy: CGFloat, r: CGFloat)] = [
+                (-w * 0.19, -h * 0.07, 4.6),
+                (-w * 0.26, h * 0.06, 3.6),
+                (-w * 0.14, h * 0.14, 3.0),
+            ]
+            let rimColor = orange
+                ? OrangeTabby.ink.opacity(0.85 * fade)
+                : Color(red: 0.42, green: 0.24, blue: 0.88).opacity(0.95 * fade)
+            let fillColor = orange
+                ? OrangeTabby.cream.opacity(0.96 * fade)
+                : Color(red: 0.97, green: 0.94, blue: 1.0).opacity(0.98 * fade)
+            for s in stars {
+                let pt = CGPoint(x: origin.x + s.dx * spread, y: origin.y + s.dy * spread)
+                let star = sparkleStar(center: pt, radius: s.r * (0.65 + 0.45 * sin(gulpT * .pi)))
+                bodyCtx.stroke(star, with: .color(rimColor), style: StrokeStyle(lineWidth: 2.0, lineJoin: .round))
+                bodyCtx.fill(star, with: .color(fillColor))
+            }
+        }
 
         // Straining tight clenched mouth when reaching hard to grab a distant cursor!
         let effort = CGFloat(pose.effort)
@@ -1536,7 +1579,7 @@ enum VoidCatArtist {
             )
             headCtx.stroke(
                 grit,
-                with: .color((pose.catStyle == .orangeTabby ? OrangeTabby.ink : .white).opacity(0.90 * alpha)),
+                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.90 * alpha)),
                 style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -1562,7 +1605,7 @@ enum VoidCatArtist {
             )
             headCtx.stroke(
                 smile,
-                with: .color((pose.catStyle == .orangeTabby ? OrangeTabby.ink : .white).opacity(0.88 * alpha)),
+                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.88 * alpha)),
                 style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -1587,10 +1630,13 @@ enum VoidCatArtist {
             height: ry * 2
         )
         let mouthPath = Path(ellipseIn: mouthRect)
-        let mouthAlpha = pose.catStyle == .orangeTabby ? Double(min(1, v * 3.0)) : Double(min(1, v * 1.4))
+        let mouthAlpha = orange ? Double(min(1, v * 3.0)) : Double(min(1, v * 1.8))
 
-        // Soft warm-rose cat mouth interior (super cute on pure-black cat, zero sticker outline)
-        headCtx.fill(mouthPath, with: .color(Color(red: 0.48, green: 0.19, blue: 0.25).opacity(mouthAlpha)))
+        // Brighter berry-rose cavity on pitch-black fur so the open mouth reads clearly even at a glance.
+        let cavityColor = orange
+            ? Color(red: 0.48, green: 0.19, blue: 0.25).opacity(mouthAlpha)
+            : Color(red: 0.62, green: 0.21, blue: 0.34).opacity(mouthAlpha)
+        headCtx.fill(mouthPath, with: .color(cavityColor))
 
         var inner = headCtx
         inner.clip(to: mouthPath)
@@ -1600,37 +1646,97 @@ enum VoidCatArtist {
             width: rx * 1.70,
             height: ry * 1.30
         )
-        inner.fill(
-            Path(ellipseIn: tongueRect),
-            with: .color(Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha))
-        )
+        let tongueColor = orange
+            ? Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha)
+            : Color(red: 1.00, green: 0.64, blue: 0.74).opacity(mouthAlpha)
+        inner.fill(Path(ellipseIn: tongueRect), with: .color(tongueColor))
 
-        if pose.catStyle == .orangeTabby {
+        if orange {
             headCtx.stroke(mouthPath, with: .color(OrangeTabby.ink.opacity(mouthAlpha)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+        } else {
+            // Subtle starlight-lavender lip rim lifts the open mouth crisply off the pitch-black head.
+            headCtx.stroke(
+                mouthPath,
+                with: .color(Color(red: 0.95, green: 0.92, blue: 1.0).opacity(0.76 * mouthAlpha)),
+                style: StrokeStyle(lineWidth: 1.2, lineJoin: .round)
+            )
         }
 
         // Cute floating burp bubbles drifting up from the mouth when full (>= 6 items)!
         let burpT = CGFloat(pose.burpProgress)
         if burpT > 0.02 && burpT < 0.98 {
             let fade = Double(sin(burpT * .pi))
-            let specs: [(dx: CGFloat, dy: CGFloat, r: CGFloat, lag: CGFloat)] = [
-                (-w * 0.24, -h * 0.04, 3.4, 0.00),
-                (-w * 0.34, -h * 0.14, 5.0, 0.10),
-                (-w * 0.42, -h * 0.23, 2.8, 0.20),
-            ]
-            for s in specs {
-                let t = max(0, min(1, (burpT - s.lag) / max(0.01, 1 - s.lag)))
-                guard t > 0.02 else { continue }
-                let bx = mouthCenter.x - w * 0.12 + s.dx * (0.45 + 0.75 * t)
-                let by = mouthCenter.y + h * 0.02 + s.dy * (0.30 + 0.95 * t)
-                let r = s.r * (0.65 + 0.45 * sin(t * .pi))
-                let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
-                if pose.catStyle == .orangeTabby {
-                    bodyCtx.fill(bubble, with: .color(OrangeTabby.cream.opacity(0.88 * fade)))
-                    bodyCtx.stroke(bubble, with: .color(OrangeTabby.ink.opacity(0.80 * fade)), style: StrokeStyle(lineWidth: 1.2))
-                } else {
-                    bodyCtx.fill(bubble, with: .color(Color.white.opacity(0.28 * fade)))
-                    bodyCtx.stroke(bubble, with: .color(Color.white.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.3))
+            if orange {
+                let specs: [(dx: CGFloat, dy: CGFloat, r: CGFloat, lag: CGFloat)] = [
+                    (-w * 0.24, -h * 0.04, 3.6, 0.00),
+                    (-w * 0.35, -h * 0.14, 5.4, 0.10),
+                    (-w * 0.43, -h * 0.24, 3.0, 0.20),
+                ]
+                for s in specs {
+                    let t = max(0, min(1, (burpT - s.lag) / max(0.01, 1 - s.lag)))
+                    guard t > 0.02 else { continue }
+                    let bx = mouthCenter.x - w * 0.12 + s.dx * (0.45 + 0.75 * t)
+                    let by = mouthCenter.y + h * 0.02 + s.dy * (0.30 + 0.95 * t)
+                    let r = s.r * (0.65 + 0.45 * sin(t * .pi))
+                    let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
+                    bodyCtx.fill(bubble, with: .color(OrangeTabby.cream.opacity(0.90 * fade)))
+                    bodyCtx.stroke(bubble, with: .color(OrangeTabby.ink.opacity(0.84 * fade)), style: StrokeStyle(lineWidth: 1.25))
+                }
+            } else {
+                // Classic Black VoidCat: high-contrast iridescent void-soap bubbles + puff ticks + sparkles
+                // (deep violet outer ring pops on pure white; luminous pastel fill + white glint pops on pure black!).
+                let voidViolet = Color(red: 0.42, green: 0.24, blue: 0.88)
+                let voidFill = Color(red: 0.82, green: 0.77, blue: 1.00)
+                let voidMint = Color(red: 0.76, green: 0.95, blue: 1.00)
+
+                // Crisp little comic burp puff ticks rising cleanly above the whiskers during the puff beat
+                if burpT < 0.62 {
+                    let puffFade = Double(sin((burpT / 0.62) * .pi))
+                    for idx in 0..<2 {
+                        let angle: CGFloat = idx == 0 ? 0.56 : 0.24
+                        let d0: CGFloat = w * (0.18 + 0.08 * burpT)
+                        let d1: CGFloat = d0 + w * 0.075
+                        var tick = Path()
+                        tick.move(to: CGPoint(x: mouthCenter.x - cos(angle) * d0, y: mouthCenter.y - sin(angle) * d0))
+                        tick.addLine(to: CGPoint(x: mouthCenter.x - cos(angle) * d1, y: mouthCenter.y - sin(angle) * d1))
+                        bodyCtx.stroke(tick, with: .color(voidViolet.opacity(0.90 * puffFade)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        bodyCtx.stroke(tick, with: .color(Color.white.opacity(0.95 * puffFade)), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+                    }
+                }
+
+                let specs: [(dx: CGFloat, dy: CGFloat, r: CGFloat, lag: CGFloat, mint: Bool)] = [
+                    (-w * 0.22, -h * 0.03, 4.3, 0.00, false),
+                    (-w * 0.34, -h * 0.14, 6.6, 0.08, true),
+                    (-w * 0.45, -h * 0.24, 5.0, 0.16, false),
+                    (-w * 0.30, -h * 0.26, 3.2, 0.24, true),
+                ]
+                for (i, s) in specs.enumerated() {
+                    let t = max(0, min(1, (burpT - s.lag) / max(0.01, 1 - s.lag)))
+                    guard t > 0.02 else { continue }
+                    let wobble = sin(t * .pi * 2.4 + CGFloat(i) * 1.3) * 2.4
+                    let bx = mouthCenter.x - w * 0.10 + s.dx * (0.42 + 0.78 * t) + wobble
+                    let by = mouthCenter.y + h * 0.01 + s.dy * (0.28 + 0.96 * t)
+                    let r = s.r * (0.68 + 0.42 * sin(t * .pi))
+                    let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
+                    bodyCtx.fill(bubble, with: .color((s.mint ? voidMint : voidFill).opacity(0.58 * fade)))
+                    bodyCtx.stroke(bubble, with: .color(voidViolet.opacity(0.95 * fade)), style: StrokeStyle(lineWidth: 2.0))
+                    let innerRim = Path(ellipseIn: CGRect(x: bx - r + 1.0, y: by - r + 1.0, width: max(1, (r - 1.0) * 2), height: max(1, (r - 1.0) * 2)))
+                    bodyCtx.stroke(innerRim, with: .color(Color.white.opacity(0.88 * fade)), style: StrokeStyle(lineWidth: 0.95))
+                    // Glossy cartoon specular highlight dot
+                    let glintR = max(1.1, r * 0.25)
+                    let glint = Path(ellipseIn: CGRect(x: bx - r * 0.42 - glintR, y: by - r * 0.40 - glintR, width: glintR * 2, height: glintR * 2))
+                    bodyCtx.fill(glint, with: .color(Color.white.opacity(0.96 * fade)))
+                }
+
+                // 2 drifting void-star sparkles accompanying the bubbles
+                for (dx, dy, r, lag) in [(-w * 0.26, -h * 0.18, CGFloat(4.2), CGFloat(0.06)), (-w * 0.43, -h * 0.11, CGFloat(3.4), CGFloat(0.18))] {
+                    let t = max(0, min(1, (burpT - lag) / max(0.01, 1 - lag)))
+                    guard t > 0.04 else { continue }
+                    let sx = mouthCenter.x - w * 0.10 + dx * (0.45 + 0.75 * t)
+                    let sy = mouthCenter.y + dy * (0.35 + 0.85 * t)
+                    let star = sparkleStar(center: CGPoint(x: sx, y: sy), radius: r * (0.65 + 0.45 * sin(t * .pi)))
+                    bodyCtx.stroke(star, with: .color(voidViolet.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                    bodyCtx.fill(star, with: .color(Color(red: 1.0, green: 0.97, blue: 0.84).opacity(0.96 * fade)))
                 }
             }
         }
@@ -1641,31 +1747,54 @@ enum VoidCatArtist {
         let suction = pose.suctionPhase
         let intakePt = CGPoint(x: mouthCenter.x - rx * 0.95, y: mouthCenter.y + ry * 0.08)
 
-        // 5 sleek curved comic airflow streaks rushing from outside into intakePt
-        for i in 0..<5 {
-            let phase = CGFloat((suction * 1.2 + Double(i) / 5.0).truncatingRemainder(dividingBy: 1.0))
+        let voidViolet = Color(red: 0.44, green: 0.25, blue: 0.90)
+        let starlight = Color(red: 0.94, green: 0.91, blue: 1.00)
+        let warmStar = Color(red: 1.00, green: 0.95, blue: 0.80)
+
+        // Classic Black VoidCat: contracting dimensional suction ripple rings cleanly in front of the mouth!
+        if !orange {
+            for rIdx in 0..<2 {
+                let p = CGFloat((suction * 1.15 + Double(rIdx) * 0.5).truncatingRemainder(dividingBy: 1.0))
+                let eased = p * p
+                let dist = lerp(w * 0.33, w * 0.12, eased)
+                let ringRX = lerp(4.8, 1.8, eased)
+                let ringRY = lerp(12.5, 4.2, eased)
+                let center = CGPoint(x: intakePt.x - dist, y: intakePt.y)
+                let ring = Path(ellipseIn: CGRect(x: center.x - ringRX, y: center.y - ringRY, width: ringRX * 2, height: ringRY * 2))
+                let ringAlpha = Double(sin(p * .pi)) * Double(windIntensity)
+                headCtx.stroke(ring, with: .color(voidViolet.opacity(0.80 * ringAlpha)), style: StrokeStyle(lineWidth: 2.3))
+                headCtx.stroke(ring, with: .color(starlight.opacity(0.88 * ringAlpha)), style: StrokeStyle(lineWidth: 1.0))
+            }
+        }
+
+        // Curved comic airflow ribbons rushing smoothly from outside into intakePt (zero hairpin kinks!)
+        let streakCount = orange ? 5 : 6
+        for i in 0..<streakCount {
+            let phase = CGFloat((suction * 1.2 + Double(i) / Double(streakCount)).truncatingRemainder(dividingBy: 1.0))
             let eased = phase * phase
-            // Narrow horizontal fan strictly IN FRONT of the mouth (angles around pi = straight left)
-            let fanAngle = CGFloat.pi + CGFloat(i - 2) * 0.22
-            let maxDist = w * 0.46
+            let spread = CGFloat(i) - CGFloat(streakCount - 1) * 0.5
+            let fanAngle = CGFloat.pi + spread * (orange ? 0.21 : 0.20)
+            let maxDist = w * (orange ? 0.42 : 0.44)
             let minDist = w * 0.04
 
             let headDist = lerp(maxDist, minDist, eased)
-            let tailDist = min(maxDist * 1.05, headDist + w * lerp(0.18, 0.06, eased))
+            let segLen = w * lerp(orange ? 0.16 : 0.18, 0.055, eased)
+            let tailDist = headDist + segLen
 
             let startPt = CGPoint(
                 x: intakePt.x + cos(fanAngle) * tailDist,
-                y: intakePt.y + sin(fanAngle) * tailDist * 0.85
+                y: intakePt.y + sin(fanAngle) * tailDist * 0.82
             )
             let endPt = CGPoint(
                 x: intakePt.x + cos(fanAngle) * headDist,
-                y: intakePt.y + sin(fanAngle) * headDist * 0.85
+                y: intakePt.y + sin(fanAngle) * headDist * 0.82
             )
-            let midAngle = fanAngle + (fanAngle > .pi ? -0.10 : 0.10) * (1 - eased)
+            let bendScale = min(1.0, segLen / (w * 0.16))
+            let midAngle = fanAngle + (fanAngle > .pi ? -0.075 : 0.075) * bendScale
             let midDist = (tailDist + headDist) * 0.5
             let ctrlPt = CGPoint(
                 x: intakePt.x + cos(midAngle) * midDist,
-                y: intakePt.y + sin(midAngle) * midDist * 0.85
+                y: intakePt.y + sin(midAngle) * midDist * 0.82
             )
 
             var wind = Path()
@@ -1673,39 +1802,55 @@ enum VoidCatArtist {
             wind.addQuadCurve(to: endPt, control: ctrlPt)
 
             let alpha = Double(sin(phase * .pi)) * Double(windIntensity)
-            let strokeW = lerp(1.1, 2.0, 1 - eased)
+            let strokeW = lerp(orange ? 1.2 : 1.5, orange ? 2.0 : 2.5, 1 - eased)
+            let outerColor = orange
+                ? OrangeTabby.ink.opacity(alpha * 0.78)
+                : voidViolet.opacity(alpha * 0.94)
+            let innerColor = orange
+                ? OrangeTabby.cream.opacity(alpha * 0.96)
+                : starlight.opacity(alpha * 0.98)
             headCtx.stroke(
                 wind,
-                with: .color(.black.opacity(alpha * 0.48)),
-                style: StrokeStyle(lineWidth: strokeW + 1.2, lineCap: .round)
+                with: .color(outerColor),
+                style: StrokeStyle(lineWidth: strokeW + (orange ? 1.3 : 1.8), lineCap: .round)
             )
             headCtx.stroke(
                 wind,
-                with: .color(.white.opacity(alpha * 0.90)),
+                with: .color(innerColor),
                 style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
             )
         }
 
-        // 6 small crisp air-suction particles rushing into the mouth from outside
-        for i in 0..<6 {
-            let phase = CGFloat((suction * 1.45 + Double(i) / 6.0).truncatingRemainder(dividingBy: 1.0))
+        // Crisp air-suction particles & 4-point sparkles rushing into the mouth from outside
+        let moteCount = orange ? 6 : 7
+        for i in 0..<moteCount {
+            let phase = CGFloat((suction * 1.45 + Double(i) / Double(moteCount)).truncatingRemainder(dividingBy: 1.0))
             let eased = phase * phase
-            let fanAngle = CGFloat.pi + CGFloat((i % 5) - 2) * 0.24
-            let dist = lerp(w * 0.44, w * 0.03, eased)
+            let fanAngle = CGFloat.pi + CGFloat((i % 5) - 2) * 0.25
+            let dist = lerp(w * (orange ? 0.44 : 0.48), w * 0.03, eased)
             let pt = CGPoint(
                 x: intakePt.x + cos(fanAngle) * dist,
                 y: intakePt.y + sin(fanAngle) * dist * 0.85
             )
-            let r = lerp(2.1, 0.8, eased) * windIntensity
             let alpha = Double(sin(phase * .pi)) * Double(windIntensity)
-            headCtx.fill(
-                Path(ellipseIn: CGRect(x: pt.x - r - 0.5, y: pt.y - r - 0.5, width: (r + 0.5) * 2, height: (r + 0.5) * 2)),
-                with: .color(.black.opacity(alpha * 0.45))
-            )
-            headCtx.fill(
-                Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
-                with: .color(.white.opacity(alpha * 0.92))
-            )
+            if !orange && i % 2 == 0 {
+                let sr = lerp(4.4, 1.8, eased) * windIntensity
+                let star = sparkleStar(center: pt, radius: sr)
+                headCtx.stroke(star, with: .color(voidViolet.opacity(alpha * 0.94)), style: StrokeStyle(lineWidth: 1.7, lineJoin: .round))
+                headCtx.fill(star, with: .color((i % 4 == 0 ? warmStar : starlight).opacity(alpha * 0.98)))
+            } else {
+                let r = lerp(orange ? 2.1 : 2.6, 0.9, eased) * windIntensity
+                let outer = orange ? OrangeTabby.ink.opacity(alpha * 0.72) : voidViolet.opacity(alpha * 0.94)
+                let inner = orange ? OrangeTabby.cream.opacity(alpha * 0.96) : starlight.opacity(alpha * 0.98)
+                headCtx.fill(
+                    Path(ellipseIn: CGRect(x: pt.x - r - 0.8, y: pt.y - r - 0.8, width: (r + 0.8) * 2, height: (r + 0.8) * 2)),
+                    with: .color(outer)
+                )
+                headCtx.fill(
+                    Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
+                    with: .color(inner)
+                )
+            }
         }
     }
 }
