@@ -97,4 +97,32 @@ public enum VoidShelfLogic {
     ) -> Bool {
         panelHidden || systemSleeping || displaySleeping || sessionLocked
     }
+
+    /// Returns true only when a dropped local GIF lives in an ephemeral temporary/cache/app-container
+    /// folder or lacks a `.gif` extension and therefore must be copied into managed `Storage/`.
+    /// Ordinary local `.gif` files (Desktop, Downloads, Documents, etc.) are referenced by their
+    /// original path—just like local PNGs and PDFs—so dragging them out to Finder moves the original file.
+    public static func shouldCopyLocalGIFToStorage(_ url: URL) -> Bool {
+        if url.pathExtension.lowercased() != "gif" {
+            return true
+        }
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let tempRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().standardizedFileURL.path
+        let ephemeralPrefixes = [
+            tempRoot.hasSuffix("/") ? tempRoot : tempRoot + "/",
+            "/tmp/",
+            "/private/tmp/",
+            "/var/folders/",
+            "/private/var/folders/"
+        ]
+        if ephemeralPrefixes.contains(where: { path.hasPrefix($0) }) {
+            return true
+        }
+        if path.contains("/Library/Caches/")
+            || path.contains("/Library/Containers/")
+            || path.contains("/Library/Group Containers/") {
+            return true
+        }
+        return false
+    }
 }

@@ -391,4 +391,17 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: false, displaySleeping: true, sessionLocked: false))
         XCTAssertTrue(VoidShelfLogic.isPowerPaused(panelHidden: false, systemSleeping: false, displaySleeping: false, sessionLocked: true))
     }
+
+    func testShelfLogicLocalGIFCopyRule() {
+        // Ordinary user local GIFs stay referenced in place (moveable in Finder, deduplicatable)
+        XCTAssertFalse(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Desktop/cat.gif")))
+        XCTAssertFalse(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Downloads/meme.GIF")))
+
+        // Ephemeral / browser-temp / app-container / extensionless GIFs copy into Storage/ for safety
+        XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/tmp/dragged.gif")))
+        XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/private/var/folders/ab/cd/T/preview.gif")))
+        XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Library/Caches/com.apple.Safari/img.gif")))
+        XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Library/Containers/com.tencent.qq/Data/a.gif")))
+        XCTAssertTrue(VoidShelfLogic.shouldCopyLocalGIFToStorage(URL(fileURLWithPath: "/Users/tester/Desktop/noext")))
+    }
 }

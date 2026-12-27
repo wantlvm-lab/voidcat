@@ -533,20 +533,20 @@ final class VoidStore: ObservableObject {
             }
             let filename = url.lastPathComponent
             if VoidGIF.isGIFFile(url) {
-                if persistence.isManagedStorageFile(standardized) && url.pathExtension.lowercased() == "gif" {
-                    items.insert(VoidItem(kind: .image, title: filename, filePath: standardized), at: 0)
-                    added += 1
-                    continue
+                if !persistence.isManagedStorageFile(standardized) && VoidShelfLogic.shouldCopyLocalGIFToStorage(url) {
+                    let id = UUID()
+                    if let saved = try? VoidGIF.saveFile(url, persistence: persistence, id: id) {
+                        let title = url.pathExtension.lowercased() == "gif"
+                            ? filename
+                            : url.deletingPathExtension().lastPathComponent + ".gif"
+                        items.insert(VoidItem(id: id, kind: .image, title: title, filePath: saved.path), at: 0)
+                        added += 1
+                        continue
+                    }
                 }
-                let id = UUID()
-                if let saved = try? VoidGIF.saveFile(url, persistence: persistence, id: id) {
-                    let title = url.pathExtension.lowercased() == "gif"
-                        ? filename
-                        : url.deletingPathExtension().lastPathComponent + ".gif"
-                    items.insert(VoidItem(id: id, kind: .image, title: title, filePath: saved.path), at: 0)
-                    added += 1
-                    continue
-                }
+                items.insert(VoidItem(kind: .image, title: filename, filePath: standardized), at: 0)
+                added += 1
+                continue
             }
             let kind: VoidItemKind = ScreenshotMatcher.isImageFilename(filename) ? .image : .file
             let item = VoidItem(
