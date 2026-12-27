@@ -15,23 +15,29 @@ struct NativeDragSource<Content: View>: View {
     let items: [VoidItem]
     let onDragCompleted: () -> Void
     let onClick: (() -> Void)?
+    let onCommandClick: (() -> Void)?
     let onDoubleClick: (() -> Void)?
     let passesThroughTopTrailingActions: Bool
+    let useItemPreviews: Bool
     let content: () -> Content
 
     init(
         items: [VoidItem],
         onDragCompleted: @escaping () -> Void,
         onClick: (() -> Void)? = nil,
+        onCommandClick: (() -> Void)? = nil,
         onDoubleClick: (() -> Void)? = nil,
         passesThroughTopTrailingActions: Bool = false,
+        useItemPreviews: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.items = items
         self.onDragCompleted = onDragCompleted
         self.onClick = onClick
+        self.onCommandClick = onCommandClick
         self.onDoubleClick = onDoubleClick
         self.passesThroughTopTrailingActions = passesThroughTopTrailingActions
+        self.useItemPreviews = useItemPreviews
         self.content = content
     }
 
@@ -43,8 +49,10 @@ struct NativeDragSource<Content: View>: View {
                 items: items,
                 onDragCompleted: onDragCompleted,
                 onClick: onClick,
+                onCommandClick: onCommandClick,
                 onDoubleClick: onDoubleClick,
                 passesThroughTopTrailingActions: passesThroughTopTrailingActions,
+                useItemPreviews: useItemPreviews,
                 content: content
             )
         }
@@ -57,25 +65,31 @@ struct NativeDragSourceRepresentable<Content: View>: NSViewRepresentable {
     let items: [VoidItem]
     let onDragCompleted: () -> Void
     let onClick: (() -> Void)?
+    let onCommandClick: (() -> Void)?
     let onDoubleClick: (() -> Void)?
     /// When true, the top-trailing action zone lets clicks pass through to SwiftUI overlay buttons
     /// while the pointer is over the card (the hover action pill lives there).
     let passesThroughTopTrailingActions: Bool
+    let useItemPreviews: Bool
     @ViewBuilder let content: () -> Content
 
     init(
         items: [VoidItem],
         onDragCompleted: @escaping () -> Void,
         onClick: (() -> Void)? = nil,
+        onCommandClick: (() -> Void)? = nil,
         onDoubleClick: (() -> Void)? = nil,
         passesThroughTopTrailingActions: Bool = false,
+        useItemPreviews: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.items = items
         self.onDragCompleted = onDragCompleted
         self.onClick = onClick
+        self.onCommandClick = onCommandClick
         self.onDoubleClick = onDoubleClick
         self.passesThroughTopTrailingActions = passesThroughTopTrailingActions
+        self.useItemPreviews = useItemPreviews
         self.content = content
     }
 
@@ -84,8 +98,10 @@ struct NativeDragSourceRepresentable<Content: View>: NSViewRepresentable {
         view.items = items
         view.onDragCompleted = onDragCompleted
         view.onClick = onClick
+        view.onCommandClick = onCommandClick
         view.onDoubleClick = onDoubleClick
         view.passesThroughTopTrailingActions = passesThroughTopTrailingActions
+        view.useItemPreviews = useItemPreviews
         return view
     }
 
@@ -94,8 +110,10 @@ struct NativeDragSourceRepresentable<Content: View>: NSViewRepresentable {
         nsView.items = items
         nsView.onDragCompleted = onDragCompleted
         nsView.onClick = onClick
+        nsView.onCommandClick = onCommandClick
         nsView.onDoubleClick = onDoubleClick
         nsView.passesThroughTopTrailingActions = passesThroughTopTrailingActions
+        nsView.useItemPreviews = useItemPreviews
     }
 }
 
@@ -103,8 +121,10 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     var items: [VoidItem] = []
     var onDragCompleted: (() -> Void)?
     var onClick: (() -> Void)?
+    var onCommandClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
     var passesThroughTopTrailingActions = false
+    var useItemPreviews = false
 
     /// Top-trailing zone (in points) reserved for the hover action pill.
     /// Matches ShelfCardView's hover action capsule: image cards show 4 buttons (22pt each,
@@ -116,6 +136,7 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
 
     private let hostingView: NSHostingView<Content>
     private var mouseDownLocation: NSPoint?
+    private var mouseDownHadCommand = false
     private var hasStartedDrag = false
 
     init(rootView: Content) {
@@ -193,8 +214,9 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         mouseDownLocation = convert(event.locationInWindow, from: nil)
+        mouseDownHadCommand = event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
         hasStartedDrag = false
-        if event.clickCount == 2 {
+        if event.clickCount == 2 && !mouseDownHadCommand {
             onDoubleClick?()
         }
     }
@@ -212,34 +234,207 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
 
     override func mouseUp(with event: NSEvent) {
         let wasClick = !hasStartedDrag && mouseDownLocation != nil
+        let hadCommand = mouseDownHadCommand
         mouseDownLocation = nil
+        mouseDownHadCommand = false
         hasStartedDrag = false
-        if wasClick && event.clickCount == 1 {
+        guard wasClick else { return }
+        if hadCommand {
+            onCommandClick?()
+        } else if event.clickCount == 1 {
             onClick?()
         }
     }
 
     private func startDragSession(with event: NSEvent) {
-        let snapshot = makeSnapshotImage()
+        let shouldSynthesizeItemPreviews = useItemPreviews || items.count > 1
+        let singleSnapshot = shouldSynthesizeItemPreviews ? nil : makeSnapshotImage()
+        let anchor = mouseDownLocation ?? NSPoint(x: bounds.midX, y: bounds.midY)
         var draggingItems: [NSDraggingItem] = []
 
         for (index, item) in items.enumerated() {
             guard let pbItem = makePasteboardItem(for: item) else { continue }
             let dragItem = NSDraggingItem(pasteboardWriter: pbItem)
-            let offset = CGFloat(min(index, 4)) * 5.0
-            let frame = NSRect(
-                x: offset,
-                y: offset,
-                width: max(bounds.width, 80),
-                height: max(bounds.height, 60)
-            )
-            dragItem.setDraggingFrame(frame, contents: snapshot)
+            if shouldSynthesizeItemPreviews {
+                let (previewImage, previewSize) = Self.makeBatchDragPreview(for: item)
+                let stackIndex = CGFloat(min(index, 3))
+                let frame = NSRect(
+                    x: anchor.x - previewSize.width / 2.0 + stackIndex * 4.0,
+                    y: anchor.y - previewSize.height / 2.0 + stackIndex * 4.0,
+                    width: previewSize.width,
+                    height: previewSize.height
+                )
+                dragItem.setDraggingFrame(frame, contents: previewImage)
+            } else {
+                let frame = NSRect(
+                    x: 0,
+                    y: 0,
+                    width: max(bounds.width, 1),
+                    height: max(bounds.height, 1)
+                )
+                dragItem.setDraggingFrame(frame, contents: singleSnapshot)
+            }
             draggingItems.append(dragItem)
         }
 
         guard !draggingItems.isEmpty else { return }
         VoidDragCoordinator.isInternalDrag = true
-        beginDraggingSession(with: draggingItems, event: event, source: self)
+        let session = beginDraggingSession(with: draggingItems, event: event, source: self)
+        if draggingItems.count > 1 {
+            session.draggingFormation = .pile
+        }
+    }
+
+    /// Generates a crisp per-item miniature drag preview for multi-item ("Drag All") sessions so macOS
+    /// piles the actual photos, file icons, notes, and links instead of stacking copies of the button.
+    static func makeBatchDragPreview(for item: VoidItem) -> (NSImage, NSSize) {
+        switch item.kind {
+        case .image:
+            if let url = item.fileURL,
+               let thumb = ThumbnailCache.shared.syncThumbnail(for: url, maxPixelSize: 160) {
+                let fitted = fittedSize(thumb.aspectSize, maxSide: 64, minSide: 36)
+                return (renderRoundedThumbnail(thumb.image, size: fitted), fitted)
+            }
+            if let url = item.fileURL {
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                let size = NSSize(width: 58, height: 58)
+                icon.size = size
+                return (icon, size)
+            }
+            return renderFallbackBadge(symbol: "photo", label: item.title)
+
+        case .file:
+            if let url = item.fileURL {
+                let icon = NSWorkspace.shared.icon(forFile: url.path)
+                let size = NSSize(width: 58, height: 58)
+                icon.size = size
+                return (icon, size)
+            }
+            return renderFallbackBadge(symbol: "doc", label: item.title)
+
+        case .url:
+            let size = NSSize(width: 66, height: 48)
+            let image = NSImage(size: size, flipped: false) { rect in
+                let card = rect.insetBy(dx: 1, dy: 1)
+                let path = NSBezierPath(roundedRect: card, xRadius: 9, yRadius: 9)
+                NSColor(calibratedWhite: 0.98, alpha: 0.96).setFill()
+                path.fill()
+                NSColor.black.withAlphaComponent(0.14).setStroke()
+                path.lineWidth = 1
+                path.stroke()
+
+                if let globe = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)) {
+                    let tinted = NSImage(size: globe.size, flipped: false) { r in
+                        globe.draw(in: r)
+                        NSColor.systemBlue.set()
+                        r.fill(using: .sourceAtop)
+                        return true
+                    }
+                    tinted.draw(in: NSRect(x: 8, y: size.height - 22, width: 14, height: 14))
+                }
+
+                let host = item.webURL?.host ?? item.title
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = .byTruncatingTail
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
+                    .foregroundColor: NSColor.black.withAlphaComponent(0.84),
+                    .paragraphStyle: style
+                ]
+                (host as NSString).draw(
+                    with: NSRect(x: 6, y: 9, width: size.width - 12, height: 13),
+                    options: [.truncatesLastVisibleLine],
+                    attributes: attrs
+                )
+                return true
+            }
+            return (image, size)
+
+        case .text:
+            let size = NSSize(width: 64, height: 54)
+            let image = NSImage(size: size, flipped: false) { rect in
+                let card = rect.insetBy(dx: 1, dy: 1)
+                let path = NSBezierPath(roundedRect: card, xRadius: 8, yRadius: 8)
+                NSColor(calibratedRed: 0.985, green: 0.978, blue: 0.952, alpha: 0.98).setFill()
+                path.fill()
+                NSColor.black.withAlphaComponent(0.14).setStroke()
+                path.lineWidth = 1
+                path.stroke()
+
+                let snippet = String((item.textContent ?? item.title).prefix(60))
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = .byTruncatingTail
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 8.5, weight: .regular),
+                    .foregroundColor: NSColor.black.withAlphaComponent(0.80),
+                    .paragraphStyle: style
+                ]
+                (snippet as NSString).draw(
+                    in: NSRect(x: 7, y: 6, width: size.width - 14, height: size.height - 13),
+                    withAttributes: attrs
+                )
+                return true
+            }
+            return (image, size)
+        }
+    }
+
+    private static func fittedSize(_ aspect: CGSize, maxSide: CGFloat, minSide: CGFloat) -> NSSize {
+        guard aspect.width > 0, aspect.height > 0 else { return NSSize(width: 56, height: 56) }
+        let scale = maxSide / max(aspect.width, aspect.height)
+        let w = max(minSide, min(maxSide, aspect.width * scale))
+        let h = max(minSide, min(maxSide, aspect.height * scale))
+        return NSSize(width: w.rounded(), height: h.rounded())
+    }
+
+    private static func renderRoundedThumbnail(_ source: NSImage, size: NSSize) -> NSImage {
+        NSImage(size: size, flipped: false) { rect in
+            let inset = rect.insetBy(dx: 1, dy: 1)
+            let path = NSBezierPath(roundedRect: inset, xRadius: 8, yRadius: 8)
+            NSGraphicsContext.saveGraphicsState()
+            path.addClip()
+            // Aspect-fill inside the rounded card so thin images never show blank letterbox bars
+            let srcSize = source.size
+            if srcSize.width > 0 && srcSize.height > 0 {
+                let scale = max(inset.width / srcSize.width, inset.height / srcSize.height)
+                let drawW = srcSize.width * scale
+                let drawH = srcSize.height * scale
+                let drawRect = NSRect(
+                    x: inset.midX - drawW / 2,
+                    y: inset.midY - drawH / 2,
+                    width: drawW,
+                    height: drawH
+                )
+                source.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+            } else {
+                source.draw(in: inset)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor.white.withAlphaComponent(0.85).setStroke()
+            path.lineWidth = 1.25
+            path.stroke()
+            return true
+        }
+    }
+
+    private static func renderFallbackBadge(symbol: String, label: String) -> (NSImage, NSSize) {
+        let size = NSSize(width: 56, height: 56)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let card = rect.insetBy(dx: 1, dy: 1)
+            let path = NSBezierPath(roundedRect: card, xRadius: 10, yRadius: 10)
+            NSColor(calibratedWhite: 0.96, alpha: 0.96).setFill()
+            path.fill()
+            NSColor.black.withAlphaComponent(0.14).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
+                .withSymbolConfiguration(.init(pointSize: 22, weight: .regular)) {
+                img.draw(in: NSRect(x: (size.width - 24) / 2, y: (size.height - 24) / 2, width: 24, height: 24))
+            }
+            return true
+        }
+        return (image, size)
     }
 
     private func makePasteboardItem(for item: VoidItem) -> NSPasteboardItem? {

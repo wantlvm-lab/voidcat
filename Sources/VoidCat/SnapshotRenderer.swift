@@ -85,6 +85,22 @@ enum SnapshotRenderer {
             to: outputDir.appendingPathComponent("03_open_with_items.png")
         )
 
+        // Multi-select preview (⌘+Click on 3 items) + real stacked batch drag previews
+        for idx in [0, 2, 4] where idx < store.items.count {
+            store.toggleSelection(id: store.items[idx].id)
+        }
+        try renderSnapshot(
+            store: store,
+            label: "14 Multi-Select (⌘+Click 3 items)",
+            panelSize: EdgeShelfRootView.expandedPanelSize(for: store.items.count),
+            to: outputDir.appendingPathComponent("14_multi_select.png")
+        )
+        try renderBatchDragPreviewStrip(
+            items: Array(store.items.prefix(5)),
+            to: outputDir.appendingPathComponent("15_batch_drag_preview.png")
+        )
+        store.clearSelection()
+
         // Orange tabby: same live view, switched through the persisted setting.
         store.setCatStyle(.orangeTabby)
         store.isShelfOpen = true
@@ -413,6 +429,61 @@ enum SnapshotRenderer {
         try data.write(to: url)
     }
 
+    private static func renderBatchDragPreviewStrip(items: [VoidItem], to url: URL) throws {
+        let previews = items.map { item -> (String, NSImage, NSSize) in
+            let (img, sz) = DraggableHostingContainer<EmptyView>.makeBatchDragPreview(for: item)
+            return (item.title, img, sz)
+        }
+        let view = VStack(alignment: .leading, spacing: 14) {
+            Text("Batch Drag Preview (Per-Item Thumbnails + Pile Stack)")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundColor(.primary)
+
+            HStack(spacing: 24) {
+                // Individual item previews
+                HStack(spacing: 12) {
+                    ForEach(Array(previews.enumerated()), id: \.offset) { _, entry in
+                        VStack(spacing: 5) {
+                            Image(nsImage: entry.1)
+                                .resizable()
+                                .frame(width: entry.2.width, height: entry.2.height)
+                                .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
+                            Text(entry.0)
+                                .font(.system(size: 10))
+                                .lineLimit(1)
+                                .frame(width: 72)
+                        }
+                    }
+                }
+
+                Divider().frame(height: 80)
+
+                // Simulated macOS pile stack with red count badge
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(previews.prefix(4).enumerated().reversed()), id: \.offset) { idx, entry in
+                        Image(nsImage: entry.1)
+                            .resizable()
+                            .frame(width: entry.2.width, height: entry.2.height)
+                            .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
+                            .offset(x: CGFloat(idx) * 5, y: -CGFloat(idx) * 4)
+                    }
+                    Text("\(items.count)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.red))
+                        .offset(x: 48, y: 46)
+                }
+                .frame(width: 96, height: 84)
+            }
+        }
+        .padding(18)
+        .background(Color(red: 0.14, green: 0.15, blue: 0.18))
+        .environment(\.colorScheme, .dark)
+        try writeView(view, to: url)
+    }
+
     private static func renderMenuBarIcons(to url: URL) throws {
         let size = NSSize(width: 240, height: 100)
         let image = NSImage(size: size, flipped: false) { _ in
@@ -457,7 +528,7 @@ enum SnapshotRenderer {
         defer { try? FileManager.default.removeItem(at: tempBase) }
         let store = VoidStore(persistence: VoidPersistence(baseDirectory: tempBase))
         store.settings.language = language
-        if language == .zhHans || language == .de {
+        if language == .de {
             store.settings.catStyle = .orangeTabby
         }
         // Grouped Form is AppKit-backed, so ImageRenderer draws it blank. Host it in a real

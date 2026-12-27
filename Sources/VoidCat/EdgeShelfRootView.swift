@@ -443,6 +443,7 @@ struct EdgeShelfRootView: View {
         let target = OrbitLayout.point(slot: entry.slot, visibleCount: visibleCount, catCenter: catCenter, isRight: isRight)
         let mouth = OrbitLayout.mouthPoint(catCenter: catCenter, isRight: isRight)
         let hovered = orbit.hoveredID == entry.item.id && revealed
+        let selected = store.isSelected(entry.item.id)
         let position = revealed ? target : mouth
         let scale: CGFloat = revealed ? (hovered ? 1.32 : 1.0) : 0.08
         let tilt: Double = revealed && !hovered ? OrbitLayout.tilt(slot: entry.slot) : 0
@@ -461,7 +462,7 @@ struct EdgeShelfRootView: View {
             )
             .alignmentGuide(.leading) { d in d[HorizontalAlignment.center] - position.x }
             .alignmentGuide(.top) { d in d[VerticalAlignment.center] - position.y }
-            .zIndex(hovered ? 100 : Double(OrbitLayout.maxVisible - entry.slot))
+            .zIndex(hovered ? 100 : (selected ? 20 + Double(OrbitLayout.maxVisible - entry.slot) : Double(OrbitLayout.maxVisible - entry.slot)))
             .onHover { inside in
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) {
                     if inside {
@@ -505,64 +506,143 @@ struct EdgeShelfRootView: View {
     /// - Subtle pagination pill (`1–6 / N` + dots) only when > 6 items are stored so scroll-wheel discovery is effortless.
     private func actionPills(catCenter: CGPoint) -> some View {
         let language = store.settings.language
+        let hasSelection = !store.selectedItemIDs.isEmpty
+        let selectedDraggable = store.selectedDraggableItems
         let draggable = store.draggableItems
-        let showDragAll = draggable.count >= 2
+        let showPrimaryDrag = hasSelection ? !selectedDraggable.isEmpty : draggable.count >= 2
         let showPager = store.items.count > OrbitLayout.maxVisible
-        let pillX = catCenter.x + (isRight ? 32 : -32)
-        let pillY = catCenter.y + (showDragAll ? 104 : 96)
+        let pillX = catCenter.x + (isRight ? (hasSelection ? 38 : 32) : (hasSelection ? -38 : -32))
+        let pillY = catCenter.y + (showPrimaryDrag ? 104 : 96)
 
         return VStack(spacing: 5) {
-            if showDragAll {
-                NativeDragSource(
-                    items: draggable,
-                    onDragCompleted: {
-                        store.handleDraggedOut(itemIDs: draggable.map(\.id))
+            if hasSelection {
+                if !selectedDraggable.isEmpty {
+                    let ids = selectedDraggable.map(\.id)
+                    NativeDragSource(
+                        items: selectedDraggable,
+                        onDragCompleted: {
+                            store.handleDraggedOut(itemIDs: ids)
+                        },
+                        useItemPreviews: true
+                    ) {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "square.stack.3d.up")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("\(L10n.t(.dragSelectedShort, language: language)) (\(selectedDraggable.count))")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.white.opacity(0.95))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.88))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.36), lineWidth: 0.8))
+                        )
+                        .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
                     }
-                ) {
+                    .fixedSize()
+                    .help(L10n.t(.dragSelectedHelp, language: language))
+                }
+
+                HStack(spacing: 4) {
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            store.removeSelectedItems()
+                        }
+                    } label: {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(L10n.t(.delete, language: language))
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundColor(.white.opacity(0.92))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(Color.black.opacity(0.68))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+                        )
+                        .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
+                            store.clearSelection()
+                        }
+                    } label: {
+                        Text(L10n.t(.cancelSelectionShort, language: language))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.90))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(Color.black.opacity(0.56))
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
+                            )
+                            .shadow(color: Color.black.opacity(0.22), radius: 3.5, y: 1.2)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                if draggable.count >= 2 {
+                    let ids = draggable.map(\.id)
+                    NativeDragSource(
+                        items: draggable,
+                        onDragCompleted: {
+                            store.handleDraggedOut(itemIDs: ids)
+                        },
+                        useItemPreviews: true
+                    ) {
+                        HStack(spacing: 3.5) {
+                            Image(systemName: "square.stack.3d.up")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("\(L10n.t(.dragAllShort, language: language)) (\(draggable.count))")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(.white.opacity(0.95))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4.5)
+                        .background(
+                            Capsule()
+                                .fill(Color.accentColor.opacity(0.84))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.8))
+                        )
+                        .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
+                    }
+                    .fixedSize()
+                    .help(L10n.t(.dragAllHelp, language: language))
+                }
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                        store.clearVoid()
+                        store.setShelfOpen(false)
+                    }
+                } label: {
                     HStack(spacing: 3.5) {
-                        Image(systemName: "square.stack.3d.up")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("\(L10n.t(.dragAllShort, language: language)) (\(draggable.count))")
-                            .font(.system(size: 11, weight: .semibold))
+                        Image(systemName: "trash")
+                            .font(.system(size: 11.5, weight: .semibold))
+                        Text(L10n.t(.clearShort, language: language))
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .foregroundColor(.white.opacity(0.95))
+                    .foregroundColor(.white.opacity(0.92))
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4.5)
                     .background(
                         Capsule()
-                            .fill(Color.accentColor.opacity(0.84))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.8))
+                            .fill(Color.black.opacity(0.68))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
                     )
-                    .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
+                    .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
                 }
-                .fixedSize()
-                .help(L10n.t(.dragAllHelp, language: language))
+                .buttonStyle(.plain)
+                .help(L10n.t(.clearHelp, language: language))
             }
-
-            Button {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                    store.clearVoid()
-                    store.setShelfOpen(false)
-                }
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11.5, weight: .semibold))
-                    Text(L10n.t(.clearShort, language: language))
-                        .font(.system(size: 11.5, weight: .semibold))
-                }
-                .foregroundColor(.white.opacity(0.92))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4.5)
-                .background(
-                    Capsule()
-                        .fill(Color.black.opacity(0.68))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
-                )
-                .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
-            }
-            .buttonStyle(.plain)
-            .help(L10n.t(.clearHelp, language: language))
 
             if showPager {
                 let total = store.items.count

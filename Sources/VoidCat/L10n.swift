@@ -71,6 +71,11 @@ enum L10nKey: String, CaseIterable {
     case fileMissing
     case cleanMissing
     case movedToTop
+    case dragSelectedShort
+    case dragSelectedHelp
+    case cancelSelectionShort
+    case clearSelection
+    case deleteSelected
 }
 
 enum L10n {
@@ -267,6 +272,11 @@ enum L10n {
             .fileMissing: "原文件已移动或删除",
             .cleanMissing: "清理全部失效项",
             .movedToTop: "已在次元袋中，已置顶",
+            .dragSelectedShort: "拖出已选",
+            .dragSelectedHelp: "按住拖出已选中的内容",
+            .cancelSelectionShort: "取消",
+            .clearSelection: "取消选择",
+            .deleteSelected: "删除已选",
         ],
         .zhHant: [
             .openShelf: "打開次元袋",
@@ -336,6 +346,11 @@ enum L10n {
             .fileMissing: "原檔案已移動或刪除",
             .cleanMissing: "清理全部失效項",
             .movedToTop: "已在次元袋中，已置頂",
+            .dragSelectedShort: "拖出已選",
+            .dragSelectedHelp: "按住拖出已選取的內容",
+            .cancelSelectionShort: "取消",
+            .clearSelection: "取消選取",
+            .deleteSelected: "刪除已選",
         ],
         .en: [
             .openShelf: "Open Void Pocket",
@@ -405,6 +420,11 @@ enum L10n {
             .fileMissing: "Original file moved or deleted",
             .cleanMissing: "Remove Missing Items",
             .movedToTop: "Already in pocket, moved to top",
+            .dragSelectedShort: "Drag Selected",
+            .dragSelectedHelp: "Drag to export selected items",
+            .cancelSelectionShort: "Cancel",
+            .clearSelection: "Clear Selection",
+            .deleteSelected: "Delete Selected",
         ],
         .ja: [
             .openShelf: "次元袋を開く",
@@ -474,6 +494,11 @@ enum L10n {
             .fileMissing: "元のファイルが移動または削除されました",
             .cleanMissing: "見つからない項目を削除",
             .movedToTop: "すでに保存済みのため先頭に移動しました",
+            .dragSelectedShort: "選択をドラッグ",
+            .dragSelectedHelp: "選択中の項目をまとめてドラッグ",
+            .cancelSelectionShort: "キャンセル",
+            .clearSelection: "選択を解除",
+            .deleteSelected: "選択を削除",
         ],
         .ko: [
             .openShelf: "차원 주머니 열기",
@@ -543,6 +568,11 @@ enum L10n {
             .fileMissing: "원본 파일이 이동되거나 삭제됨",
             .cleanMissing: "유실된 항목 정리",
             .movedToTop: "이미 보관 중이라 맨 앞으로 이동됨",
+            .dragSelectedShort: "선택 드래그",
+            .dragSelectedHelp: "선택한 항목을 한 번에 드래그",
+            .cancelSelectionShort: "취소",
+            .clearSelection: "선택 해제",
+            .deleteSelected: "선택 삭제",
         ],
         .es: [
             .openShelf: "Abrir la bolsa del vacío",
@@ -612,6 +642,11 @@ enum L10n {
             .fileMissing: "El archivo original se movió o eliminó",
             .cleanMissing: "Limpiar elementos perdidos",
             .movedToTop: "Ya estaba guardado, movido al inicio",
+            .dragSelectedShort: "Arrastrar sel.",
+            .dragSelectedHelp: "Arrastra para exportar los elementos seleccionados",
+            .cancelSelectionShort: "Cancelar",
+            .clearSelection: "Quitar selección",
+            .deleteSelected: "Eliminar sel.",
         ],
         .fr: [
             .openShelf: "Ouvrir la poche du vide",
@@ -681,6 +716,11 @@ enum L10n {
             .fileMissing: "Fichier d’origine déplacé ou supprimé",
             .cleanMissing: "Supprimer les éléments manquants",
             .movedToTop: "Déjà dans la poche, placé en tête",
+            .dragSelectedShort: "Glisser sél.",
+            .dragSelectedHelp: "Glissez pour exporter les éléments sélectionnés",
+            .cancelSelectionShort: "Annuler",
+            .clearSelection: "Désélectionner",
+            .deleteSelected: "Supprimer sél.",
         ],
         .de: [
             .openShelf: "Dimensionstasche öffnen",
@@ -750,6 +790,11 @@ enum L10n {
             .fileMissing: "Originaldatei verschoben oder gelöscht",
             .cleanMissing: "Fehlende Objekte entfernen",
             .movedToTop: "Bereits enthalten, nach oben geschoben",
+            .dragSelectedShort: "Auswahl ziehen",
+            .dragSelectedHelp: "Ausgewählte Objekte gemeinsam herausziehen",
+            .cancelSelectionShort: "Abbrechen",
+            .clearSelection: "Auswahl aufheben",
+            .deleteSelected: "Auswahl löschen",
         ],
         .pt: [
             .openShelf: "Abrir a bolsa do vazio",
@@ -819,6 +864,11 @@ enum L10n {
             .fileMissing: "Arquivo original movido ou excluído",
             .cleanMissing: "Remover itens ausentes",
             .movedToTop: "Já está na bolsa, movido para o topo",
+            .dragSelectedShort: "Arrastar sel.",
+            .dragSelectedHelp: "Arraste para exportar os itens selecionados",
+            .cancelSelectionShort: "Cancelar",
+            .clearSelection: "Limpar seleção",
+            .deleteSelected: "Apagar sel.",
         ],
         .ru: [
             .openShelf: "Открыть карман пустоты",
@@ -888,6 +938,11 @@ enum L10n {
             .fileMissing: "Исходный файл перемещён или удалён",
             .cleanMissing: "Удалить недоступные",
             .movedToTop: "Уже в кармане, перемещено в начало",
+            .dragSelectedShort: "Вытащить выбр.",
+            .dragSelectedHelp: "Потяните, чтобы вытащить выбранные элементы",
+            .cancelSelectionShort: "Отмена",
+            .clearSelection: "Снять выбор",
+            .deleteSelected: "Удалить выбр.",
         ],
         .it: [
             .openShelf: "Apri la sacca del vuoto",
@@ -957,6 +1012,11 @@ enum L10n {
             .fileMissing: "File originale spostato o eliminato",
             .cleanMissing: "Rimuovi elementi mancanti",
             .movedToTop: "Già presente, spostato in cima",
+            .dragSelectedShort: "Trascina sel.",
+            .dragSelectedHelp: "Trascina per esportare gli elementi selezionati",
+            .cancelSelectionShort: "Annulla",
+            .clearSelection: "Deseleziona",
+            .deleteSelected: "Elimina sel.",
         ],
         .ar: [
             .openShelf: "فتح جيب الفراغ",
@@ -1026,6 +1086,11 @@ enum L10n {
             .fileMissing: "تم نقل الملف الأصلي أو حذفه",
             .cleanMissing: "إزالة العناصر المفقودة",
             .movedToTop: "موجود بالفعل، تم نقله للأعلى",
+            .dragSelectedShort: "سحب المحدد",
+            .dragSelectedHelp: "اسحب لتصدير العناصر المحددة",
+            .cancelSelectionShort: "إلغاء",
+            .clearSelection: "إلغاء التحديد",
+            .deleteSelected: "حذف المحدد",
         ],
     ]
 }

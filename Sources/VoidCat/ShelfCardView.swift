@@ -51,6 +51,30 @@ final class ThumbnailCache: @unchecked Sendable {
         return (hit.image, hit.aspectSize)
     }
 
+    /// Fast synchronous downsampled thumbnail lookup (cache hit first, then ImageIO header-level downsample).
+    /// Used when starting a multi-item drag session so real thumbnails appear on frame 0 without full-res decode.
+    func syncThumbnail(for url: URL, maxPixelSize: Int = 160) -> (image: NSImage, aspectSize: CGSize)? {
+        let key = cacheKey(for: url)
+        if let hit = cache.object(forKey: key) {
+            return (hit.image, hit.aspectSize)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let aspect = CGSize(width: cgImage.width, height: cgImage.height)
+        let nsImage = NSImage(cgImage: cgImage, size: aspect)
+        let cost = Int(aspect.width * aspect.height * 4)
+        cache.setObject(Entry(image: nsImage, aspectSize: aspect), forKey: key, cost: cost)
+        return (nsImage, aspect)
+    }
+
     func loadThumbnail(
         for url: URL,
         maxPixelSize: Int = 240,
@@ -157,14 +181,36 @@ struct OrbitMiniatureView: View {
         store.isMissingFile(for: item)
     }
 
+    private var isSelected: Bool {
+        store.isSelected(item.id)
+    }
+
+    private var dragPayloadItems: [VoidItem] {
+        guard !isMissingFile else { return [] }
+        if isSelected {
+            let selected = store.selectedDraggableItems
+            if selected.count > 1 {
+                return [item] + selected.filter { $0.id != item.id }
+            }
+        }
+        return [item]
+    }
+
     var body: some View {
+        let payload = dragPayloadItems
+        let payloadIDs = payload.map(\.id)
         NativeDragSource(
-            items: isMissingFile ? [] : [item],
+            items: payload,
             onDragCompleted: {
-                store.handleDraggedOut(itemIDs: [item.id])
+                store.handleDraggedOut(itemIDs: payloadIDs)
             },
             onClick: {
                 handleClick()
+            },
+            onCommandClick: {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.78)) {
+                    store.toggleSelection(id: item.id)
+                }
             },
             onDoubleClick: {
                 if !isMissingFile {
@@ -183,6 +229,31 @@ struct OrbitMiniatureView: View {
                 .contextMenu {
                     miniatureContextMenu
                 }
+        }
+        .background {
+            if isSelected && item.kind == .file {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.16))
+                    .padding(-3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.accentColor, lineWidth: 2.5)
+                    .padding(item.kind == .file ? -3 : -1)
+                    .shadow(color: Color.accentColor.opacity(0.42), radius: 6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if isSelected {
+                selectedCheckBadge
+                    .offset(x: -6, y: -6)
+                    .allowsHitTesting(false)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
         }
         .overlay(alignment: .topTrailing) {
             if hovered {
@@ -223,6 +294,14 @@ struct OrbitMiniatureView: View {
     }
 
     private func handleClick() {
+        if !store.selectedItemIDs.isEmpty {
+            if !isSelected {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) {
+                    store.clearSelection()
+                }
+            }
+            return
+        }
         if isMissingFile {
             store.showToast(L10n.t(.fileMissing, language: store.settings.language))
             return
@@ -453,6 +532,16 @@ struct OrbitMiniatureView: View {
             .shadow(color: Color.black.opacity(0.25), radius: 1.5, y: 0.5)
     }
 
+    private var selectedCheckBadge: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 9.5, weight: .heavy))
+            .foregroundStyle(Color.white)
+            .frame(width: 19, height: 19)
+            .background(Circle().fill(Color.accentColor))
+            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.5))
+            .shadow(color: Color.black.opacity(0.32), radius: 2.5, y: 1)
+    }
+
     private var missingBadge: some View {
         Image(systemName: "exclamationmark.triangle.fill")
             .font(.system(size: 8.5, weight: .bold))
@@ -469,6 +558,20 @@ struct OrbitMiniatureView: View {
     @ViewBuilder
     private var miniatureContextMenu: some View {
         let lang = store.settings.language
+
+        if isSelected && store.selectedItemIDs.count >= 2 {
+            Button("\(L10n.t(.deleteSelected, language: lang)) (\(store.selectedItemIDs.count))") {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                    store.removeSelectedItems()
+                }
+            }
+            Button(L10n.t(.clearSelection, language: lang)) {
+                withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) {
+                    store.clearSelection()
+                }
+            }
+            Divider()
+        }
 
         if isMissingFile {
             Button(L10n.t(.delete, language: lang)) {

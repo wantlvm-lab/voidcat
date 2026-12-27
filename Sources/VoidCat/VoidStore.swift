@@ -8,6 +8,8 @@ final class VoidStore: ObservableObject {
     @Published var settings: VoidSettings
     @Published var isShelfOpen: Bool = false
     @Published var isDragTargeted: Bool = false
+    /// Multi-selected item IDs while the shelf is open (toggled via Command+Click).
+    @Published var selectedItemIDs: Set<UUID> = []
     /// True while the cat is lifted off the edge and shown as a full scruff-carried body.
     @Published var isCarried: Bool = false
     @Published var isSwallowingPulse: Bool = false
@@ -49,7 +51,9 @@ final class VoidStore: ObservableObject {
 
     func toggleShelf() {
         isShelfOpen.toggle()
-        if isShelfOpen && settings.soundEnabled {
+        if !isShelfOpen {
+            selectedItemIDs.removeAll()
+        } else if settings.soundEnabled {
             sound.playSpit()
         }
     }
@@ -57,7 +61,9 @@ final class VoidStore: ObservableObject {
     func setShelfOpen(_ open: Bool) {
         guard isShelfOpen != open else { return }
         isShelfOpen = open
-        if open && settings.soundEnabled {
+        if !open {
+            selectedItemIDs.removeAll()
+        } else if settings.soundEnabled {
             sound.playSpit()
         }
     }
@@ -171,6 +177,41 @@ final class VoidStore: ObservableObject {
         items.filter { !isMissingFile(for: $0) }
     }
 
+    func isSelected(_ id: UUID) -> Bool {
+        selectedItemIDs.contains(id)
+    }
+
+    func toggleSelection(id: UUID) {
+        guard items.contains(where: { $0.id == id }) else { return }
+        if selectedItemIDs.contains(id) {
+            selectedItemIDs.remove(id)
+        } else {
+            selectedItemIDs.insert(id)
+        }
+    }
+
+    func clearSelection() {
+        guard !selectedItemIDs.isEmpty else { return }
+        selectedItemIDs.removeAll()
+    }
+
+    var selectedItems: [VoidItem] {
+        items.filter { selectedItemIDs.contains($0.id) }
+    }
+
+    var selectedDraggableItems: [VoidItem] {
+        items.filter { selectedItemIDs.contains($0.id) && !isMissingFile(for: $0) }
+    }
+
+    func removeSelectedItems() {
+        let ids = selectedItems.map(\.id)
+        guard !ids.isEmpty else { return }
+        selectedItemIDs.removeAll()
+        for id in ids {
+            removeItem(id: id, deleteManagedFileImmediately: true)
+        }
+    }
+
     func removeMissingFiles() {
         let missingIDs = items.filter { isMissingFile(for: $0) }.map(\.id)
         for id in missingIDs {
@@ -189,6 +230,7 @@ final class VoidStore: ObservableObject {
     nonisolated static let dragOutFileCleanupDelay: TimeInterval = 30.0
 
     func removeItem(id: UUID, deleteManagedFileImmediately: Bool = true) {
+        selectedItemIDs.remove(id)
         guard let idx = items.firstIndex(where: { $0.id == id }) else { return }
         let removed = items.remove(at: idx)
         if let path = removed.filePath, persistence.isManagedStorageFile(path) {
@@ -234,6 +276,7 @@ final class VoidStore: ObservableObject {
             }
         }
         items.removeAll()
+        selectedItemIDs.removeAll()
         persistItems()
         if hadItems {
             clearTrigger += 1
@@ -249,6 +292,7 @@ final class VoidStore: ObservableObject {
     private var deferredCleanupTasks: [String: Task<Void, Never>] = [:]
 
     func handleDraggedOut(itemIDs: [UUID]) {
+        selectedItemIDs.subtract(itemIDs)
         for id in itemIDs {
             if let item = items.first(where: { $0.id == id }), !item.isPinned {
                 // Keep the managed file readable on disk briefly after NSDraggingSession finishes
