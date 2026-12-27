@@ -552,6 +552,14 @@ enum SnapshotRenderer {
             bellySheet,
             to: outputDir.appendingPathComponent("fullbody_02_belly_and_contrast.png")
         )
+
+        // Sheet 3: Fine-grained continuous distance sweep (0.24 → 0.34 → 0.42 → 0.50 → 0.62 → 0.76 → 1.0)
+        // verifying the near bezel-gripping arm transitions smoothly from hidden → clean forearm → gripping paw.
+        let distanceSweep = DistanceGripSweepSheet()
+        try writeView(
+            distanceSweep,
+            to: outputDir.appendingPathComponent("fullbody_03_distance_sweep.png")
+        )
     }
 
     private static func writeView<V: View>(_ view: V, to url: URL, scale: CGFloat = 2.0) throws {
@@ -870,6 +878,71 @@ private struct FullBodyBellyAndContrastSheet: View {
             }
         }
         .padding(20)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.97))
+    }
+}
+
+private struct DistanceGripSweepSheet: View {
+    private let stops: [(String, Double, Double, Double)] = [
+        ("极近 0.24", 0.24, 0.00, 0.0),
+        ("近 0.36", 0.36, 0.22, 0.0),
+        ("不近不远 0.42", 0.42, 0.35, 0.0),
+        ("中近 0.50", 0.50, 0.50, 0.0),
+        ("中远 0.62", 0.62, 0.74, 0.0),
+        ("最远 0.76", 0.76, 1.00, 1.0),
+        ("展开 1.00", 1.00, 0.85, 0.0),
+    ]
+
+    private func pose(style: VoidCatStyle, emerge: Double, reach: Double, effort: Double) -> VoidCatPose {
+        var p = VoidCatPose()
+        p.catStyle = style
+        p.emerge = emerge
+        p.pawReach = reach
+        p.effort = effort
+        p.eyeWide = emerge > 0.4 ? 0.82 : 0.55
+        p.pupilX = emerge > 0.35 ? -0.65 : -0.15
+        p.belly = 0.25
+        return p
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("VoidCat 连续距离过渡检查（极近消失 → 不近不远仅露手臂 → 中远露爪抓边）")
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.14))
+
+            ForEach([VoidCatStyle.orangeTabby, VoidCatStyle.classicBlack], id: \.self) { style in
+                let orange = style == .orangeTabby
+                HStack(spacing: 10) {
+                    ForEach(Array(stops.enumerated()), id: \.offset) { _, stop in
+                        let p = pose(style: style, emerge: stop.1, reach: stop.2, effort: stop.3)
+                        VStack(spacing: 5) {
+                            Text(stop.0)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(Color(white: 0.18))
+                            ZStack(alignment: .trailing) {
+                                VStack(spacing: 0) {
+                                    Color(red: 0.92, green: 0.94, blue: 0.97)
+                                    Color(red: 0.11, green: 0.12, blue: 0.15)
+                                }
+                                Canvas { ctx, size in
+                                    VoidCatArtist.draw(pose: p, in: &ctx, size: size)
+                                }
+                                .shadow(color: orange ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9)
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                            }
+                            .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color.black.opacity(0.14), lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
         .background(Color(red: 0.96, green: 0.96, blue: 0.97))
     }
 }

@@ -549,30 +549,32 @@ struct VoidCatBodySkeleton {
             isFar: true, sockStartT: 0.72, stripeCount: 2
         )
 
-        // 4b. NEAR Front Arm — grips the vertical screen bezel when docked, then lets go and drops under gravity on pull-out!
-        // Uses real live bezel offset when docked (`bezelFromHead`), or default leaning distance when unclipped.
+        // 4b. NEAR Front Arm — physically reaches back to hold behind/on the vertical screen edge!
+        // Keeps a constant real minimum arm span (`minArmSpan = 37pt`) so the forearm never Z-folds at short distances:
+        // - Very close (`emerge ≈ 0.24`): near shoulder hasn't cleared the bezel → cleanly hidden behind edge.
+        // - Near-mid (`emerge ≈ 0.34–0.50`): only the smooth forearm extends back past the edge (paw stays behind bezel).
+        // - Mid-far / Far / Open (`emerge >= 0.56–1.0`): arm stretches out until the cute mitten paw slides cleanly into view
+        //   and hooks visibly onto the upper screen bezel!
+        // - Pull-out (`s: 0 → 1`): arm releases smoothly and drops under gravity into the approved `拎起 · 0件` hang.
         let defaultBezelFromHead = lerp(42, 86, lean)
         let bezelX = headCenter.x + (bezelFromHead ?? defaultBezelFromHead)
 
-        let gripBlend = smoothstep(0.26, 0.58, lean)
+        let gripBlend = smoothstep(0.24, 0.62, lean)
         let nfDockSocket = CGPoint(
-            x: shoulder.x + lerp(-4, -2, gripBlend),
-            y: shoulder.y + lerp(14, 8, gripBlend)
+            x: shoulder.x + lerp(-3, -2, gripBlend),
+            y: shoulder.y + lerp(11, 8, gripBlend)
         )
-        // When shyly tucked behind the bezel (`emerge ≈ 0.24`), the near shoulder hasn't cleared the screen edge yet;
-        // fade smoothly so no half-clipped wrist sliver pokes out at idle, then emerge cleanly as the cat leans out.
         let availableSpan = bezelX - nfDockSocket.x
-        let nearVisibility = max(smoothstep(10, 22, availableSpan), smoothstep(0.05, 0.22, s))
+        let nearVisibility = max(smoothstep(8, 17, availableSpan), smoothstep(0.05, 0.22, s))
 
-        // At shy peek: paw holds mid-bezel below the cheek; as the cat leans out: paw hooks cleanly
-        // at the upper-back bezel above the whiskers (immediately readable in pure-black silhouettes too!).
+        let minArmSpan: CGFloat = 37.0
         let gripTarget = CGPoint(
-            x: max(nfDockSocket.x + 12, bezelX - 7),
-            y: lerp(shoulder.y + 4, backUpper.y - 4, gripBlend)
+            x: max(nfDockSocket.x + minArmSpan, bezelX - 7),
+            y: lerp(backUpper.y + 4, backUpper.y - 4, gripBlend)
         )
 
         let wristLen: CGFloat = 13.0
-        let wristAngle: CGFloat = lerp(-0.10, -0.22, gripBlend)
+        let wristAngle: CGFloat = lerp(-0.18, -0.22, gripBlend)
         let wristPt = CGPoint(
             x: gripTarget.x - cos(wristAngle) * wristLen,
             y: gripTarget.y - sin(wristAngle) * wristLen
