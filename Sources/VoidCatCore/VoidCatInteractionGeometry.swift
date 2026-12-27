@@ -159,10 +159,11 @@ public struct VoidCatInteractionGeometry: Sendable {
         }
         if inside { return true }
 
-        // Extended foreleg when open/reaching so the visible paw stays clickable & pettable.
-        if pawReach > 0.05 {
-            let reach = max(0, min(1, (pawReach - 0.06) / 0.90))
-            let shoulderY = cy + hh * (0.265 + 0.018 * min(b, 1))
+        // Extended far foreleg (generous reach curve matching VoidCatFullBody) stays clickable & pettable.
+        if pawReach > 0.03 {
+            let rawReach = max(0, min(1, (pawReach - 0.06) / 0.90))
+            let reach = pow(rawReach, 0.58)
+            let shoulderY = cy + hh * (0.255 + 0.016 * min(b, 1))
             var anchor = p0
             var best = Double.greatestFiniteMagnitude
             for q in polygon.prefix(17) {
@@ -171,9 +172,9 @@ public struct VoidCatInteractionGeometry: Sendable {
                     anchor = q
                 }
             }
-            let start = (anchor.0 + w * 0.05, anchor.1)
-            let target = (anchor.0 - w * 0.245, anchor.1 - hh * 0.045)
-            let tucked = (anchor.0 + w * 0.035, anchor.1 + hh * 0.01)
+            let start = (anchor.0 + w * 0.04, anchor.1)
+            let target = (anchor.0 - w * 0.30, anchor.1 - hh * 0.04)
+            let tucked = (anchor.0 + w * 0.02, anchor.1 + hh * 0.01)
             let end = (lerp(tucked.0, target.0, reach), lerp(tucked.1, target.1, reach))
             let vx = end.0 - start.0, vy = end.1 - start.1
             let len2 = vx * vx + vy * vy

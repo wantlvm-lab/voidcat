@@ -603,6 +603,8 @@ private struct FullBodyCardSpec {
     let alignToScruff: Bool
     /// When non-nil, clips the cat at x <= screenEdgeX to simulate the right screen bezel.
     let screenEdgeX: CGFloat?
+    /// Optional unclipped dashed screen-edge reference line (for full-body horizontal inspection).
+    var guideEdgeX: CGFloat? = nil
     let showDockedRestLimb: Bool
     let mirrorLeft: Bool
     let splitBackdrop: Bool
@@ -637,12 +639,17 @@ private struct FullBodyCardView: View {
                     if let edgeX = spec.screenEdgeX {
                         ctx.clip(to: Path(CGRect(x: 0, y: 0, width: edgeX, height: size.height)))
                     }
+                    let refEdgeX = spec.screenEdgeX ?? spec.guideEdgeX
+                    let bezelOffset: CGFloat? = refEdgeX.map { edgeX in
+                        spec.alignToScruff ? 74 : (edgeX - spec.anchor.x)
+                    }
                     VoidCatFullBodyArtist.draw(
                         pose: spec.pose,
                         in: &ctx,
                         anchor: spec.anchor,
                         alignToScruff: spec.alignToScruff,
-                        showDockedRestLimb: spec.showDockedRestLimb
+                        showDockedRestLimb: spec.showDockedRestLimb,
+                        bezelFromHead: bezelOffset
                     )
                 }
                 .scaleEffect(x: spec.mirrorLeft ? -1 : 1, y: 1)
@@ -650,13 +657,17 @@ private struct FullBodyCardView: View {
                 .shadow(color: orange ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2)
                 .shadow(color: Color.black.opacity(0.16), radius: 3.5, y: 2)
 
-                if let edgeX = spec.screenEdgeX {
+                if let edgeX = spec.screenEdgeX ?? spec.guideEdgeX {
                     let drawnX = spec.mirrorLeft ? (cardSize.width - edgeX) : edgeX
+                    let isClipping = spec.screenEdgeX != nil
                     Path { p in
                         p.move(to: CGPoint(x: drawnX, y: 0))
                         p.addLine(to: CGPoint(x: drawnX, y: cardSize.height))
                     }
-                    .stroke(Color.red.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .stroke(
+                        isClipping ? Color.red.opacity(0.45) : Color.red.opacity(0.24),
+                        style: StrokeStyle(lineWidth: isClipping ? 1.5 : 1.1, dash: [5, 4])
+                    )
                 }
             }
             .frame(width: cardSize.width, height: cardSize.height)
@@ -698,6 +709,7 @@ private struct FullBodyProgressionSheet: View {
                 anchor: CGPoint(x: 82, y: 144),
                 alignToScruff: false,
                 screenEdgeX: nil,
+                guideEdgeX: 164,
                 showDockedRestLimb: true,
                 mirrorLeft: false,
                 splitBackdrop: false
@@ -784,6 +796,7 @@ private struct FullBodyBellyAndContrastSheet: View {
                 anchor: CGPoint(x: 82, y: 142),
                 alignToScruff: false,
                 screenEdgeX: nil,
+                guideEdgeX: 164,
                 showDockedRestLimb: true,
                 mirrorLeft: false,
                 splitBackdrop: false
@@ -794,6 +807,7 @@ private struct FullBodyBellyAndContrastSheet: View {
                 anchor: CGPoint(x: 82, y: 136),
                 alignToScruff: false,
                 screenEdgeX: nil,
+                guideEdgeX: 164,
                 showDockedRestLimb: true,
                 mirrorLeft: false,
                 splitBackdrop: false

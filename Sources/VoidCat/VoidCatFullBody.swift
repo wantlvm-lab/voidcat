@@ -279,7 +279,10 @@ struct VoidCatBodySkeleton {
     var carry: CGFloat
     var belly: CGFloat
 
-    static func build(pose: VoidCatPose) -> VoidCatBodySkeleton {
+    static func build(
+        pose: VoidCatPose,
+        bezelFromHead: CGFloat? = nil
+    ) -> VoidCatBodySkeleton {
         let w = refW
         let h = refH
         let rawCarry = CGFloat(min(max(pose.carry, 0), 1))
@@ -490,116 +493,121 @@ struct VoidCatBodySkeleton {
         )
         torso.closeSubpath()
 
-        // 4. PURE FORWARD-KINEMATICS LIMBS (anchored to the exact `拎起 · 0件` bone lengths & left/right sockets!).
-        // Docked comfort rule:
-        // - Idle docked (carry=0, pawReach=0): clean iconic peeking silhouette with zero cluttered paws!
-        // - Open / reaching docked (carry=0, pawReach>0): ONE short chubby paw (`farFrontLeg`) reaching smoothly
-        //   out from behind the clean, uninterrupted round cream chest/belly (zero orange arm slicing across the chest!).
-        // - Pulling out & lifted (carry: 0 → 1): BOTH left & right front arms + both hind legs emerge cleanly
-        //   into the exact approved `拎起 · 0件` full-body pose!
+        // 4. PURE FORWARD-KINEMATICS + BEZEL-GRIP IK FRONT LIMBS
+        // - FAR arm (left side of chest): stretches generously forward to welcome items or grab the distant cursor
+        //   (pushed outward with belly so 6-item roundness never shortens the paw!).
+        // - NEAR arm (right/near shoulder): grips right onto the physical vertical screen bezel when docked
+        //   (holding on for dear life as the cat leans further out!), then smoothly releases and swings downward
+        //   under gravity into the exact approved `拎起 · 0件` hanging arm when pulled off the screen edge!
         let reach = smoothstep(0.06, 0.96, CGFloat(pose.pawReach)) * (1 - s)
         let effort = CGFloat(pose.effort) * (1 - s)
         let aimRad = CGFloat(pose.pawAimY) * 0.24 * effort
         let grabWave = sin(CGFloat(pose.strainPhase) * 5.2) * 0.08 * smoothstep(0.35, 1.0, effort)
         let idleBreath = breath * 0.03 * (1 - s) * (1 - effort)
 
-        // 4a. FAR Front Arm (left side of chest, drawn behind torso).
-        // Follows the growing belly outward (`-bellyBulge * 0.36`) so a 6-item round belly never shortens the paw!
-        let ffDockSocket = CGPoint(
-            x: chestOuter.x + 20 - bellyBulge * 0.36,
-            y: headCenter.y + h * (0.265 + 0.018 * min(belly, 1))
-        )
-        let ffCarrySocket = CGPoint(
-            x: shoulder.x - 16 - bellyBulge * 0.30,
-            y: shoulder.y + 6
-        )
-        let ffSocket = lerpPoint(ffDockSocket, ffCarrySocket, s)
-
-        // Tucked neatly inside chest when idle docked (reach=0); reaches forward cleanly when open/grabbing (reach=1).
-        let ffDockLenScale = lerp(0.45, lerp(0.95, 1.12, effort), reach)
-        let ffLengths: (CGFloat, CGFloat, CGFloat) = (
-            lerp(farFrontLengths.0 * ffDockLenScale, farFrontLengths.0, s),
-            lerp(farFrontLengths.1 * ffDockLenScale, farFrontLengths.1, s),
-            lerp(farFrontLengths.2 * ffDockLenScale, farFrontLengths.2, s)
-        )
-        let ffDockA0 = lerp(2.55, lerp(2.96, 3.08, effort), reach) + aimRad * 0.8 + idleBreath
-        let ffDockA1 = lerp(2.95, lerp(3.10, 3.16, effort), reach) + aimRad + grabWave
-        let ffDockA2 = lerp(3.12, lerp(3.18, 3.20, effort), reach) + aimRad
-
+        let ffCarrySocket = CGPoint(x: shoulder.x - 16 - bellyBulge * 0.30, y: shoulder.y + 6)
+        let nfCarrySocket = CGPoint(x: shoulder.x + 13 + bellyBulge * 0.08, y: shoulder.y + 8)
         let ffBellyOut = belly * 0.14
-        let ffCarryA0 = 2.33 + ffBellyOut + frontSwingRad * 0.70
-        let ffCarryA1 = 1.89 + ffBellyOut * 0.45 + frontSwingRad * 1.05
-        let ffCarryA2 = 1.50 - ffBellyOut * 0.20 + frontSwingRad * 1.25
-
-        let farFrontLeg = VoidCatLimb.fromFK(
-            socket: ffSocket,
-            lengths: ffLengths,
-            angles: (
-                lerp(ffDockA0, ffCarryA0, s),
-                lerp(ffDockA1, ffCarryA1, s),
-                lerp(ffDockA2, ffCarryA2, s)
-            ),
-            rootHalfWidth: lerp(9.2, 8.8, s),
-            midHalfWidth: lerp(8.0, 7.6, s),
-            ankleHalfWidth: lerp(6.8, 6.4, s),
-            pawHalfWidth: lerp(8.0, 7.4, s),
-            pawTipStretch: 1.05,
-            leftStrokeStartT: 0.08,
-            rightStrokeStartT: 0.08,
-            effort: effort,
-            detailVisibility: max(s, smoothstep(0.18, 0.48, reach)),
-            blackInteriorRim: 0,
-            // Hidden cleanly inside the chest at idle docked (reach=0, carry=0); appears on open/reach or pull-out!
-            visibility: max(smoothstep(0.04, 0.18, reach), smoothstep(0.05, 0.25, s)),
-            isFar: true,
-            sockStartT: 0.72,
-            stripeCount: 2
-        )
-
-        // 4b. NEAR Front Arm (right/near orange shoulder — stays tucked away while docked so the cream chest
-        // stays 100% clean & uncut, then smoothly unfolds down the right side of the chest as the cat is pulled out!)
-        let nfDockSocket = CGPoint(
-            x: shoulder.x + 14,
-            y: shoulder.y + 8
-        )
-        let nfCarrySocket = CGPoint(
-            x: shoulder.x + 13 + bellyBulge * 0.08,
-            y: shoulder.y + 8
-        )
-        let nfSocket = lerpPoint(nfDockSocket, nfCarrySocket, s)
-
-        let nfDockA0 = 1.65
-        let nfDockA1 = 2.20
-        let nfDockA2 = 2.65
-
         let nfBellyOut = belly * 0.08
-        let nfCarryA0 = 1.47 - nfBellyOut + frontSwingRad * 0.70
-        let nfCarryA1 = 1.84 - nfBellyOut * 0.30 + frontSwingRad * 1.05
-        let nfCarryA2 = 2.03 + frontSwingRad * 1.25
+        let ffCarryA = (
+            2.33 + ffBellyOut + frontSwingRad * 0.70,
+            1.89 + ffBellyOut * 0.45 + frontSwingRad * 1.05,
+            1.50 - ffBellyOut * 0.20 + frontSwingRad * 1.25
+        )
+        let nfCarryA = (
+            1.47 - nfBellyOut + frontSwingRad * 0.70,
+            1.84 - nfBellyOut * 0.30 + frontSwingRad * 1.05,
+            2.03 + frontSwingRad * 1.25
+        )
 
-        let nearFrontLeg = VoidCatLimb.fromFK(
-            socket: nfSocket,
-            lengths: nearFrontLengths,
-            angles: (
-                lerp(nfDockA0, nfCarryA0, s),
-                lerp(nfDockA1, nfCarryA1, s),
-                lerp(nfDockA2, nfCarryA2, s)
+        // 4a. FAR Front Arm (reaches generously forward when open / chasing mouse; tucked softly at idle peek).
+        let ffDockSocket = CGPoint(
+            x: chestOuter.x + 12 - bellyBulge * 0.40,
+            y: headCenter.y + h * (0.255 + 0.016 * min(belly, 1))
+        )
+        let reachEase = pow(reach, 0.58)
+        let ffDockLenScale = lerp(0.55, lerp(1.16, 1.32, effort), reachEase)
+        let ffDockA = (
+            lerp(2.42, lerp(3.00, 3.12, effort), reachEase) + aimRad * 0.85 + idleBreath,
+            lerp(2.84, lerp(3.12, 3.18, effort), reachEase) + aimRad + grabWave,
+            lerp(3.08, lerp(3.20, 3.22, effort), reachEase) + aimRad
+        )
+        let farFrontLeg = VoidCatLimb.fromFK(
+            socket: lerpPoint(ffDockSocket, ffCarrySocket, s),
+            lengths: (
+                lerp(farFrontLengths.0 * ffDockLenScale, farFrontLengths.0, s),
+                lerp(farFrontLengths.1 * ffDockLenScale, farFrontLengths.1, s),
+                lerp(farFrontLengths.2 * ffDockLenScale, farFrontLengths.2, s)
             ),
-            rootHalfWidth: 10.6,
-            midHalfWidth: 8.4,
-            ankleHalfWidth: 6.8,
-            pawHalfWidth: 7.8,
-            pawTipStretch: 1.05,
-            leftStrokeStartT: 0.16,
-            rightStrokeStartT: 0.38,
-            effort: 0,
-            detailVisibility: smoothstep(0.14, 0.40, s),
-            blackInteriorRim: lerp(0.0, 0.62, smoothstep(0.10, 0.45, s)),
-            // Only emerges during pull-out / scruff-carry (`s > 0.06`), keeping docked single-paw look razor-clean!
-            visibility: smoothstep(0.06, 0.32, s),
-            isFar: false,
-            sockStartT: 0.72,
-            stripeCount: 2
+            angles: (lerp(ffDockA.0, ffCarryA.0, s), lerp(ffDockA.1, ffCarryA.1, s), lerp(ffDockA.2, ffCarryA.2, s)),
+            rootHalfWidth: 9.0, midHalfWidth: 7.8, ankleHalfWidth: 6.5, pawHalfWidth: 7.8,
+            pawTipStretch: 1.06, leftStrokeStartT: 0.08, rightStrokeStartT: 0.08,
+            effort: effort,
+            detailVisibility: max(s, smoothstep(0.08, 0.30, reach)),
+            blackInteriorRim: 0,
+            visibility: max(smoothstep(0.03, 0.14, reach), smoothstep(0.05, 0.25, s)),
+            isFar: true, sockStartT: 0.72, stripeCount: 2
+        )
+
+        // 4b. NEAR Front Arm — grips the vertical screen bezel when docked, then lets go and drops under gravity on pull-out!
+        // Uses real live bezel offset when docked (`bezelFromHead`), or default leaning distance when unclipped.
+        let defaultBezelFromHead = lerp(42, 86, lean)
+        let bezelX = headCenter.x + (bezelFromHead ?? defaultBezelFromHead)
+
+        let gripBlend = smoothstep(0.26, 0.58, lean)
+        let nfDockSocket = CGPoint(
+            x: shoulder.x + lerp(-4, -2, gripBlend),
+            y: shoulder.y + lerp(14, 8, gripBlend)
+        )
+        // When shyly tucked behind the bezel (`emerge ≈ 0.24`), the near shoulder hasn't cleared the screen edge yet;
+        // fade smoothly so no half-clipped wrist sliver pokes out at idle, then emerge cleanly as the cat leans out.
+        let availableSpan = bezelX - nfDockSocket.x
+        let nearVisibility = max(smoothstep(10, 22, availableSpan), smoothstep(0.05, 0.22, s))
+
+        // At shy peek: paw holds mid-bezel below the cheek; as the cat leans out: paw hooks cleanly
+        // at the upper-back bezel above the whiskers (immediately readable in pure-black silhouettes too!).
+        let gripTarget = CGPoint(
+            x: max(nfDockSocket.x + 12, bezelX - 7),
+            y: lerp(shoulder.y + 4, backUpper.y - 4, gripBlend)
+        )
+
+        let wristLen: CGFloat = 13.0
+        let wristAngle: CGFloat = lerp(-0.10, -0.22, gripBlend)
+        let wristPt = CGPoint(
+            x: gripTarget.x - cos(wristAngle) * wristLen,
+            y: gripTarget.y - sin(wristAngle) * wristLen
+        )
+        let gdx = wristPt.x - nfDockSocket.x
+        let gdy = wristPt.y - nfDockSocket.y
+        let gDist = max(6.0, hypot(gdx, gdy))
+        let gl0: CGFloat = max(16.0, min(25.0, gDist * 0.56 + 4.0))
+        let gl1: CGFloat = max(14.0, min(23.0, gDist * 0.52 + 3.0))
+        let gClamped = min(gDist, (gl0 + gl1) * 0.96)
+        let gCosAlpha = max(-1.0, min(1.0, (gl0 * gl0 + gClamped * gClamped - gl1 * gl1) / (2 * gl0 * gClamped)))
+        let ga0 = atan2(gdy, gdx) + acos(gCosAlpha)
+        let gElbow = CGPoint(x: nfDockSocket.x + cos(ga0) * gl0, y: nfDockSocket.y + sin(ga0) * gl0)
+        let ga1 = atan2(wristPt.y - gElbow.y, wristPt.x - gElbow.x)
+
+        // Shortest natural downward swing from bezel grip (~ -0.22..+0.9 rad) → lifted hang (+1.47..+2.03 rad)!
+        let nearFrontLeg = VoidCatLimb.fromFK(
+            socket: lerpPoint(nfDockSocket, nfCarrySocket, s),
+            lengths: (
+                lerp(gl0, nearFrontLengths.0, s),
+                lerp(gl1, nearFrontLengths.1, s),
+                lerp(wristLen, nearFrontLengths.2, s)
+            ),
+            angles: (
+                lerp(ga0, nfCarryA.0, s),
+                lerp(ga1, nfCarryA.1, s),
+                lerp(wristAngle, nfCarryA.2, s)
+            ),
+            rootHalfWidth: 10.0, midHalfWidth: 8.0, ankleHalfWidth: 6.6, pawHalfWidth: 7.9,
+            pawTipStretch: 1.04,
+            leftStrokeStartT: lerp(0.28, 0.16, s),
+            rightStrokeStartT: lerp(0.36, 0.38, s),
+            effort: 0, detailVisibility: 1.0,
+            blackInteriorRim: lerp(0.56, 0.62, s), visibility: nearVisibility,
+            isFar: false, sockStartT: 0.70, stripeCount: 1
         )
 
         // 4c. FAR Hind Leg (left/far hip, behind torso — aligned right beneath far front arm!).
@@ -737,9 +745,10 @@ enum VoidCatFullBodyArtist {
         in ctx: inout GraphicsContext,
         anchor: CGPoint,
         alignToScruff: Bool = true,
-        showDockedRestLimb: Bool = true
+        showDockedRestLimb: Bool = true,
+        bezelFromHead: CGFloat? = nil
     ) {
-        let skel = VoidCatBodySkeleton.build(pose: pose)
+        let skel = VoidCatBodySkeleton.build(pose: pose, bezelFromHead: bezelFromHead)
         let origin = alignToScruff ? skel.scruff : skel.headCenter
 
         var g = ctx

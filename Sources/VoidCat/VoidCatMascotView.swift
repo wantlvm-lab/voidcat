@@ -846,11 +846,15 @@ enum VoidCatArtist {
                 base.scaleBy(x: 1 + (CGFloat(pose.squashX) - 1) * edgeWeight, y: (1 + (CGFloat(pose.squashY) - 1) * edgeWeight) * breathY)
                 base.translateBy(x: -anchor.x, y: -anchor.y)
             }
+            let carryS = smoothstep(0, 1, CGFloat(min(max(pose.carry, 0), 1)))
+            let headRelX = lerp(-34, -14, carryS) + CGFloat(pose.headShiftX) * 0.85 * (1 - carryS * 0.7) - lerp(2, 16, carryS)
+            let dragBezelFromHead = size.width - (anchor.x + headRelX)
             VoidCatFullBodyArtist.draw(
                 pose: pose,
                 in: &base,
                 anchor: anchor,
-                alignToScruff: true
+                alignToScruff: true,
+                bezelFromHead: dragBezelFromHead
             )
             return
         }
@@ -883,13 +887,15 @@ enum VoidCatArtist {
             x: baseHeadX + CGFloat(pose.headShiftX) * 0.85,
             y: baseHeadY + CGFloat(pose.headShiftY) * 0.85
         )
+        let bezelFromHead = size.width - (extraFront + shiftX + headAnchor.x)
         var dockedPose = pose
         dockedPose.carry = 0
         VoidCatFullBodyArtist.draw(
             pose: dockedPose,
             in: &base,
             anchor: headAnchor,
-            alignToScruff: false
+            alignToScruff: false,
+            bezelFromHead: bezelFromHead
         )
     }
 
