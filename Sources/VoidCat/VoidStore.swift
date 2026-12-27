@@ -234,6 +234,23 @@ final class VoidStore: ObservableObject {
                     return swallowGIF(raw)
                 }
             }
+            // Some browsers attach a temporary still image together with the animated web URL.
+            if fileURLs.count == 1, !VoidGIF.isGIFFile(fileURLs[0]) {
+                let file = fileURLs[0].resolvingSymlinksInPath()
+                let ext = file.pathExtension.lowercased()
+                let path = file.path
+                let temporaryRoots = [
+                    FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
+                    "/tmp/", "/private/tmp/", "/private/var/folders/"
+                ]
+                if ["png", "jpg", "jpeg", "tif", "tiff", "webp"].contains(ext),
+                   temporaryRoots.contains(where: { path.hasPrefix($0) }),
+                   let source = animatedSource(from: pasteboard),
+                   case .remote = source {
+                    let fallback = try? Data(contentsOf: file)
+                    if swallowAnimated(source, fallbackImage: fallback) { return true }
+                }
+            }
             swallowFiles(fileURLs)
             return true
         }
