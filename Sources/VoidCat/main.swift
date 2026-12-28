@@ -32,11 +32,12 @@ MainActor.assumeIsolated {
 
     if let idx = args.firstIndex(of: "--render-gifs"), idx + 1 < args.count {
         let outDir = args[idx + 1]
+        let filter: String? = (idx + 2 < args.count && !args[idx + 2].hasPrefix("--")) ? args[idx + 2] : nil
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         CatPointerTracker.headless = true
         do {
-            try CatGIFPackRenderer.run(outputDirPath: outDir)
+            try CatGIFPackRenderer.run(outputDirPath: outDir, filter: filter)
             exit(0)
         } catch {
             fputs("GIF pack rendering failed: \(error)\n", stderr)

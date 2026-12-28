@@ -18,6 +18,7 @@ enum CatGIFPackRenderer {
         case scruffDizzy = "04_voidcat_scruff_dizzy"
         case sleepZzz = "05_voidcat_sleep_zzz"
         case startledFall = "06_voidcat_startled_fall"
+        case farStrain = "07_voidcat_far_strain"
 
         var duration: Double {
             switch self {
@@ -27,15 +28,26 @@ enum CatGIFPackRenderer {
             case .scruffDizzy: return 2.4
             case .sleepZzz: return 3.2
             case .startledFall: return 2.0
+            case .farStrain: return 2.8
             }
         }
     }
 
-    static func run(outputDirPath: String) throws {
+    static func run(outputDirPath: String, filter: String? = nil) throws {
         let outDir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-        for preset in Preset.allCases {
+        let selected: [Preset]
+        if let filter, !filter.isEmpty {
+            let matches = Preset.allCases.filter {
+                $0.rawValue.localizedCaseInsensitiveContains(filter)
+            }
+            selected = matches.isEmpty ? Preset.allCases : matches
+        } else {
+            selected = Preset.allCases
+        }
+
+        for preset in selected {
             let gifURL = outDir.appendingPathComponent("\(preset.rawValue).gif")
             print("==> Rendering \(gifURL.lastPathComponent) (\(Int(preset.duration * Double(fps))) frames @ \(fps)fps, 512×512)...")
             try renderPreset(preset, to: gifURL)
@@ -257,6 +269,23 @@ private struct CatGIFPresetView: View {
                     )
                 }
             }
+
+        case .farStrain:
+            LinearGradient(
+                colors: [Color(red: 0.96, green: 0.95, blue: 0.99), Color(red: 0.86, green: 0.89, blue: 0.98)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            // Warm comic effort glow behind VoidCat contrasting with cool far-edge right side
+            Circle()
+                .fill(RadialGradient(colors: [Color(red: 1.0, green: 0.62, blue: 0.46).opacity(0.24), .clear], center: .center, startRadius: 8, endRadius: 118))
+                .frame(width: 230, height: 230)
+                .position(x: 92, y: 128)
+            // Subtle right screen-edge bezel hint so "opposite edge cursor" reads instantly
+            Rectangle()
+                .fill(Color(red: 0.44, green: 0.48, blue: 0.68).opacity(0.16))
+                .frame(width: 4, height: CatGIFPackRenderer.logicalSize)
+                .position(x: CatGIFPackRenderer.logicalSize - 2, y: CatGIFPackRenderer.logicalSize / 2)
         }
     }
 
@@ -275,6 +304,8 @@ private struct CatGIFPresetView: View {
             sleepZzzScene
         case .startledFall:
             startledFallScene
+        case .farStrain:
+            farStrainScene
         }
     }
 
@@ -516,6 +547,86 @@ private struct CatGIFPresetView: View {
         }
         .shadow(color: Color.white.opacity(0.45), radius: 1.0)
         .shadow(color: Color.black.opacity(0.36), radius: 8, y: 5)
+    }
+
+    // MARK: - 7. Max-Effort Far-Edge Strain (Desperate Distant-Cursor Reach!)
+
+    private var farStrainScene: some View {
+        // Two desperate straining heaves per seamless 2.8s loop ("hnnng... ALMOST got it!!")
+        let heave1 = bell(0.06, 0.28, 0.50, phase)
+        let heave2 = bell(0.50, 0.72, 0.96, phase)
+        let surge = max(heave1, heave2)
+
+        var pose = baseDockedPose()
+        pose.emerge = 0.72 + 0.19 * surge
+        pose.pawReach = 0.94 + 0.06 * surge
+        pose.effort = 0.74 + 0.26 * surge
+        pose.pawOpen = 1.0
+        pose.pawSwat = 0.24 * surge
+        pose.pawWristCurl = -0.18 * sin(tau * 4.0) * (0.45 + 0.55 * surge)
+        pose.eyeWide = 0.86
+        pose.pupilX = -0.96
+        pose.pupilY = 0.04 * sin(tau * 2.0)
+        pose.headTilt = -3.5 - 4.2 * surge
+        pose.tailSway = sin(tau * 4.0) * 14.0
+        // `grabWave` uses `strainPhase * 5.2` and head X-tremble uses `strainPhase * 26.0` (exact 5× ratio!).
+        pose.strainPhase = phase * (2.0 * .pi / 5.2) * 2.0
+
+        // Unbothered cursor chilling just out of reach on the far-right screen edge!
+        let cursorX: CGFloat = 224 + CGFloat(sin(tau) * 4.5 + 3.5 * surge)
+        let cursorY: CGFloat = 158 + CGFloat(cos(tau * 2.0) * 5.0)
+
+        // Comic sweat-drop sliding beside the outer temple on each straining heave
+        let sweatPhase = (phase * 2.0).truncatingRemainder(dividingBy: 1.0)
+        let sweatAlpha = sin(sweatPhase * .pi)
+        let sweatX: CGFloat = 50 + CGFloat(surge * 8.0)
+        let sweatY: CGFloat = 78 + CGFloat(sweatPhase * 16.0)
+
+        return ZStack(alignment: .topLeading) {
+            dockedBlackCat(pose: pose, scale: 1.08, centerY: 138)
+
+            // Comic blue sweat drop ("using 100% of my cat brain!")
+            Image(systemName: "drop.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Color(red: 0.45, green: 0.84, blue: 1.0), Color(red: 0.22, green: 0.58, blue: 0.98)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .shadow(color: Color.white.opacity(0.85), radius: 1.5)
+                .scaleEffect(CGFloat(0.75 + 0.30 * sweatAlpha))
+                .opacity(sweatAlpha * 0.95)
+                .position(x: sweatX, y: sweatY)
+
+            // Comic strain tremble arcs hugging right beside the outstretched pink paw tip
+            Canvas { ctx, _ in
+                let alpha = 0.28 + 0.68 * surge
+                let baseX: CGFloat = 153 + CGFloat(surge * 14.0)
+                let baseY: CGFloat = 166
+                let jitter = CGFloat(sin(tau * 10.0) * 1.4 * surge)
+                for idx in 0..<2 {
+                    let dx = CGFloat(idx) * 5.5
+                    let dy = CGFloat(idx) * 2.0
+                    var arc = Path()
+                    arc.move(to: CGPoint(x: baseX + dx + jitter, y: baseY - 11 + dy))
+                    arc.addQuadCurve(
+                        to: CGPoint(x: baseX + dx + jitter, y: baseY + 11 - dy),
+                        control: CGPoint(x: baseX + dx + 6.0 + jitter, y: baseY)
+                    )
+                    ctx.stroke(
+                        arc,
+                        with: .color(Color(red: 0.96, green: 0.44, blue: 0.36).opacity(alpha * (idx == 0 ? 0.92 : 0.62))),
+                        style: StrokeStyle(lineWidth: idx == 0 ? 2.0 : 1.5, lineCap: .round)
+                    )
+                }
+            }
+
+            // Distant cursor teasingly parked right at the opposite edge
+            GIFCursorArrow()
+                .position(x: cursorX, y: cursorY)
+        }
     }
 
     // MARK: - Shared Helpers
