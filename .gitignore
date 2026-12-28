@@ -51,6 +51,7 @@ secrets.*
 AGENTS.md
 agent.md
 CLAUDE.md
+.gemini-task/
 .cursor/
 .vscode/
 .idea/
