@@ -23,15 +23,27 @@ final class ThumbnailCache: @unchecked Sendable {
         c.totalCostLimit = 24 * 1024 * 1024
         return c
     }()
+    private let keyLock = NSLock()
+    private var pathToKey: [String: NSString] = [:]
 
-    private func cacheKey(for url: URL) -> NSString {
+    private func cacheKey(for url: URL, allowStat: Bool = true) -> NSString {
+        if !allowStat {
+            keyLock.lock()
+            let existing = pathToKey[url.path]
+            keyLock.unlock()
+            if let existing { return existing }
+        }
         let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
-        return "\(url.path)|\(Int64(mtime * 1000))" as NSString
+        let key = "\(url.path)|\(Int64(mtime * 1000))" as NSString
+        keyLock.lock()
+        pathToKey[url.path] = key
+        keyLock.unlock()
+        return key
     }
 
     /// Reads ONLY the image header dimensions (<0.05ms, zero pixel decoding) so layout frames are instant.
     func headerAspectSize(for url: URL) -> CGSize? {
-        if let hit = cache.object(forKey: cacheKey(for: url)) {
+        if let hit = cache.object(forKey: cacheKey(for: url, allowStat: false)) {
             return hit.aspectSize
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -131,17 +143,20 @@ final class ThumbnailCache: @unchecked Sendable {
 private final class AsyncThumbnailLoader: ObservableObject {
     @Published var image: NSImage?
     @Published var aspectSize: CGSize?
+    @Published var isGIF: Bool = false
     private var loadedPath: String?
 
     func loadIfNeeded(url: URL?, isGIF: Bool) {
         guard let url else {
             image = nil
             aspectSize = nil
+            self.isGIF = false
             loadedPath = nil
             return
         }
         guard loadedPath != url.path else { return }
         loadedPath = url.path
+        self.isGIF = isGIF
 
         if isGIF && !CatPointerTracker.headless {
             aspectSize = ThumbnailCache.shared.headerAspectSize(for: url)
@@ -272,6 +287,7 @@ struct OrbitMiniatureView: View {
                 }
                 .buttonStyle(.plain)
                 .help(L10n.t(.delete, language: store.settings.language))
+                .accessibilityLabel(L10n.t(.delete, language: store.settings.language))
                 .offset(x: 5, y: -5)
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -337,7 +353,7 @@ struct OrbitMiniatureView: View {
     private var imageMiniature: some View {
         let url = item.fileURL
         let missing = isMissingFile
-        let isGIF = !missing && (url.map { VoidGIF.isGIFFile($0) } ?? false)
+        let isGIF = !missing && thumbLoader.isGIF
         let cachedSync: (NSImage, CGSize)? = {
             guard !missing, let url else { return nil }
             if let hit = ThumbnailCache.shared.cachedImage(for: url) {
@@ -599,16 +615,18 @@ struct OrbitMiniatureView: View {
                 }
                 if let url = item.fileURL, !VoidGIF.isGIFFile(url) {
                     Button(L10n.t(.compressJPEG, language: lang)) {
-                        if let res = CardActions.compressToJPEG(for: item, persistence: store.persistence) {
-                            store.showToast(
-                                L10n.compressedJPEG(
-                                    old: CardActions.formatByteSize(res.oldBytes),
-                                    new: CardActions.formatByteSize(res.newBytes),
-                                    language: lang
+                        CardActions.compressToJPEGAsync(for: item) { res in
+                            if let res {
+                                store.showToast(
+                                    L10n.compressedJPEG(
+                                        old: CardActions.formatByteSize(res.oldBytes),
+                                        new: CardActions.formatByteSize(res.newBytes),
+                                        language: lang
+                                    )
                                 )
-                            )
-                        } else {
-                            store.showToast(L10n.t(.imageLoadFailed, language: lang))
+                            } else {
+                                store.showToast(L10n.t(.imageLoadFailed, language: lang))
+                            }
                         }
                     }
                 }
@@ -738,6 +756,7 @@ private final class GIFImageCache: @unchecked Sendable {
 /// with an instant first-frame thumbnail fallback, caches decoded GIFs, and stops animation on unmount.
 private struct AnimatedGIFThumbnail: NSViewRepresentable {
     let url: URL
+    @ObservedObject private var powerState = CatPowerState.shared
 
     final class PassthroughImageView: NSImageView {
         var loadedPath: String?
@@ -755,7 +774,7 @@ private struct AnimatedGIFThumbnail: NSViewRepresentable {
 
     func updateNSView(_ view: PassthroughImageView, context: Context) {
         loadIfNeeded(into: view)
-        let shouldAnimate = !CatPowerState.shared.isRenderPaused
+        let shouldAnimate = !powerState.isRenderPaused
         if view.animates != shouldAnimate {
             view.animates = shouldAnimate
         }

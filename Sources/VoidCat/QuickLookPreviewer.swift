@@ -75,5 +75,7 @@ private final class QuickLookHostWindow: NSWindow {
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
         panel.dataSource = nil
         panel.delegate = nil
+        orderOut(nil)
+        NSApp.deactivate()
     }
 }

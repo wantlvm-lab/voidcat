@@ -235,6 +235,12 @@ final class VoidStore: ObservableObject {
         persistSettings()
     }
 
+    func setDockScreenID(_ displayID: UInt32?) {
+        guard settings.preferredDisplayID != displayID else { return }
+        settings.preferredDisplayID = displayID
+        persistSettings()
+    }
+
     func toggleAutoCatchScreenshots() {
         setAutoCatchScreenshots(!settings.autoCatchScreenshots)
     }
@@ -301,15 +307,44 @@ final class VoidStore: ObservableObject {
         let ids = selectedItems.map(\.id)
         guard !ids.isEmpty else { return }
         selectedItemIDs.removeAll()
-        for id in ids {
-            removeItem(id: id, deleteManagedFileImmediately: true)
-        }
+        removeItems(ids: ids, deleteManagedFileImmediately: true)
     }
 
     func removeMissingFiles() {
         let missingIDs = VoidShelfLogic.missingItemIDs(in: items)
-        for id in missingIDs {
-            removeItem(id: id, deleteManagedFileImmediately: true)
+        removeItems(ids: missingIDs, deleteManagedFileImmediately: true)
+    }
+
+    func removeItems(ids: [UUID], deleteManagedFileImmediately: Bool = true) {
+        let idSet = Set(ids)
+        guard !idSet.isEmpty else { return }
+        var removedAny = false
+        var remaining: [VoidItem] = []
+        remaining.reserveCapacity(items.count)
+        for item in items {
+            if idSet.contains(item.id) {
+                removedAny = true
+                selectedItemIDs.remove(item.id)
+                securityScope.releaseItem(id: item.id)
+                if let path = item.filePath, persistence.isManagedStorageFile(path) {
+                    if deleteManagedFileImmediately {
+                        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+                        deferredCleanupTasks[standardized]?.cancel()
+                        deferredCleanupTasks[standardized] = nil
+                        try? FileManager.default.removeItem(atPath: standardized)
+                    } else {
+                        scheduleManagedFileCleanup(path: path)
+                    }
+                }
+            } else {
+                remaining.append(item)
+            }
+        }
+        guard removedAny else { return }
+        items = remaining
+        persistItems()
+        if items.isEmpty {
+            isShelfOpen = false
         }
     }
 
@@ -453,9 +488,10 @@ final class VoidStore: ObservableObject {
             }
         }
 
-        if let pngData = pasteboard.data(forType: .png), let image = NSImage(data: pngData) {
-            swallowImage(image, preferredTitle: nil)
-            return true
+        if let pngData = pasteboard.data(forType: .png), !pngData.isEmpty {
+            if swallowPNGData(pngData, preferredTitle: nil) {
+                return true
+            }
         }
         if let tiffData = pasteboard.data(forType: .tiff), let image = NSImage(data: tiffData) {
             swallowImage(image, preferredTitle: nil)
@@ -615,24 +651,22 @@ final class VoidStore: ObservableObject {
             triggerSwallowFeedback()
             gifTasks[id] = Task { @MainActor [weak self] in
                 do {
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        try await VoidGIF.loadRemote(url)
-                    }.value
+                    let data = try await VoidGIF.loadRemote(url)
                     guard let self = self, !Task.isCancelled else { return }
                     self.gifTasks[id] = nil
                     let base = url.deletingPathExtension().lastPathComponent
                     let title = base.isEmpty ? nil : base + ".gif"
                     if !self.swallowGIF(data, preferredTitle: title, feedback: false) {
-                        self.saveURLItem(url)
+                        self.saveURLItem(url, feedback: false)
                     }
                 } catch {
                     guard let self = self, !Task.isCancelled else { return }
                     self.gifTasks[id] = nil
-                    // Keep the content if the network or conversion fails.
+                    // Keep the content if the network or conversion fails (without double-playing swallow feedback).
                     if let fallbackImage = fallbackImage, let image = NSImage(data: fallbackImage) {
-                        self.swallowImage(image, preferredTitle: nil)
+                        self.swallowImage(image, preferredTitle: nil, feedback: false)
                     } else {
-                        self.saveURLItem(url)
+                        self.saveURLItem(url, feedback: false)
                     }
                     self.showToast(L10n.t(.imageLoadFailed, language: self.settings.language))
                 }
@@ -697,28 +731,44 @@ final class VoidStore: ObservableObject {
         }
     }
 
-    func swallowImage(_ image: NSImage, preferredTitle: String?) {
-        guard let tiffData = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData),
-              let pngData = bitmap.representation(using: .png, properties: [:]) else {
-            return
+    func swallowImage(_ image: NSImage, preferredTitle: String?, feedback: Bool = true) {
+        guard let tiffData = image.tiffRepresentation else { return }
+        let id = UUID()
+        let persistence = self.persistence
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HHmmss"
+        let title = preferredTitle ?? "Image-\(formatter.string(from: Date())).png"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let bitmap = NSBitmapImageRep(data: tiffData),
+                  let pngData = bitmap.representation(using: .png, properties: [:]),
+                  let savedURL = try? persistence.saveStorageFile(data: pngData, fileExtension: "png", id: id) else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let item = VoidItem(id: id, kind: .image, title: title, filePath: savedURL.path)
+                self.items.insert(item, at: 0)
+                self.persistItems()
+                if feedback { self.triggerSwallowFeedback() }
+            }
         }
+    }
+
+    /// Saves already-encoded PNG bytes straight to managed storage without redundant TIFF round-tripping.
+    func swallowPNGData(_ pngData: Data, preferredTitle: String? = nil, feedback: Bool = true) -> Bool {
+        guard !pngData.isEmpty else { return false }
         let id = UUID()
         guard let savedURL = try? persistence.saveStorageFile(data: pngData, fileExtension: "png", id: id) else {
-            return
+            return false
         }
         let formatter = DateFormatter()
         formatter.dateFormat = "HHmmss"
         let title = preferredTitle ?? "Image-\(formatter.string(from: Date())).png"
-        let item = VoidItem(
-            id: id,
-            kind: .image,
-            title: title,
-            filePath: savedURL.path
-        )
+        let item = VoidItem(id: id, kind: .image, title: title, filePath: savedURL.path)
         items.insert(item, at: 0)
         persistItems()
-        triggerSwallowFeedback()
+        if feedback { triggerSwallowFeedback() }
+        return true
     }
 
     func swallowURL(_ url: URL) {
@@ -728,7 +778,7 @@ final class VoidStore: ObservableObject {
         saveURLItem(url)
     }
 
-    private func saveURLItem(_ url: URL) {
+    private func saveURLItem(_ url: URL, feedback: Bool = true) {
         let title = url.host ?? url.absoluteString
         let item = VoidItem(
             kind: .url,
@@ -737,7 +787,7 @@ final class VoidStore: ObservableObject {
         )
         items.insert(item, at: 0)
         persistItems()
-        triggerSwallowFeedback()
+        if feedback { triggerSwallowFeedback() }
     }
 
     func swallowText(_ text: String) {

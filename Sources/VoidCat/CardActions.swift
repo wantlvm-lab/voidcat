@@ -6,15 +6,6 @@ import VoidCatCore
 enum CardActionError: LocalizedError {
     case imageLoadFailed
     case noTextRecognized
-
-    var errorDescription: String? {
-        switch self {
-        case .imageLoadFailed:
-            return "无法读取图片"
-        case .noTextRecognized:
-            return "未识别到文字"
-        }
-    }
 }
 
 enum CardActions {
@@ -75,7 +66,7 @@ enum CardActions {
         }
     }
 
-    /// Offline OCR via Apple Vision (Chinese Simplified + English).
+    /// Offline OCR via Apple Vision with automatic multi-language detection (macOS 13+).
     static func runOfflineOCR(
         for item: VoidItem,
         completion: @escaping @MainActor (Result<String, Error>) -> Void
@@ -94,7 +85,7 @@ enum CardActions {
 
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            request.automaticallyDetectsLanguage = true
             request.usesLanguageCorrection = true
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
@@ -120,31 +111,45 @@ enum CardActions {
         }
     }
 
-    /// Compresses/converts an image item to JPEG in VoidCat's managed storage and copies it to clipboard.
-    @MainActor
-    static func compressToJPEG(
+    /// Compresses/converts an image item to JPEG off the main thread in VoidCat's temp export directory
+    /// so it never leaves orphan files inside managed `Storage/` (and never vanishes mid-paste).
+    static func compressToJPEGAsync(
         for item: VoidItem,
-        persistence: VoidPersistence,
-        quality: CGFloat = 0.78
-    ) -> (url: URL, oldBytes: Int, newBytes: Int)? {
-        guard let srcURL = item.fileURL,
-              let srcData = try? Data(contentsOf: srcURL),
-              let image = NSImage(data: srcData),
-              let tiff = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let jpegData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
-            return nil
+        quality: CGFloat = 0.78,
+        completion: @escaping @MainActor ((url: URL, oldBytes: Int, newBytes: Int)?) -> Void
+    ) {
+        guard let srcURL = item.fileURL else {
+            Task { @MainActor in completion(nil) }
+            return
         }
+        let stem = srcURL.deletingPathExtension().lastPathComponent
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let srcData = try? Data(contentsOf: srcURL),
+                  let image = NSImage(data: srcData),
+                  let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff),
+                  let jpegData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: quality]) else {
+                Task { @MainActor in completion(nil) }
+                return
+            }
 
-        guard let outURL = try? persistence.saveStorageFile(data: jpegData, fileExtension: "jpg") else {
-            return nil
+            let exportDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("VoidCatJPEGExports", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
+                let outURL = exportDir.appendingPathComponent("\(stem)-\(UUID().uuidString.prefix(8)).jpg")
+                try jpegData.write(to: outURL, options: .atomic)
+                Task { @MainActor in
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.writeObjects([outURL as NSURL])
+                    ClipboardImageWatcher.markInternalPasteboardChange()
+                    completion((outURL, srcData.count, jpegData.count))
+                }
+            } catch {
+                Task { @MainActor in completion(nil) }
+            }
         }
-
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.writeObjects([outURL as NSURL])
-        ClipboardImageWatcher.markInternalPasteboardChange()
-        return (outURL, srcData.count, jpegData.count)
     }
 
     static func formatByteSize(_ bytes: Int) -> String {

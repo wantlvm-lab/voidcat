@@ -573,7 +573,12 @@ final class EdgePanelController {
 
         panel.contentView = container
         layoutItemCount = store.items.count
-        currentDockScreen = NSScreen.main ?? NSScreen.screens.first
+        currentDockScreen = Self.screen(forDisplayID: store.settings.preferredDisplayID)
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        if let screen = currentDockScreen {
+            CatPointerTracker.currentScreenWidth = max(600.0, Double(screen.frame.width))
+        }
         observeStore()
         observePowerNotifications()
         installOutsideClickMonitor()
@@ -706,8 +711,14 @@ final class EdgePanelController {
             let rect = CGRect(x: c.x - 74, y: c.y - 72, width: 154, height: 144)
             if rect.contains(point) { return true }
         }
-        let pill = CGPoint(x: center.x + (isRight ? 32 : -32), y: center.y + 104)
-        return CGRect(x: pill.x - 95, y: pill.y - 34, width: 190, height: 74).contains(point)
+        let hasSelection = !store.selectedItemIDs.isEmpty
+        let hasPrimaryDrag = hasSelection ? !store.selectedDraggableItems.isEmpty : store.draggableItems.count >= 2
+        let hasPager = store.items.count > OrbitLayout.maxVisible
+        let pillX = center.x + (isRight ? (hasSelection ? 36 : 32) : (hasSelection ? -36 : -32))
+        let pillY = center.y + (hasPrimaryDrag ? 105 : 96)
+        let pillWidth: CGFloat = hasSelection ? 236 : 224
+        let pillHeight: CGFloat = (hasPrimaryDrag ? 78 : 48) + (hasPager ? 28 : 0)
+        return CGRect(x: pillX - pillWidth / 2, y: pillY - 36, width: pillWidth, height: pillHeight).contains(point)
     }
 
     private func updatePointerPassthrough() {
@@ -868,11 +879,26 @@ final class EdgePanelController {
             .store(in: &cancellables)
     }
 
+    private static func displayID(for screen: NSScreen) -> UInt32? {
+        guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+            return nil
+        }
+        return num.uint32Value
+    }
+
+    private static func screen(forDisplayID displayID: UInt32?) -> NSScreen? {
+        guard let displayID else { return nil }
+        return NSScreen.screens.first { Self.displayID(for: $0) == displayID }
+    }
+
     private var activeScreen: NSScreen? {
         if let docked = currentDockScreen, NSScreen.screens.contains(docked) {
             return docked
         }
-        return panel.screen ?? NSScreen.main ?? NSScreen.screens.first
+        return Self.screen(forDisplayID: store.settings.preferredDisplayID)
+            ?? panel.screen
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
     }
 
     private func screenContaining(_ point: NSPoint) -> NSScreen? {
@@ -996,6 +1022,7 @@ final class EdgePanelController {
             && panel.alphaValue > 0.01
         lastAppliedWidth = targetWidth
         lastAppliedHeight = targetHeight
+        CatPointerTracker.currentScreenWidth = max(600.0, Double(screen.frame.width))
         if resizeWhileOpen {
             dropContainer.hostEdgeSide = edgeSide
             CatPointerTracker.panelFrame = targetFrame
@@ -1101,6 +1128,8 @@ final class EdgePanelController {
         guard let screen = targetScreen else { return }
         if dragSessionActive {
             currentDockScreen = screen
+        CatPointerTracker.currentScreenWidth = max(600.0, Double(screen.frame.width))
+        store.setDockScreenID(Self.displayID(for: screen))
         }
         let visible = screen.visibleFrame
         carryReleaseWork?.cancel()
@@ -1109,6 +1138,8 @@ final class EdgePanelController {
 
         if !dragSessionActive {
             currentDockScreen = screen
+        CatPointerTracker.currentScreenWidth = max(600.0, Double(screen.frame.width))
+        store.setDockScreenID(Self.displayID(for: screen))
             beginUnifiedDrag(in: visible)
         }
         updateUnifiedDrag(in: visible, screen: screen)
@@ -1185,9 +1216,12 @@ final class EdgePanelController {
         lastCarryMouse = mouse
         lastCarryTime = now
 
-        let pullDeltaX: CGFloat = dragStartEdge == .left
-            ? max(0, mouse.x - dragStartMouse.x)
-            : max(0, dragStartMouse.x - mouse.x)
+        let hasLeftNeighbor = hasAdjacentScreen(on: .left, of: screen)
+        let hasRightNeighbor = hasAdjacentScreen(on: .right, of: screen)
+        let hasNeighborOnStartSide = dragStartEdge == .left ? hasLeftNeighbor : hasRightNeighbor
+        let pullDeltaX: CGFloat = hasNeighborOnStartSide
+            ? abs(mouse.x - dragStartMouse.x)
+            : (dragStartEdge == .left ? max(0, mouse.x - dragStartMouse.x) : max(0, dragStartMouse.x - mouse.x))
         // Small 10pt deadzone lets users slide the cat vertically along the starting edge without pulling it off;
         // pulling further continuously ramps carry 0 → 1 as the full body emerges from behind the bezel!
         var carryT = min(1.0, max(0.0, Double((pullDeltaX - 10.0) / 112.0)))
@@ -1208,8 +1242,6 @@ final class EdgePanelController {
         // (~225pt from the opposite edge, just outside the 210pt panel clamp so scruff stays centered
         // at x = 210 with 0.0pt drift, leaving the vast middle ~70% of the screen flip-free for shaking/dragging
         // and allowing smooth multi-monitor crossings over internal display seams!).
-        let hasLeftNeighbor = hasAdjacentScreen(on: .left, of: screen)
-        let hasRightNeighbor = hasAdjacentScreen(on: .right, of: screen)
         let flipMargin = min(225.0, visible.width * 0.22)
         if hasReachedFullCarry || carryT > 0.65 {
             if currentCarrySide == .left && !hasRightNeighbor && desiredX > visible.maxX - flipMargin {
@@ -1311,6 +1343,8 @@ final class EdgePanelController {
             return
         }
         currentDockScreen = screen
+        CatPointerTracker.currentScreenWidth = max(600.0, Double(screen.frame.width))
+        store.setDockScreenID(Self.displayID(for: screen))
         let visible = screen.visibleFrame
         let releaseVelY = CatPointerTracker.carryVelocityY
         dragSessionActive = false

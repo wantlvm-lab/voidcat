@@ -166,6 +166,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     /// True once the one-time first-launch welcome sheet has been dismissed (defaults to `false` on fresh install,
     /// while legacy `settings.json` files decode as `true` so existing users are never re-prompted).
     public var hasCompletedOnboarding: Bool
+    /// Optional CGDirectDisplayID of the monitor where the cat was last docked (multi-display persistence).
+    public var preferredDisplayID: UInt32?
 
     /// Default vertical dock position in AppKit screen ratio (0 = bottom, 1 = top).
     /// 0.42 sits just slightly below vertical center with comfortable clearance above the Dock when expanded.
@@ -180,7 +182,8 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         language: VoidLanguage = .system,
         catStyle: VoidCatStyle = .classicBlack,
         screenshotDirectoryBookmark: Data? = nil,
-        hasCompletedOnboarding: Bool = false
+        hasCompletedOnboarding: Bool = false,
+        preferredDisplayID: UInt32? = nil
     ) {
         self.edgeSide = edgeSide
         self.autoCatchScreenshots = autoCatchScreenshots
@@ -191,6 +194,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.catStyle = catStyle
         self.screenshotDirectoryBookmark = screenshotDirectoryBookmark
         self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.preferredDisplayID = preferredDisplayID
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -203,6 +207,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case catStyle
         case screenshotDirectoryBookmark
         case hasCompletedOnboarding
+        case preferredDisplayID
     }
 
     /// Backwards compatible: settings saved by older builds lack newer keys and fall back to defaults.
@@ -228,6 +233,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         }
         screenshotDirectoryBookmark = try? container.decodeIfPresent(Data.self, forKey: .screenshotDirectoryBookmark)
         hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
+        preferredDisplayID = try container.decodeIfPresent(UInt32.self, forKey: .preferredDisplayID)
     }
 }
 

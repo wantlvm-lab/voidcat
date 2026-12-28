@@ -126,13 +126,11 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     var passesThroughTopTrailingActions = false
     var useItemPreviews = false
 
-    /// Top-trailing zone (in points) reserved for the hover action pill.
-    /// Matches ShelfCardView's hover action capsule: image cards show 4 buttons (22pt each,
-    /// 2pt spacing, 3pt padding) inset 6pt from the top-trailing corner, plus a little slack.
-    /// Width 4*22 + 3*2 + 2*3 + 6 + 8 = 110, height 22 + 2*3 + 6 + 8 = 42.
+    /// Top-trailing (or top-leading in RTL) zone reserved for the compact 20×20 hover remove button.
     static var actionZoneSize: NSSize { NSSize(width: 24, height: 24) }
     private var pointerInside = false
     private var hoverTrackingArea: NSTrackingArea?
+    private var activeDataProviders: [LazyImagePasteboardProvider] = []
 
     private let hostingView: NSHostingView<Content>
     private var mouseDownLocation: NSPoint?
@@ -203,8 +201,9 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
             return super.hitTest(point)
         }
         let local = convert(point, from: superview)
+        let isRTL = userInterfaceLayoutDirection == .rightToLeft
         let zone = NSRect(
-            x: bounds.maxX - Self.actionZoneSize.width,
+            x: isRTL ? bounds.minX : bounds.maxX - Self.actionZoneSize.width,
             y: isFlipped ? bounds.minY : bounds.maxY - Self.actionZoneSize.height,
             width: Self.actionZoneSize.width,
             height: Self.actionZoneSize.height
@@ -256,8 +255,10 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
         let anchor = mouseDownLocation ?? NSPoint(x: bounds.midX, y: bounds.midY)
         var draggingItems: [NSDraggingItem] = []
 
+        let isBatchDrag = items.count > 1
+        activeDataProviders.removeAll()
         for (index, item) in items.enumerated() {
-            guard let pbItem = makePasteboardItem(for: item) else { continue }
+            guard let pbItem = makePasteboardItem(for: item, isBatchDrag: isBatchDrag) else { continue }
             let dragItem = NSDraggingItem(pasteboardWriter: pbItem)
             if shouldSynthesizeItemPreviews {
                 let (previewImage, previewSize) = Self.makeBatchDragPreview(for: item)
@@ -441,7 +442,7 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
         return (image, size)
     }
 
-    private func makePasteboardItem(for item: VoidItem) -> NSPasteboardItem? {
+    private func makePasteboardItem(for item: VoidItem, isBatchDrag: Bool) -> NSPasteboardItem? {
         let pb = NSPasteboardItem()
         switch item.kind {
         case .file:
@@ -452,17 +453,19 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
         case .image:
             guard let url = item.fileURL else { return nil }
             pb.setString(url.absoluteString, forType: .fileURL)
-            if let data = try? Data(contentsOf: url) {
-                if VoidGIF.isGIF(data) {
-                    // Export the original animation; a static TIFF could be chosen by the receiver.
-                    pb.setData(data, forType: NSPasteboard.PasteboardType("com.compuserve.gif"))
-                    return pb
-                }
-                if url.pathExtension.lowercased() == "png" {
-                    pb.setData(data, forType: .png)
-                }
-                if let img = NSImage(data: data), let tiff = img.tiffRepresentation {
-                    pb.setData(tiff, forType: .tiff)
+            // Multi-item drags write file URLs directly so large Retina screenshots never freeze
+            // the main thread encoding hundreds of megabytes of uncompressed TIFFs upfront.
+            if !isBatchDrag {
+                let provider = LazyImagePasteboardProvider(url: url)
+                activeDataProviders.append(provider)
+                if VoidGIF.isGIFFile(url) {
+                    pb.setDataProvider(provider, forTypes: [LazyImagePasteboardProvider.gifType])
+                } else {
+                    var types: [NSPasteboard.PasteboardType] = [.tiff]
+                    if url.pathExtension.lowercased() == "png" {
+                        types.insert(.png, at: 0)
+                    }
+                    pb.setDataProvider(provider, forTypes: types)
                 }
             }
             return pb
@@ -500,9 +503,47 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
         endedAt screenPoint: NSPoint,
         operation: NSDragOperation
     ) {
+        activeDataProviders.removeAll()
         VoidDragCoordinator.isInternalDrag = false
         if operation != [] {
             onDragCompleted?()
+        }
+    }
+}
+
+/// Supplies image bytes lazily only when the drop receiver explicitly requests `.tiff` / `.png` / `.gif`,
+/// keeping `mouseDragged` instantaneous and avoiding large upfront uncompressed TIFF allocations.
+private final class LazyImagePasteboardProvider: NSObject, NSPasteboardItemDataProvider {
+    static let gifType = NSPasteboard.PasteboardType("com.compuserve.gif")
+    let url: URL
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard let data = try? Data(contentsOf: url) else { return }
+        if type == Self.gifType {
+            if VoidGIF.isGIF(data) {
+                item.setData(data, forType: type)
+            }
+            return
+        }
+        if type == .png {
+            if url.pathExtension.lowercased() == "png" {
+                item.setData(data, forType: .png)
+            } else if let img = NSImage(data: data),
+                      let tiff = img.tiffRepresentation,
+                      let bitmap = NSBitmapImageRep(data: tiff),
+                      let png = bitmap.representation(using: .png, properties: [:]) {
+                item.setData(png, forType: .png)
+            }
+            return
+        }
+        if type == .tiff {
+            if let img = NSImage(data: data), let tiff = img.tiffRepresentation {
+                item.setData(tiff, forType: .tiff)
+            }
         }
     }
 }

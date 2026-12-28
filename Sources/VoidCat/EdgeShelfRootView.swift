@@ -117,12 +117,13 @@ struct EdgeShelfRootView: View {
     var onFreeDrag: ((CGSize) -> Void)? = nil
     let onVerticalDragEnded: () -> Void
 
-    private final class DragState {
+    @MainActor
+    private final class DragState: ObservableObject {
         var startMouse: NSPoint? = nil
         var lastMouse: NSPoint? = nil
         var didDrag = false
     }
-    private let dragState = DragState()
+    @StateObject private var dragState = DragState()
     @StateObject private var orbit = OrbitUIState()
     @StateObject private var reveal = OrbitRevealState()
     @StateObject private var emptyHint = EmptyHintState()
@@ -343,6 +344,9 @@ struct EdgeShelfRootView: View {
             catContextMenu
         }
         .help(L10n.t(.catTooltip, language: store.settings.language))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("VoidCat")
+        .accessibilityHint(L10n.t(.catTooltip, language: store.settings.language))
     }
 
     @ViewBuilder
@@ -887,9 +891,13 @@ private struct VoidCatTapActionPill: View {
         }
 
         if let helpText {
-            button.help(helpText)
+            button
+                .help(helpText)
+                .accessibilityLabel(title)
+                .accessibilityHint(helpText)
         } else {
             button
+                .accessibilityLabel(title)
         }
     }
 }

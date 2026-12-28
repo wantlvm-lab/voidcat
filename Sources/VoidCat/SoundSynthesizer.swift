@@ -8,24 +8,46 @@ final class SoundSynthesizer {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private let sampleRate: Double = 44100
+    private lazy var monoFormat: AVAudioFormat? = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
     private var idlePauseWork: DispatchWorkItem?
+    private var configObserver: NSObjectProtocol?
 
     /// Automatically pause AVAudioEngine after this many seconds of silence so macOS releases the audio channel.
     private static let idlePauseDelay: TimeInterval = 2.5
 
     init() {
         setupEngine()
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            Task { @MainActor [weak self] in
+                guard let self, let engine = self.engine else { return }
+                if let obj = note.object as AnyObject?, obj !== engine { return }
+                self.rebuildEngine()
+            }
+        }
     }
 
     private func setupEngine() {
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
         engine.attach(player)
-        if let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) {
+        if let format = monoFormat {
             engine.connect(player, to: engine.mainMixerNode, format: format)
         }
         self.engine = engine
         self.player = player
+    }
+
+    private func rebuildEngine() {
+        idlePauseWork?.cancel()
+        player?.stop()
+        engine?.stop()
+        engine = nil
+        player = nil
+        setupEngine()
     }
 
     func playSwallow() {
@@ -76,8 +98,7 @@ final class SoundSynthesizer {
 
     /// Subtle, warm low velvet cat purr rumble when petted into a smile.
     func playPurr() {
-        guard let engine, let player,
-              let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
+        guard let engine, let player, let format = monoFormat else {
             return
         }
         let duration = 0.36
@@ -134,8 +155,7 @@ final class SoundSynthesizer {
         amplitude: Float,
         generator: (Double, Double) -> (freq: Double, env: Double)
     ) {
-        guard let engine, let player,
-              let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else {
+        guard let engine, let player, let format = monoFormat else {
             return
         }
 

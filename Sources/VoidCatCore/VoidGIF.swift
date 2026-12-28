@@ -194,23 +194,58 @@ public enum VoidGIF {
         let resolvedURL = twitterGIFVideoURL(from: url) ?? url
         var request = URLRequest(url: resolvedURL)
         request.timeoutInterval = 25
-        let (temporary, response) = try await URLSession.shared.download(for: request)
-        defer { try? FileManager.default.removeItem(at: temporary) }
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw GIFError.downloadFailed
         }
-        let size = (try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= maxDownloadBytes else { throw GIFError.tooLarge }
-        try Task.checkCancellation()
+        if http.expectedContentLength > Int64(maxDownloadBytes) {
+            throw GIFError.tooLarge
+        }
 
-        if isTwitterGIF(resolvedURL) {
+        let isTwitterVideo = isTwitterGIF(resolvedURL)
+        if isTwitterVideo {
+            let temporary = FileManager.default.temporaryDirectory
+                .appendingPathComponent("VoidCat-\(UUID().uuidString).mp4")
+            FileManager.default.createFile(atPath: temporary.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: temporary)
+            defer {
+                try? handle.close()
+                try? FileManager.default.removeItem(at: temporary)
+            }
+            var totalBytes = 0
+            var chunk = Data()
+            chunk.reserveCapacity(64 * 1024)
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                totalBytes += 1
+                guard totalBytes <= maxDownloadBytes else { throw GIFError.tooLarge }
+                chunk.append(byte)
+                if chunk.count >= 64 * 1024 {
+                    try handle.write(contentsOf: chunk)
+                    chunk.removeAll(keepingCapacity: true)
+                }
+            }
+            if !chunk.isEmpty {
+                try handle.write(contentsOf: chunk)
+            }
+            try handle.close()
+            try Task.checkCancellation()
             #if canImport(AVFoundation)
             return try await convertVideo(at: temporary)
             #else
             throw GIFError.conversionFailed
             #endif
         }
-        let data = try Data(contentsOf: temporary)
+
+        var data = Data()
+        if http.expectedContentLength > 0 {
+            data.reserveCapacity(min(Int(http.expectedContentLength), maxDownloadBytes))
+        }
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < maxDownloadBytes else { throw GIFError.tooLarge }
+            data.append(byte)
+        }
         guard isGIF(data) else { throw GIFError.invalidData }
         return data
     }

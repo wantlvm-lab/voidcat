@@ -52,6 +52,9 @@ enum CatPointerTracker {
     }
     /// Mirrors `store.settings.soundEnabled` so rig & drop cues respect the user's audio toggle.
     static var soundEnabled: Bool = true
+    /// Cached width of the screen hosting the panel, updated by `EdgePanelController` so the 60fps loop
+    /// never scans `NSScreen.screens`.
+    static var currentScreenWidth: Double = 1440.0
     /// Smoothed vertical drag velocity (pt per event-frame, positive = moving down).
     static var verticalDragVelocity: CGFloat = 0
     static var isVerticalDragging: Bool = false
@@ -516,9 +519,7 @@ final class VoidCatRigController: ObservableObject {
             let interiorSign: Double = effectiveEdgeSide == .right ? -1 : 1
             toMouseX = dxScreen * interiorSign
             toMouseY = -dyScreen
-            if let screen = NSScreen.screens.first(where: { $0.frame.intersects(CatPointerTracker.panelFrame) }) ?? NSScreen.main {
-                screenWidth = max(600.0, Double(screen.frame.width))
-            }
+            screenWidth = max(600.0, CatPointerTracker.currentScreenWidth)
         }
 
         let prox = max(0, min(1, 1 - dist / 260.0))
@@ -1520,10 +1521,9 @@ struct VoidCatMascotView: View {
                         VoidCatArtist.draw(pose: renderPose, in: &context, size: size)
                     }
                     .scaleEffect(x: visualScaleX, y: 1)
-                    // Tight crisp rim so pitch-black VoidCat stays razor-sharp on dark wallpapers without foggy blur
-                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.55) : Color.white.opacity(0.55), radius: 0.9, x: 0, y: 0)
-                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.16) : Color.white.opacity(0.24), radius: 2.2, x: 0, y: 0)
-                    .shadow(color: Color.black.opacity(0.16), radius: 3.5, x: 0, y: 2)
+                    // Crisp single rim + subtle grounding shadow (trimmed from 3 layered blurs to ease CA overhead).
+                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.48), radius: 1.0, x: 0, y: 0)
+                    .shadow(color: Color.black.opacity(0.18), radius: 3.2, x: 0, y: 1.8)
 
                     if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(

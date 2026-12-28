@@ -16,6 +16,9 @@ final class ClipboardImageWatcher {
     private var lastChangeCount: Int = 0
     private var lastSwallowedHash: String?
     private var lastSwallowedAt: Date?
+    private var isEnabled: Bool = false
+    private var isPowerPaused: Bool = false
+    private var powerObservers: [NSObjectProtocol] = []
 
     private static let ignoredTypes: Set<NSPasteboard.PasteboardType> = [
         NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
@@ -34,15 +37,19 @@ final class ClipboardImageWatcher {
     }
 
     func updateEnabled(_ enabled: Bool) {
+        isEnabled = enabled
         if enabled {
+            installPowerObserversIfNeeded()
             start()
         } else {
+            removePowerObservers()
             stop()
         }
     }
 
     func start() {
-        stop()
+        stopTimer()
+        guard !isPowerPaused else { return }
         Self.active = self
         // Whatever is already on the clipboard when watching begins is not a new screenshot.
         lastChangeCount = NSPasteboard.general.changeCount
@@ -52,16 +59,61 @@ final class ClipboardImageWatcher {
                 self?.poll()
             }
         }
+        timer.tolerance = 0.15
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        stopTimer()
         if Self.active === self {
             Self.active = nil
         }
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func installPowerObserversIfNeeded() {
+        guard powerObservers.isEmpty else { return }
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let distCenter = DistributedNotificationCenter.default()
+        let pause: () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isPowerPaused = true
+                self.stopTimer()
+            }
+        }
+        let resume: () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isPowerPaused = false
+                if self.isEnabled {
+                    self.start()
+                }
+            }
+        }
+        powerObservers = [
+            wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in pause() },
+            wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in pause() },
+            wsCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in resume() },
+            wsCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in resume() },
+            distCenter.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in pause() },
+            distCenter.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in resume() }
+        ]
+    }
+
+    private func removePowerObservers() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let distCenter = DistributedNotificationCenter.default()
+        for obs in powerObservers {
+            wsCenter.removeObserver(obs)
+            distCenter.removeObserver(obs)
+        }
+        powerObservers.removeAll()
     }
 
     private func noteInternalChange() {
