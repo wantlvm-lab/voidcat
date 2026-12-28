@@ -488,4 +488,19 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertFalse(VoidGIF.isTwitterGIF(URL(string: "https://pbs.twimg.com/amplify_video_thumb/123/img/abc.jpg")!))
         XCTAssertFalse(VoidGIF.isTwitterGIF(URL(string: "https://video.twimg.com/amplify_video/123/vid/1280x720/abc.mp4")!))
     }
+
+    func testPreferredDisplayIDPersistenceAndLegacyFallback() throws {
+        var settings = VoidSettings()
+        XCTAssertNil(settings.preferredDisplayID)
+        settings.preferredDisplayID = 69734208
+
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(VoidSettings.self, from: encoded)
+        XCTAssertEqual(decoded.preferredDisplayID, 69734208)
+
+        let legacyJSON = #"{"edgeSide":"right","soundEnabled":true}"#.data(using: .utf8)!
+        let legacyDecoded = try JSONDecoder().decode(VoidSettings.self, from: legacyJSON)
+        XCTAssertEqual(legacyDecoded.edgeSide, .right)
+        XCTAssertNil(legacyDecoded.preferredDisplayID)
+    }
 }

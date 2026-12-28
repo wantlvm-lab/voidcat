@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import AVFoundation
 import SwiftUI
@@ -3340,3 +3341,4 @@ extension PromoVideoRenderer {
         print("==> Done: \(mp4URL.path) (\(mb))")
     }
 }
+#endif

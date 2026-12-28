@@ -1,6 +1,7 @@
 import AppKit
 
 MainActor.assumeIsolated {
+    #if DEBUG
     let args = CommandLine.arguments
     if let idx = args.firstIndex(of: "--render-snapshots"), idx + 1 < args.count {
         let outDir = args[idx + 1]
@@ -44,6 +45,7 @@ MainActor.assumeIsolated {
             exit(1)
         }
     }
+    #endif
 
     let app = NSApplication.shared
     let delegate = AppDelegate()

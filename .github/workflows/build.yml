@@ -20,6 +20,14 @@ jobs:
       - name: Run unit tests
         run: swift test
 
+      - name: Run standalone assertion checks
+        run: |
+          BIN_DIR="$(swift build --show-bin-path)"
+          swiftc -I "$BIN_DIR" scripts/check_petting_head.swift "$BIN_DIR/libVoidCatCore.a" -o /tmp/check_petting_head
+          /tmp/check_petting_head
+          swiftc -parse-as-library -I "$BIN_DIR" scripts/check_interaction_gif.swift "$BIN_DIR/libVoidCatCore.a" -o /tmp/check_interaction_gif
+          /tmp/check_interaction_gif
+
       - name: Build release binary
         run: swift build -c release
 
@@ -38,7 +46,8 @@ jobs:
 
       - name: Render visual UI snapshots (Light + Dark backdrop)
         run: |
-          dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
+          swift build
+          .build/debug/VoidCat --render-snapshots dist/snapshots
           ls -lh dist/snapshots/
           test -s dist/snapshots/01_idle_empty.png
           test -s dist/snapshots/02_swallowing.png
