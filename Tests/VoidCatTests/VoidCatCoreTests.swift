@@ -463,4 +463,29 @@ final class VoidCatCoreTests: XCTestCase {
         try FileManager.default.removeItem(at: renamedURL)
         XCTAssertNil(VoidBookmark.resolveBookmark(bookmark))
     }
+
+    func testTwitterGIFThumbnailMapsToDirectMP4() {
+        let thumbJPG = URL(string: "https://pbs.twimg.com/tweet_video_thumb/FeU5fh1XkA0vDAE.jpg")!
+        let thumbQuery = URL(string: "https://pbs.twimg.com/tweet_video_thumb/FeU5fh1XkA0vDAE?format=jpg&name=small")!
+        let expected = URL(string: "https://video.twimg.com/tweet_video/FeU5fh1XkA0vDAE.mp4")!
+
+        XCTAssertTrue(VoidGIF.isTwitterGIF(thumbJPG))
+        XCTAssertTrue(VoidGIF.isRemoteGIF(thumbJPG))
+        XCTAssertEqual(VoidGIF.twitterGIFVideoURL(from: thumbJPG), expected)
+        XCTAssertEqual(VoidGIF.twitterGIFVideoURL(from: thumbQuery), expected)
+        XCTAssertEqual(VoidGIF.source(for: thumbJPG.absoluteString), .remote(expected))
+        XCTAssertEqual(
+            VoidGIF.source(fromHTML: #"<img src="https://pbs.twimg.com/tweet_video_thumb/FeU5fh1XkA0vDAE.jpg?format=jpg&amp;name=small">"#),
+            .remote(expected)
+        )
+        XCTAssertEqual(
+            VoidGIF.source(fromHTML: #"<video loop muted poster="https://pbs.twimg.com/tweet_video_thumb/FeU5fh1XkA0vDAE.jpg"></video>"#),
+            .remote(expected)
+        )
+
+        // Regular X photos & regular video thumbnails are NOT treated as GIFs
+        XCTAssertFalse(VoidGIF.isTwitterGIF(URL(string: "https://pbs.twimg.com/media/Abc123.jpg")!))
+        XCTAssertFalse(VoidGIF.isTwitterGIF(URL(string: "https://pbs.twimg.com/amplify_video_thumb/123/img/abc.jpg")!))
+        XCTAssertFalse(VoidGIF.isTwitterGIF(URL(string: "https://video.twimg.com/amplify_video/123/vid/1280x720/abc.mp4")!))
+    }
 }

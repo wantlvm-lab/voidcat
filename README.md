@@ -19,7 +19,7 @@ Drag files, images, animated GIFs, URLs, or text snippets to the edge of your sc
 
 ### Practical Cross-App Drop Shelf
 - **Frameless Orbiting Miniatures**: No toolbars or heavy card chrome—up to 6 miniature items float around the cat at once (scroll wheel rotates through more with a compact pager indicator), auto-collapsing on outside click or drag-out (configurable).
-- **Universal Inputs & True GIF Preservation**: Stores local files/folders (by path reference—no unnecessary copies, with duplicate promotion to top and broken-link indicators), images (async downsampled `ThumbnailCache`), URLs, plain text, and animated GIFs (preserves raw GIF bytes and converts X `tweet_video` MP4 clips into looping GIFs).
+- **Universal Inputs & True GIF Preservation**: Stores local files/folders (by path reference—no unnecessary copies, with duplicate promotion to top and broken-link indicators), images (async downsampled `ThumbnailCache`), URLs, plain text, and animated GIFs—preserving raw GIF bytes and automatically resolving dragged X GIF poster thumbnails (`tweet_video_thumb`) or `tweet_video` clips into looping `.gif` animations.
 - **Multi-Select & Native Batch Drag-Out**:
   - Native AppKit `NSDraggingSource` drag-out compatible with Finder, browsers, chat apps, and IDEs;
   - **`⌘ + Click` Multi-Select**: Select multiple floating items, then drag any selected item or the **Drag Selected / Drag All** pill to export them together with a real stacked miniature preview—or batch-delete them;

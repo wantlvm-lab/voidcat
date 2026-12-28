@@ -37,11 +37,37 @@ public enum VoidGIF {
         return isGIF(header)
     }
 
-    public static func isTwitterGIF(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        return (host == "video.twimg.com" || host.hasSuffix(".video.twimg.com"))
+    /// Resolves either a direct X GIF video URL (`video.twimg.com/tweet_video/<ID>.mp4`)
+    /// OR an X GIF dragged poster thumbnail (`pbs.twimg.com/tweet_video_thumb/<ID>.jpg` / `?format=jpg`)
+    /// to its canonical downloadable MP4 URL (`https://video.twimg.com/tweet_video/<ID>.mp4`).
+    public static func twitterGIFVideoURL(from url: URL) -> URL? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host?.lowercased() else { return nil }
+        if (host == "video.twimg.com" || host.hasSuffix(".video.twimg.com"))
             && url.path.lowercased().hasPrefix("/tweet_video/")
-            && url.pathExtension.lowercased() == "mp4"
+            && url.pathExtension.lowercased() == "mp4" {
+            return url
+        }
+        if (host == "pbs.twimg.com" || host.hasSuffix(".pbs.twimg.com"))
+            && url.path.lowercased().hasPrefix("/tweet_video_thumb/") {
+            let lastComponent = url.lastPathComponent
+            let mediaID = (lastComponent as NSString).deletingPathExtension
+            guard !mediaID.isEmpty, mediaID.count <= 64,
+                  mediaID.unicodeScalars.allSatisfy({
+                      ($0.value >= 48 && $0.value <= 57) // 0-9
+                      || ($0.value >= 65 && $0.value <= 90) // A-Z
+                      || ($0.value >= 97 && $0.value <= 122) // a-z
+                      || $0 == "_" || $0 == "-"
+                  }) else {
+                return nil
+            }
+            return URL(string: "https://video.twimg.com/tweet_video/\(mediaID).mp4")
+        }
+        return nil
+    }
+
+    public static func isTwitterGIF(_ url: URL) -> Bool {
+        twitterGIFVideoURL(from: url) != nil
     }
 
     public static func isRemoteGIF(_ url: URL) -> Bool {
@@ -104,7 +130,7 @@ public enum VoidGIF {
             url = URL(string: v, relativeTo: baseURL)?.absoluteURL
         }
         guard let url = url, isRemoteGIF(url) else { return nil }
-        return .remote(url)
+        return .remote(twitterGIFVideoURL(from: url) ?? url)
     }
 
     /// Extract animated media from a dragged image/video fragment, not from a large copied article.
@@ -128,7 +154,7 @@ public enum VoidGIF {
                 let value = !attr[2].isEmpty ? attr[2] : (!attr[3].isEmpty ? attr[3] : attr[4])
                 values[attr[1].lowercased()] = value
             }
-            for key in ["src", "data-src", "data-original", "href"] {
+            for key in ["src", "poster", "data-src", "data-original", "href"] {
                 if let value = values[key], let found = source(for: value, baseURL: baseURL) {
                     candidates.append(found)
                 }
@@ -165,7 +191,8 @@ public enum VoidGIF {
 
     public static func loadRemote(_ url: URL) async throws -> Data {
         guard isRemoteGIF(url) else { throw GIFError.invalidData }
-        var request = URLRequest(url: url)
+        let resolvedURL = twitterGIFVideoURL(from: url) ?? url
+        var request = URLRequest(url: resolvedURL)
         request.timeoutInterval = 25
         let (temporary, response) = try await URLSession.shared.download(for: request)
         defer { try? FileManager.default.removeItem(at: temporary) }
@@ -176,7 +203,7 @@ public enum VoidGIF {
         guard size <= maxDownloadBytes else { throw GIFError.tooLarge }
         try Task.checkCancellation()
 
-        if isTwitterGIF(url) {
+        if isTwitterGIF(resolvedURL) {
             #if canImport(AVFoundation)
             return try await convertVideo(at: temporary)
             #else

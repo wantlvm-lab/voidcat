@@ -434,8 +434,8 @@ final class VoidStore: ObservableObject {
                     FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
                     "/tmp/", "/private/tmp/", "/private/var/folders/"
                 ]
-                if ["png", "jpg", "jpeg", "tif", "tiff", "webp"].contains(ext),
-                   temporaryRoots.contains(where: { path.hasPrefix($0) }),
+                if ["png", "jpg", "jpeg", "jfif", "tif", "tiff", "webp", ""].contains(ext),
+                   temporaryRoots.contains(where: { path.hasPrefix($0) }) || path.contains("/Library/Caches/"),
                    let source = animatedSource(from: pasteboard),
                    case .remote = source {
                     let fallback = try? Data(contentsOf: file)
@@ -563,6 +563,31 @@ final class VoidStore: ObservableObject {
             let base = urls.compactMap { TextCleaner.parseWebURL($0) }.first
             if let source = VoidGIF.source(fromHTML: html, baseURL: base) {
                 return source
+            }
+        }
+
+        // Safari drags may expose the original media URL or HTML fragment inside a webarchive.
+        let archiveType = NSPasteboard.PasteboardType("com.apple.webarchive")
+        if pasteboard.types?.contains(archiveType) == true,
+           let data = pasteboard.data(forType: archiveType),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+           let archive = plist as? [String: Any] {
+            var resources: [[String: Any]] = []
+            if let main = archive["WebMainResource"] as? [String: Any] { resources.append(main) }
+            resources.append(contentsOf: archive["WebSubresources"] as? [[String: Any]] ?? [])
+            for resource in resources {
+                if let urlStr = resource["WebResourceURL"] as? String,
+                   let source = VoidGIF.source(for: urlStr) {
+                    return source
+                }
+            }
+            if let main = archive["WebMainResource"] as? [String: Any],
+               let htmlData = main["WebResourceData"] as? Data,
+               let html = String(data: htmlData, encoding: .utf8) {
+                let base = (main["WebResourceURL"] as? String).flatMap(URL.init(string:))
+                if let source = VoidGIF.source(fromHTML: html, baseURL: base) {
+                    return source
+                }
             }
         }
         return nil
