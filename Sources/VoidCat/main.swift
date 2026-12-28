@@ -30,6 +30,20 @@ MainActor.assumeIsolated {
         }
     }
 
+    if let idx = args.firstIndex(of: "--render-gifs"), idx + 1 < args.count {
+        let outDir = args[idx + 1]
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        CatPointerTracker.headless = true
+        do {
+            try CatGIFPackRenderer.run(outputDirPath: outDir)
+            exit(0)
+        } catch {
+            fputs("GIF pack rendering failed: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
