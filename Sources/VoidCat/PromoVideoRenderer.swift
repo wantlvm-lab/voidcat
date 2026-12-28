@@ -26,6 +26,21 @@ enum PromoVideoRenderer {
         let outDir = URL(fileURLWithPath: outputDirPath, isDirectory: true)
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
+        if let ugIdx = arguments.firstIndex(of: "--update-gif") {
+            var gifPaths: [String] = []
+            var cursor = ugIdx + 1
+            while cursor < arguments.count && !arguments[cursor].hasPrefix("--") && gifPaths.count < 2 {
+                gifPaths.append(arguments[cursor])
+                cursor += 1
+            }
+            try runGIFUpdatePromo(
+                outputDir: outDir,
+                gifPaths: gifPaths,
+                keyframesOnly: arguments.contains("--keyframes")
+            )
+            return
+        }
+
         let keyframesOnly = arguments.contains("--keyframes")
         let langs: [PromoLanguage]
         if let idx = arguments.firstIndex(of: "--lang"), idx + 1 < arguments.count,
@@ -1992,5 +2007,1336 @@ private enum PromoAudioBuilder {
             left[idx] += s
             right[idx] += s
         }
+    }
+
+    static func writeUpdateGIFWAV(to url: URL, duration: Double) throws {
+        let totalSamples = Int(duration * sampleRate)
+        var left = [Double](repeating: 0, count: totalSamples)
+        var right = [Double](repeating: 0, count: totalSamples)
+
+        // Snappy 120 BPM warm indie groove tailored to the 20.0s v1.0.1 release video
+        let bpm = 120.0
+        let beatDur = 60.0 / bpm
+        let chords: [[Double]] = [
+            [261.63, 329.63, 392.00, 493.88, 587.33], // Cmaj9
+            [220.00, 261.63, 329.63, 392.00, 493.88], // Am9
+            [174.61, 220.00, 261.63, 329.63, 392.00], // Fmaj9
+            [196.00, 246.94, 293.66, 329.63, 392.00], // G6
+        ]
+
+        var beat = 0
+        while Double(beat) * beatDur < duration - 0.6 {
+            let t0 = Double(beat) * beatDur
+            let bar = (beat / 4) % chords.count
+            let beatInBar = beat % 4
+            let chord = chords[bar]
+            let outroFade = t0 > 17.0 ? max(0.0, 1.0 - (t0 - 17.0) / 2.4) : 1.0
+            let musicGain = 0.21 * outroFade
+
+            if beatInBar == 0 || beatInBar == 2 {
+                mixKick(t0: t0, gain: 0.23 * outroFade, left: &left, right: &right)
+            }
+            let noteIdx = (beat + bar) % chord.count
+            let pan = (noteIdx % 2 == 0) ? -0.24 : 0.24
+            mixPluck(t0: t0, freq: chord[noteIdx], dur: beatDur * 0.88, gain: musicGain, pan: pan, left: &left, right: &right)
+            if beatInBar == 0 {
+                mixPluck(t0: t0, freq: chord[0] * 0.5, dur: beatDur * 2.1, gain: musicGain * 0.92, pan: 0, left: &left, right: &right)
+            }
+            let halfT = t0 + beatDur * 0.5
+            if halfT < duration - 0.6 {
+                let hiNote = chord[(noteIdx + 2) % chord.count] * 2.0
+                mixPluck(t0: halfT, freq: hiNote, dur: beatDur * 0.44, gain: musicGain * 0.44, pan: -pan, left: &left, right: &right)
+            }
+            beat += 1
+        }
+
+        // Exact frame-locked Foley SFX for the 4 v1.0.1 scenes
+        // Scene 1: grab GIF #1 (1.78s), swallow (3.92s) + bright save ping
+        mixClick(t0: 1.78, pitch: 1.0, left: &left, right: &right)
+        mixSwish(t0: 2.20, gain: 0.14, left: &left, right: &right)
+        mixSwallow(t0: 3.92, pitch: 1.02, left: &left, right: &right)
+        mixPluck(t0: 4.18, freq: 783.99, dur: 0.45, gain: 0.14, pan: -0.15, left: &left, right: &right)
+
+        // Scene 2: grab GIF #2 (7.78s), swallow (9.72s) + higher save ping
+        mixClick(t0: 7.78, pitch: 1.08, left: &left, right: &right)
+        mixSwish(t0: 8.15, gain: 0.14, left: &left, right: &right)
+        mixSwallow(t0: 9.72, pitch: 1.12, left: &left, right: &right)
+        mixPluck(t0: 9.96, freq: 880.00, dur: 0.45, gain: 0.14, pan: -0.15, left: &left, right: &right)
+
+        // Scene 3: click VoidCat (11.55s) + spit open (11.64s) + drag GIF #2 out (14.35s) + drop success (15.86s)
+        mixClick(t0: 11.55, pitch: 1.0, left: &left, right: &right)
+        mixSpit(t0: 11.64, left: &left, right: &right)
+        mixClick(t0: 14.35, pitch: 1.12, left: &left, right: &right)
+        mixSwish(t0: 14.55, gain: 0.18, left: &left, right: &right)
+        mixPluck(t0: 15.86, freq: 659.25, dur: 0.55, gain: 0.16, pan: 0.2, left: &left, right: &right)
+        mixPluck(t0: 15.94, freq: 1046.50, dur: 0.65, gain: 0.16, pan: 0.2, left: &left, right: &right)
+
+        // Scene 4: warm resolving Cmaj9 brand chime (17.22s)
+        for (i, f) in [523.25, 659.25, 783.99, 1046.50].enumerated() {
+            mixPluck(t0: 17.22 + Double(i) * 0.06, freq: f, dur: 2.0, gain: 0.16, pan: Double(i - 1) * 0.2, left: &left, right: &right)
+        }
+
+        // Write 16-bit PCM Stereo WAV
+        var pcm = Data(capacity: 44 + totalSamples * 4)
+        let dataSize = UInt32(totalSamples * 4)
+        func appendLE<T: FixedWidthInteger>(_ v: T) {
+            var le = v.littleEndian
+            withUnsafeBytes(of: &le) { pcm.append(contentsOf: $0) }
+        }
+        pcm.append(contentsOf: "RIFF".utf8)
+        appendLE(UInt32(36) + dataSize)
+        pcm.append(contentsOf: "WAVE".utf8)
+        pcm.append(contentsOf: "fmt ".utf8)
+        appendLE(UInt32(16))
+        appendLE(UInt16(1))
+        appendLE(UInt16(2))
+        appendLE(UInt32(sampleRate))
+        appendLE(UInt32(sampleRate * 4))
+        appendLE(UInt16(4))
+        appendLE(UInt16(16))
+        pcm.append(contentsOf: "data".utf8)
+        appendLE(dataSize)
+
+        for i in 0..<totalSamples {
+            let l = Int16(max(-1.0, min(1.0, tanh(left[i] * 1.15))) * 32767.0)
+            let r = Int16(max(-1.0, min(1.0, tanh(right[i] * 1.15))) * 32767.0)
+            appendLE(l)
+            appendLE(r)
+        }
+        try pcm.write(to: url, options: .atomic)
+    }
+}
+
+// MARK: - v1.0.1 English X-GIF Update Video Renderer (`--update-gif <gif1> <gif2>`)
+
+private struct PromoGIFClip {
+    struct Frame {
+        let image: NSImage
+        let endTime: Double
+    }
+    let frames: [Frame]
+    let totalDuration: Double
+    let aspectSize: CGSize
+    let frameCount: Int
+
+    static func load(path: String?, fallback: NSImage) -> PromoGIFClip {
+        if let path, FileManager.default.fileExists(atPath: path),
+           let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) {
+            let count = CGImageSourceGetCount(src)
+            var frames: [Frame] = []
+            frames.reserveCapacity(count)
+            var acc = 0.0
+            var aspect = CGSize(width: 480, height: 320)
+            for i in 0..<count {
+                guard let cg = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+                if frames.isEmpty {
+                    aspect = CGSize(width: cg.width, height: cg.height)
+                }
+                let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+                let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+                let rawDelay = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+                    ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double)
+                    ?? 0.1
+                let delay = max(0.02, rawDelay)
+                acc += delay
+                let nsImg = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                frames.append(Frame(image: nsImg, endTime: acc))
+            }
+            if !frames.isEmpty && acc > 0 {
+                return PromoGIFClip(frames: frames, totalDuration: acc, aspectSize: aspect, frameCount: frames.count)
+            }
+        }
+        return PromoGIFClip(
+            frames: [Frame(image: fallback, endTime: 1.0)],
+            totalDuration: 1.0,
+            aspectSize: fallback.size,
+            frameCount: 1
+        )
+    }
+
+    func image(at time: Double) -> NSImage {
+        guard frames.count > 1, totalDuration > 0 else { return frames[0].image }
+        let wrapped = time.truncatingRemainder(dividingBy: totalDuration)
+        let t = wrapped < 0 ? wrapped + totalDuration : wrapped
+        for f in frames where t < f.endTime {
+            return f.image
+        }
+        return frames.last!.image
+    }
+}
+
+private struct GIFUpdateFrameState {
+    let time: Double
+    let gif1: PromoGIFClip
+    let gif2: PromoGIFClip
+    let menuBlackIcon: NSImage
+
+    let sceneIndex: Int // 0..3
+    let sceneProgress: Double
+    let headline: String
+    let subtitle: String
+    let stageAlpha: Double
+    let stageZoom: CGFloat
+    let backdropShift: Double
+
+    let itemCount: Int
+    let catPose: VoidCatPose
+    let showHeadBadge: Bool
+
+    // Mock X browser card on the right
+    let xBrowserOpacity: Double
+    let xFeedScrollY: CGFloat // 0 = Post #1 centered, 1 = Post #2 centered
+    let xPost1Dimmed: Double
+    let xPost2Dimmed: Double
+
+    // Status pill toast near VoidCat
+    let savedPillText: String?
+    let savedPillOpacity: Double
+
+    // Scene 3: Orbit + Drop Target
+    let orbitReveal: Double
+    let slot1Hidden: Bool // GIF #2 dragged out of orbit
+    let showDropTarget: Bool
+    let dropTargetHighlighted: Bool
+    let dropTargetReceivedGIF2: Bool
+
+    // Dragged live animated GIF token
+    let draggedGIFIndex: Int? // 1 or 2
+    let draggedPosition: CGPoint
+    let draggedScale: CGFloat
+    let draggedOpacity: Double
+
+    // Virtual cursor
+    let cursorVisible: Bool
+    let cursorPos: CGPoint
+    let cursorClicking: Bool
+    let clickRipple: Double
+
+    let outroProgress: Double
+}
+
+private enum GIFUpdateDirector {
+    static let duration: Double = 20.0
+    static let stageW: CGFloat = 472
+    static let stageH: CGFloat = 524
+    static let catCenterY: CGFloat = 278
+
+    // Orbit slot centers cleanly clear of VoidCat's ears & outstretched paw!
+    static let slot0Center = CGPoint(x: 244, y: 176) // GIF #1 (16:9 wide-eyed cat)
+    static let slot1Center = CGPoint(x: 244, y: 348) // GIF #2 (4:3 MacBook kitten)
+    static let dropZoneCenter = CGPoint(x: 386, y: 266)
+
+    private static func clamp(_ v: Double, _ lo: Double = 0, _ hi: Double = 1) -> Double {
+        min(max(v, lo), hi)
+    }
+
+    private static func smooth(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+        let t = clamp((x - edge0) / max(0.0001, edge1 - edge0))
+        return t * t * (3 - 2 * t)
+    }
+
+    private static func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double {
+        a + (b - a) * t
+    }
+
+    private static func lerpPt(_ a: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint {
+        let s = CGFloat(clamp(t))
+        return CGPoint(x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s)
+    }
+
+    @MainActor
+    static func evaluate(
+        time t: Double,
+        gif1: PromoGIFClip,
+        gif2: PromoGIFClip,
+        menuBlackIcon: NSImage
+    ) -> GIFUpdateFrameState {
+        var sceneIndex = 0
+        var sceneProgress = 0.0
+        var headline = ""
+        var subtitle = ""
+        var stageAlpha = 1.0
+        var stageZoom: CGFloat = 1.0
+        var backdropShift = 0.0
+
+        var itemCount = 0
+        var pose = VoidCatPose()
+        pose.catStyle = .classicBlack
+        pose.emerge = 0.44
+        pose.pawReach = 0.76
+        pose.eyeWide = 0.82
+        pose.tailSway = sin(t * 2.6) * 9.0
+        pose.breath = sin(t * 2.0) * 1.1
+        pose.vortexAngle = t * 180.0
+        pose.strainPhase = t
+        pose.suctionPhase = (t * 1.4).truncatingRemainder(dividingBy: 1.0)
+        var showHeadBadge = true
+
+        var xBrowserOpacity = 1.0
+        var xFeedScrollY: CGFloat = 0.0
+        var xPost1Dimmed = 0.0
+        var xPost2Dimmed = 0.0
+
+        var savedPillText: String? = nil
+        var savedPillOpacity = 0.0
+
+        var orbitReveal = 0.0
+        var slot1Hidden = false
+        var showDropTarget = false
+        var dropTargetHighlighted = false
+        var dropTargetReceivedGIF2 = false
+
+        var draggedGIFIndex: Int? = nil
+        var draggedPosition = CGPoint.zero
+        var draggedScale: CGFloat = 1.0
+        var draggedOpacity = 0.0
+
+        var cursorVisible = true
+        var cursorPos = CGPoint(x: 340, y: 245)
+        var cursorClicking = false
+        var clickRipple = 0.0
+        var outroProgress = 0.0
+
+        let postMediaCenter = CGPoint(x: 318, y: 242)
+        let mouthPt = CGPoint(x: 110, y: 274)
+
+        // ============================================================
+        // SCENE 1 (0.0 – 6.2s): Drag Real X GIF #1 Straight Off X!
+        // ============================================================
+        if t < 6.2 {
+            sceneIndex = 0
+            sceneProgress = t / 6.2
+            headline = "Drag GIFs Straight Off X."
+            subtitle = "No more static images — saves the real looping .gif"
+            backdropShift = 0.0
+
+            if t < 1.75 {
+                // Cursor glides over GIF #1 looping live on X
+                cursorPos = lerpPt(CGPoint(x: 410, y: 360), postMediaCenter, smooth(0.35, 1.45, t))
+                pose.emerge = 0.42
+                pose.pupilX = -0.62
+                pose.pupilY = -0.06
+            } else if t < 4.05 {
+                // Press & drag GIF #1 straight off the X post into VoidCat's open mouth!
+                let dragT = smooth(1.88, 3.85, t)
+                cursorPos = lerpPt(postMediaCenter, mouthPt, dragT)
+                cursorClicking = t >= 1.78 && t < 3.92
+                clickRipple = clamp((t - 1.78) / 0.28)
+                xPost1Dimmed = 0.42 * smooth(1.82, 2.20, t)
+
+                let approach = smooth(2.35, 3.45, t) * (1.0 - smooth(3.88, 4.05, t))
+                let gulp = smooth(3.88, 4.05, t)
+                pose.emerge = 0.44 + 0.30 * approach
+                pose.mouthOpen = approach
+                pose.eyeWide = 0.85 + 0.15 * approach
+                pose.pupilX = -0.65
+                pose.squashX = 1.0 + 0.14 * gulp
+                pose.squashY = 1.0 - 0.11 * gulp
+                pose.gulpProgress = gulp
+                pose.belly = t >= 3.92 ? 0.22 * smooth(3.92, 4.05, t) : 0.0
+                itemCount = t >= 3.92 ? 1 : 0
+
+                if t < 3.98 {
+                    draggedGIFIndex = 1
+                    let shrink = 1.0 - 0.72 * smooth(3.50, 3.95, t)
+                    draggedPosition = lerpPt(cursorPos, CGPoint(x: 98, y: 276), smooth(3.55, 3.95, t))
+                    draggedScale = CGFloat(shrink)
+                    draggedOpacity = 1.0 - smooth(3.85, 3.98, t)
+                }
+                stageZoom = 1.0
+            } else {
+                // Swallow celebration + glowing "Saved as .gif (11 frames)" pill + scroll feed to Post #2!
+                itemCount = 1
+                let postGulp = smooth(4.05, 4.45, t)
+                pose.emerge = lerp(0.56, 0.46, postGulp)
+                pose.belly = 0.22
+                pose.squashX = 1.0 + 0.14 * (1.0 - postGulp)
+                pose.squashY = 1.0 - 0.11 * (1.0 - postGulp)
+                pose.gulpProgress = 1.0 - postGulp
+                pose.purr = smooth(4.05, 4.35, t) * (1.0 - smooth(5.10, 5.65, t)) * 0.85
+                pose.pupilX = -0.45
+
+                savedPillText = "Saved true .gif · \(gif1.frameCount) frames"
+                savedPillOpacity = smooth(4.08, 4.32, t) * (1.0 - smooth(5.55, 5.95, t))
+
+                let scrollT = smooth(5.20, 6.15, t)
+                xFeedScrollY = CGFloat(scrollT)
+                cursorPos = lerpPt(mouthPt, CGPoint(x: 345, y: 280), smooth(4.15, 5.45, t))
+            }
+        }
+        // ============================================================
+        // SCENE 2 (6.2 – 11.2s): Drag Real X GIF #2 (MacBook Kitten!)
+        // ============================================================
+        else if t < 11.2 {
+            let st = t - 6.2 // 0..5.0
+            sceneIndex = 1
+            sceneProgress = st / 5.0
+            headline = "Works on Every X GIF."
+            subtitle = "Chrome · Safari · Arc · Edge — zero extensions"
+            backdropShift = 0.28
+            xFeedScrollY = 1.0
+
+            if st < 1.55 {
+                // Let the scheming MacBook kitten GIF loop live for a clear beat!
+                itemCount = 1
+                pose.belly = 0.22
+                pose.emerge = 0.46
+                pose.pupilX = -0.60
+                cursorPos = lerpPt(CGPoint(x: 345, y: 280), postMediaCenter, smooth(0.45, 1.35, st))
+            } else if st < 3.65 {
+                // Drag GIF #2 directly off X into VoidCat's mouth!
+                let dragT = smooth(1.65, 3.45, st)
+                cursorPos = lerpPt(postMediaCenter, mouthPt, dragT)
+                cursorClicking = st >= 1.58 && st < 3.52
+                clickRipple = clamp((st - 1.58) / 0.28)
+                xPost2Dimmed = 0.42 * smooth(1.62, 1.98, st)
+
+                let approach = smooth(2.05, 3.10, st) * (1.0 - smooth(3.48, 3.65, st))
+                let gulp = smooth(3.48, 3.65, st)
+                pose.emerge = 0.46 + 0.30 * approach
+                pose.mouthOpen = approach
+                pose.eyeWide = 0.86 + 0.14 * approach
+                pose.pupilX = -0.65
+                pose.squashX = 1.0 + 0.14 * gulp
+                pose.squashY = 1.0 - 0.11 * gulp
+                pose.gulpProgress = gulp
+                pose.belly = lerp(0.22, 0.42, smooth(3.50, 3.65, st))
+                itemCount = st >= 3.52 ? 2 : 1
+
+                if st < 3.58 {
+                    draggedGIFIndex = 2
+                    let shrink = 1.0 - 0.72 * smooth(3.15, 3.55, st)
+                    draggedPosition = lerpPt(cursorPos, CGPoint(x: 98, y: 276), smooth(3.20, 3.55, st))
+                    draggedScale = CGFloat(shrink)
+                    draggedOpacity = 1.0 - smooth(3.45, 3.58, st)
+                }
+                stageZoom = 1.0
+            } else {
+                // Happy gulp + "Looping .gif saved" pill + fade X browser out for Scene 3!
+                itemCount = 2
+                let postGulp = smooth(3.65, 4.05, st)
+                pose.emerge = lerp(0.56, 0.48, postGulp)
+                pose.belly = 0.42
+                pose.squashX = 1.0 + 0.14 * (1.0 - postGulp)
+                pose.squashY = 1.0 - 0.11 * (1.0 - postGulp)
+                pose.gulpProgress = 1.0 - postGulp
+                pose.purr = smooth(3.65, 3.95, st) * (1.0 - smooth(4.55, 4.95, st)) * 0.85
+                pose.pupilX = -0.42
+
+                savedPillText = "True looping .gif · \(gif2.frameCount) frames"
+                savedPillOpacity = smooth(3.68, 3.92, st) * (1.0 - smooth(4.60, 4.95, st))
+                xBrowserOpacity = 1.0 - smooth(4.55, 5.0, st)
+                cursorPos = lerpPt(mouthPt, CGPoint(x: 175, y: 275), smooth(3.75, 4.65, st))
+            }
+        }
+        // ============================================================
+        // SCENE 3 (11.2 – 17.0s): Open Orbit (Both Live GIFs!) + Drag Out Real .gif!
+        // ============================================================
+        else if t < 17.0 {
+            let st = t - 11.2 // 0..5.8
+            sceneIndex = 2
+            sceneProgress = st / 5.8
+            headline = "Always Animated.\nDrag Out Anywhere."
+            subtitle = "Both GIFs play live in VoidCat & drop as real .gif files"
+            backdropShift = 0.62
+            xBrowserOpacity = 0.0
+            showHeadBadge = false
+            showDropTarget = st >= 1.2
+
+            if st < 0.85 {
+                // Click VoidCat to pop open the orbit shelf!
+                itemCount = 2
+                cursorPos = lerpPt(CGPoint(x: 175, y: 275), CGPoint(x: 84, y: 266), smooth(0.0, 0.32, st))
+                cursorClicking = st >= 0.35 && st < 0.52
+                clickRipple = st >= 0.35 ? clamp((st - 0.35) / 0.28) : 0
+                orbitReveal = smooth(0.42, 0.85, st)
+                pose.emerge = lerp(0.48, 0.74, smooth(0.38, 0.78, st))
+                pose.mouthOpen = 0.75 * smooth(0.38, 0.60, st) * (1.0 - smooth(0.68, 0.85, st))
+                pose.belly = 0.42
+                pose.pawReach = 0.84
+            } else if st < 3.15 {
+                // Let BOTH real GIFs play live for 2.3 full seconds in VoidCat's orbit!
+                itemCount = 2
+                orbitReveal = 1.0
+                pose.emerge = 0.74
+                pose.belly = 0.34
+                pose.pawReach = 0.84
+                pose.eyeWide = 0.90
+                pose.pupilX = -0.45
+                cursorPos = lerpPt(CGPoint(x: 84, y: 266), slot1Center, smooth(1.95, 2.95, st))
+            } else {
+                // Grab GIF #2 (MacBook kitten) off the orbit and drop it into the target app card!
+                let dragT = smooth(3.22, 4.65, st)
+                cursorPos = lerpPt(slot1Center, dropZoneCenter, dragT)
+                cursorClicking = st >= 3.15 && st < 4.68
+                clickRipple = st >= 3.15 && st < 3.55 ? clamp((st - 3.15) / 0.28) : 0
+
+                let dropped = st >= 4.68
+                slot1Hidden = st >= 3.22
+                dropTargetHighlighted = dragT > 0.68 && !dropped
+                dropTargetReceivedGIF2 = dropped
+                itemCount = dropped ? 1 : 2
+                orbitReveal = 1.0 - smooth(5.15, 5.65, st)
+
+                if st >= 3.22 && !dropped {
+                    draggedGIFIndex = 2
+                    draggedPosition = cursorPos
+                    draggedScale = 0.92
+                    draggedOpacity = 1.0
+                }
+                let closeT = smooth(5.15, 5.65, st)
+                pose.emerge = lerp(0.74, 0.46, closeT)
+                pose.belly = dropped ? 0.22 : 0.34
+                pose.pawReach = lerp(0.84, 0.76, closeT)
+                pose.pupilX = -0.55
+                pose.pupilY = 0.12 * (1.0 - closeT)
+            }
+        }
+        // ============================================================
+        // SCENE 4 (17.0 – 20.0s): Crisp Apple-Style v1.0.1 Release Outro
+        // ============================================================
+        else {
+            let st = t - 17.0 // 0..3.0
+            sceneIndex = 3
+            sceneProgress = st / 3.0
+            headline = "VoidCat v1.0.1"
+            subtitle = "Drag GIFs straight off X.\nSaved as real looping .gif files."
+            backdropShift = 1.0
+            xBrowserOpacity = 0.0
+            cursorVisible = false
+            stageAlpha = 1.0 - smooth(0.0, 0.32, st)
+            outroProgress = smooth(0.08, 0.78, st)
+        }
+
+        return GIFUpdateFrameState(
+            time: t,
+            gif1: gif1,
+            gif2: gif2,
+            menuBlackIcon: menuBlackIcon,
+            sceneIndex: sceneIndex,
+            sceneProgress: sceneProgress,
+            headline: headline,
+            subtitle: subtitle,
+            stageAlpha: stageAlpha,
+            stageZoom: stageZoom,
+            backdropShift: backdropShift,
+            itemCount: itemCount,
+            catPose: pose,
+            showHeadBadge: showHeadBadge,
+            xBrowserOpacity: xBrowserOpacity,
+            xFeedScrollY: xFeedScrollY,
+            xPost1Dimmed: xPost1Dimmed,
+            xPost2Dimmed: xPost2Dimmed,
+            savedPillText: savedPillText,
+            savedPillOpacity: savedPillOpacity,
+            orbitReveal: orbitReveal,
+            slot1Hidden: slot1Hidden,
+            showDropTarget: showDropTarget,
+            dropTargetHighlighted: dropTargetHighlighted,
+            dropTargetReceivedGIF2: dropTargetReceivedGIF2,
+            draggedGIFIndex: draggedGIFIndex,
+            draggedPosition: draggedPosition,
+            draggedScale: draggedScale,
+            draggedOpacity: draggedOpacity,
+            cursorVisible: cursorVisible,
+            cursorPos: cursorPos,
+            cursorClicking: cursorClicking,
+            clickRipple: clickRipple,
+            outroProgress: outroProgress
+        )
+    }
+}
+
+private struct GIFUpdateStageView: View {
+    let state: GIFUpdateFrameState
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.055 + 0.025 * state.backdropShift, green: 0.075, blue: 0.145),
+                    Color(red: 0.095, green: 0.105 + 0.025 * sin(state.backdropShift * .pi), blue: 0.215),
+                    Color(red: 0.050, green: 0.065, blue: 0.125)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(red: 0.34, green: 0.46, blue: 0.98).opacity(0.28), .clear],
+                        center: .center,
+                        startRadius: 10,
+                        endRadius: 240
+                    )
+                )
+                .frame(width: 480, height: 480)
+                .offset(x: -90, y: -250)
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(red: 0.18, green: 0.78, blue: 0.62).opacity(0.18), .clear],
+                        center: .center,
+                        startRadius: 10,
+                        endRadius: 230
+                    )
+                )
+                .frame(width: 460, height: 460)
+                .offset(x: 130, y: 240)
+
+            if state.sceneIndex < 3 {
+                VStack(spacing: 0) {
+                    Spacer().frame(height: 98)
+
+                    // Release badge pill
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text("NEW IN v1.0.1")
+                            .font(.system(size: 11, weight: .heavy, design: .rounded))
+                            .tracking(0.8)
+                    }
+                    .foregroundStyle(Color(red: 0.62, green: 0.92, blue: 1.0))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.10))
+                            .overlay(Capsule().stroke(Color(red: 0.55, green: 0.88, blue: 1.0).opacity(0.38), lineWidth: 0.9))
+                    )
+
+                    Spacer().frame(height: 10)
+
+                    headlineBlock
+                        .frame(height: 96)
+                        .padding(.horizontal, 26)
+
+                    Spacer().frame(height: 12)
+
+                    mockDesktopStage
+                        .frame(width: GIFUpdateDirector.stageW, height: GIFUpdateDirector.stageH)
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.32), Color.white.opacity(0.09)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1.2
+                                )
+                        )
+                        .shadow(color: Color.black.opacity(0.48), radius: 28, y: 14)
+                        .opacity(state.stageAlpha)
+
+                    Spacer().frame(height: 20)
+
+                    // 3-chapter progress dots
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { idx in
+                            Capsule()
+                                .fill(idx == state.sceneIndex ? Color.white.opacity(0.92) : Color.white.opacity(0.24))
+                                .frame(width: idx == state.sceneIndex ? 24 : 7, height: 5)
+                        }
+                    }
+
+                    Spacer()
+                }
+            } else {
+                outroCard
+            }
+        }
+        .frame(width: PromoVideoRenderer.logicalWidth, height: PromoVideoRenderer.logicalHeight)
+    }
+
+    private var headlineBlock: some View {
+        let enterT = min(1.0, state.sceneProgress / 0.14)
+        let exitT = state.sceneProgress > 0.92 ? (1.0 - (state.sceneProgress - 0.92) / 0.08) : 1.0
+        let alpha = enterT * exitT
+        let slideY = CGFloat((1.0 - enterT) * 12.0)
+
+        return VStack(spacing: 7) {
+            Text(state.headline)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.white)
+                .multilineTextAlignment(.center)
+                .lineSpacing(2)
+                .minimumScaleFactor(0.84)
+
+            Text(state.subtitle)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.76))
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.78)
+        }
+        .offset(y: slideY)
+        .opacity(alpha)
+    }
+
+    private var mockDesktopStage: some View {
+        ZStack(alignment: .topLeading) {
+            // Light-to-twilight split wallpaper
+            LinearGradient(
+                colors: [
+                    Color(red: 0.91, green: 0.93, blue: 0.97),
+                    Color(red: 0.84, green: 0.88, blue: 0.95),
+                    Color(red: 0.17, green: 0.20, blue: 0.30),
+                    Color(red: 0.10, green: 0.12, blue: 0.19)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            // Mock X (x.com) dark-mode browser window on the right
+            if state.xBrowserOpacity > 0.01 {
+                mockXBrowserWindow
+                    .offset(x: 164, y: 52)
+                    .opacity(state.xBrowserOpacity)
+            }
+
+            // Scene 3: Drop receiver card for dragging real .gif out
+            if state.showDropTarget {
+                dropGIFReceiverCard
+                    .position(GIFUpdateDirector.dropZoneCenter)
+            }
+
+            // Simulated macOS Menu Bar
+            mockMenuBar
+
+            // Scene 3: Frameless Orbit Shelf with BOTH live animated GIFs!
+            if state.orbitReveal > 0.01 {
+                orbitGIFLayer
+            }
+
+            // Left-edge Single-Paw VoidCat (100% real VoidCatArtist!)
+            dockedCatLayer
+
+            // Glowing confirmation pill ("Saved true .gif · 11 frames")
+            if let text = state.savedPillText, state.savedPillOpacity > 0.01 {
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Color(red: 0.28, green: 0.92, blue: 0.56))
+                    Text(text)
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule()
+                        .fill(Color.black.opacity(0.84))
+                        .overlay(Capsule().stroke(Color(red: 0.28, green: 0.92, blue: 0.56).opacity(0.55), lineWidth: 1))
+                )
+                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                .position(x: GIFUpdateDirector.stageW / 2, y: 478 + CGFloat((1.0 - state.savedPillOpacity) * 8.0))
+                .opacity(state.savedPillOpacity)
+            }
+
+            // Actively dragged LIVE animated GIF preview!
+            if let gifIdx = state.draggedGIFIndex, state.draggedOpacity > 0.01 {
+                draggedLiveGIFView(index: gifIdx)
+                    .scaleEffect(state.draggedScale)
+                    .opacity(state.draggedOpacity)
+                    .position(state.draggedPosition)
+            }
+
+            // Virtual macOS cursor
+            if state.cursorVisible {
+                cursorOverlay
+            }
+        }
+        .scaleEffect(state.stageZoom, anchor: UnitPoint(x: 0.0, y: 0.52))
+    }
+
+    private var dockedCatLayer: some View {
+        let renderPose: VoidCatPose = {
+            var p = state.catPose
+            p.flipGlyphsX = true
+            return p
+        }()
+        return ZStack(alignment: .topLeading) {
+            Canvas { ctx, size in
+                VoidCatArtist.draw(pose: renderPose, in: &ctx, size: size)
+            }
+            .scaleEffect(x: -1, y: 1)
+            .shadow(color: Color.white.opacity(0.60), radius: 1.0)
+            .shadow(color: Color.white.opacity(0.24), radius: 2.5)
+            .shadow(color: Color.black.opacity(0.22), radius: 4, y: 2)
+
+            if state.showHeadBadge && state.itemCount > 0 {
+                let badgePos = VoidCatArtist.headTopBadgePosition(
+                    pose: state.catPose,
+                    size: CGSize(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight),
+                    edgeSide: .left
+                )
+                Text("\(state.itemCount)")
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule()
+                            .fill(Color.black.opacity(0.92))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.95), lineWidth: 1.3))
+                    )
+                    .position(x: badgePos.x, y: badgePos.y)
+            }
+        }
+        .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+        .scaleEffect(1.22, anchor: .leading)
+        .position(x: 98, y: GIFUpdateDirector.catCenterY)
+    }
+
+    private var mockXBrowserWindow: some View {
+        VStack(spacing: 0) {
+            // Sleek dark browser chrome
+            HStack(spacing: 6) {
+                Circle().fill(Color(red: 1.0, green: 0.38, blue: 0.35)).frame(width: 8.5, height: 8.5)
+                Circle().fill(Color(red: 1.0, green: 0.74, blue: 0.22)).frame(width: 8.5, height: 8.5)
+                Circle().fill(Color(red: 0.18, green: 0.78, blue: 0.35)).frame(width: 8.5, height: 8.5)
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Color.white.opacity(0.48))
+                    Text("x.com/home")
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.white.opacity(0.80))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 3.5)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
+                Spacer()
+                Text("𝕏")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Color(red: 0.08, green: 0.09, blue: 0.12))
+
+            Divider().overlay(Color.white.opacity(0.09))
+
+            // Scrollable X Feed viewport showing Post #1 (GIF #1) scrolling smoothly to Post #2 (GIF #2)
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    xPostCard(
+                        avatarColor: Color(red: 0.25, green: 0.56, blue: 0.98),
+                        avatarEmoji: "🐱",
+                        name: "Daily Cats",
+                        handle: "@dailycats · 2m",
+                        bodyText: "When you finally drag a GIF off X and it actually moves",
+                        gif: state.gif1,
+                        mediaWidth: 262,
+                        mediaHeight: 148,
+                        dimmed: state.xPost1Dimmed,
+                        likes: "14.2K"
+                    )
+                    .frame(height: 316, alignment: .top)
+
+                    Divider().overlay(Color.white.opacity(0.10))
+
+                    xPostCard(
+                        avatarColor: Color(red: 0.94, green: 0.54, blue: 0.22),
+                        avatarEmoji: "💻",
+                        name: "Mac Kittens",
+                        handle: "@mackittens · Just now",
+                        bodyText: "Me collecting every reaction GIF on the timeline",
+                        gif: state.gif2,
+                        mediaWidth: 232,
+                        mediaHeight: 180,
+                        dimmed: state.xPost2Dimmed,
+                        likes: "28.9K"
+                    )
+                    .frame(height: 328, alignment: .top)
+                }
+                .offset(y: -state.xFeedScrollY * 316.0)
+            }
+            .frame(width: 292, height: 356, alignment: .top)
+            .clipped()
+            .background(Color(red: 0.04, green: 0.045, blue: 0.06))
+        }
+        .frame(width: 292, height: 390)
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.42), radius: 18, y: 10)
+    }
+
+    private func xPostCard(
+        avatarColor: Color,
+        avatarEmoji: String,
+        name: String,
+        handle: String,
+        bodyText: String,
+        gif: PromoGIFClip,
+        mediaWidth: CGFloat,
+        mediaHeight: CGFloat,
+        dimmed: Double,
+        likes: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(avatarColor)
+                    .frame(width: 28, height: 28)
+                    .overlay(Text(avatarEmoji).font(.system(size: 14)))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(name)
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(.white)
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color(red: 0.12, green: 0.62, blue: 0.98))
+                    }
+                    Text(handle)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(Color.white.opacity(0.48))
+                }
+                Spacer()
+            }
+
+            Text(bodyText)
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(Color.white.opacity(0.92))
+                .lineLimit(2)
+
+            // LIVE Animated GIF inside X post + authentic bottom-left "GIF" pill!
+            ZStack(alignment: .bottomLeading) {
+                Image(nsImage: gif.image(at: state.time))
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: mediaWidth, height: mediaHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+                    )
+                    .opacity(1.0 - dimmed)
+
+                Text("GIF")
+                    .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.76)))
+                    .padding(7)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            HStack(spacing: 24) {
+                Label("312", systemImage: "bubble.right")
+                Label("1.8K", systemImage: "arrow.2.squarepath")
+                Label(likes, systemImage: "heart")
+                Spacer()
+                Image(systemName: "bookmark")
+            }
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.42))
+            .padding(.top, 2)
+        }
+        .padding(14)
+    }
+
+    private var orbitGIFLayer: some View {
+        let mouthPt = CGPoint(x: 110, y: GIFUpdateDirector.catCenterY - 4)
+        let r = state.orbitReveal
+        let p0 = CGPoint(
+            x: mouthPt.x + (GIFUpdateDirector.slot0Center.x - mouthPt.x) * CGFloat(r),
+            y: mouthPt.y + (GIFUpdateDirector.slot0Center.y - mouthPt.y) * CGFloat(r)
+        )
+        let p1 = CGPoint(
+            x: mouthPt.x + (GIFUpdateDirector.slot1Center.x - mouthPt.x) * CGFloat(r),
+            y: mouthPt.y + (GIFUpdateDirector.slot1Center.y - mouthPt.y) * CGFloat(r)
+        )
+        let scale = CGFloat(0.14 + 0.86 * r)
+
+        return ZStack(alignment: .topLeading) {
+            // Slot 0: Real Live GIF #1 (wide-eyed cat)
+            orbitGIFCard(clip: state.gif1, width: 122, height: 72)
+                .rotationEffect(.degrees(-4.0 * r))
+                .scaleEffect(scale)
+                .opacity(r)
+                .position(p0)
+
+            // Slot 1: Real Live GIF #2 (MacBook kitten)
+            if !state.slot1Hidden {
+                orbitGIFCard(clip: state.gif2, width: 114, height: 88)
+                    .rotationEffect(.degrees(3.5 * r))
+                    .scaleEffect(scale)
+                    .opacity(r)
+                    .position(p1)
+            }
+        }
+    }
+
+    private func orbitGIFCard(clip: PromoGIFClip, width: CGFloat, height: CGFloat) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Image(nsImage: clip.image(at: state.time))
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .frame(width: width, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(Color.white.opacity(0.45), lineWidth: 0.9)
+                )
+                .shadow(color: .black.opacity(0.36), radius: 10, y: 4)
+
+            Text("GIF")
+                .font(.system(size: 8.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.black.opacity(0.76)))
+                .padding(5)
+        }
+    }
+
+    private func draggedLiveGIFView(index: Int) -> some View {
+        let clip = index == 1 ? state.gif1 : state.gif2
+        let w: CGFloat = index == 1 ? 116 : 104
+        let h: CGFloat = index == 1 ? 66 : 80
+        return ZStack(alignment: .bottomLeading) {
+            Image(nsImage: clip.image(at: state.time))
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .frame(width: w, height: h)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.white.opacity(0.90), lineWidth: 1.5)
+                )
+                .shadow(color: .black.opacity(0.42), radius: 12, y: 6)
+
+            Text("GIF")
+                .font(.system(size: 8.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Color.black.opacity(0.80)))
+                .padding(5)
+        }
+    }
+
+    private var dropGIFReceiverCard: some View {
+        let received = state.dropTargetReceivedGIF2
+        let active = state.dropTargetHighlighted
+        return VStack(spacing: 8) {
+            if received {
+                ZStack(alignment: .bottomLeading) {
+                    Image(nsImage: state.gif2.image(at: state.time))
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: 112, height: 84)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Color(red: 0.28, green: 0.92, blue: 0.56), lineWidth: 1.6)
+                        )
+                    Text("GIF")
+                        .font(.system(size: 8.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .padding(5)
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color(red: 0.28, green: 0.92, blue: 0.56))
+                    Text("kitten.gif · Animated")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+            } else {
+                Image(systemName: active ? "arrow.down.circle.fill" : "square.and.arrow.down")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(active ? Color.accentColor : Color.white.opacity(0.78))
+                Text("Drop .gif into\nFinder, Slack, X…")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.88))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(width: 146, height: 132)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(received ? Color(red: 0.08, green: 0.18, blue: 0.14).opacity(0.82) : (active ? Color.accentColor.opacity(0.24) : Color.black.opacity(0.46)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(
+                            received ? Color(red: 0.28, green: 0.92, blue: 0.56) : (active ? Color.accentColor : Color.white.opacity(0.32)),
+                            style: StrokeStyle(lineWidth: 1.6, dash: received ? [] : [6, 4])
+                        )
+                )
+        )
+    }
+
+    private var mockMenuBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "apple.logo")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.black.opacity(0.75))
+            Text("Safari")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.black.opacity(0.75))
+            Text("File")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.black.opacity(0.55))
+            Text("Edit")
+                .font(.system(size: 11))
+                .foregroundStyle(Color.black.opacity(0.55))
+            Spacer()
+            HStack(spacing: 3) {
+                Image(nsImage: state.menuBlackIcon)
+                    .resizable()
+                    .frame(width: 14, height: 14)
+                if state.itemCount > 0 {
+                    Text("\(state.itemCount)")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.black.opacity(0.82))
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Color.black.opacity(0.06)))
+
+            Image(systemName: "wifi")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Color.black.opacity(0.70))
+            Text("12:30")
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .foregroundStyle(Color.black.opacity(0.75))
+        }
+        .padding(.horizontal, 14)
+        .frame(width: GIFUpdateDirector.stageW, height: 28)
+        .background(Color.white.opacity(0.76))
+    }
+
+    private var cursorOverlay: some View {
+        ZStack {
+            if state.clickRipple > 0.01 && state.clickRipple < 0.99 {
+                let d = 14 + CGFloat(state.clickRipple * 34)
+                Circle()
+                    .stroke(Color.accentColor.opacity(1.0 - state.clickRipple), lineWidth: 2.2)
+                    .frame(width: d, height: d)
+                    .position(state.cursorPos)
+            }
+            MacCursorArrow(pressing: state.cursorClicking)
+                .position(x: state.cursorPos.x + 6, y: state.cursorPos.y + 9)
+        }
+    }
+
+    private var outroCard: some View {
+        let p = state.outroProgress
+        return VStack(spacing: 20) {
+            ZStack(alignment: .trailing) {
+                RoundedRectangle(cornerRadius: 34, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 0.96, green: 0.97, blue: 0.99), Color(red: 0.87, green: 0.89, blue: 0.95)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                VoidCatStylePreview(style: .classicBlack, size: CGSize(width: 122, height: 112))
+            }
+            .frame(width: 136, height: 128)
+            .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+            .shadow(color: Color(red: 0.35, green: 0.45, blue: 1.0).opacity(0.35), radius: 24, y: 10)
+            .scaleEffect(CGFloat(0.72 + 0.28 * p))
+
+            VStack(spacing: 10) {
+                Text("VoidCat v1.0.1")
+                    .font(.system(size: 42, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                Text(state.subtitle)
+                    .font(.system(size: 16.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.82))
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
+                    .padding(.horizontal, 36)
+            }
+
+            HStack(spacing: 8) {
+                ForEach(["True Looping .gif", "macOS 13+ Universal", "Free on GitHub"], id: \.self) { badge in
+                    Text(badge)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(Color.white.opacity(0.12))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
+                        )
+                }
+            }
+
+            Text("github.com/wantlvm-lab/voidcat")
+                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(Color(red: 0.62, green: 0.86, blue: 1.0).opacity(0.88))
+                .padding(.top, 4)
+        }
+        .opacity(p)
+        .offset(y: CGFloat((1.0 - p) * 20.0))
+    }
+}
+
+extension PromoVideoRenderer {
+    static func runGIFUpdatePromo(
+        outputDir: URL,
+        gifPaths: [String],
+        keyframesOnly: Bool
+    ) throws {
+        let assets = PromoAssets.build()
+        defer { assets.cleanup() }
+
+        let gif1 = PromoGIFClip.load(path: gifPaths.first, fallback: assets.gifCard)
+        let gif2 = PromoGIFClip.load(path: gifPaths.count > 1 ? gifPaths[1] : gifPaths.first, fallback: assets.gifCard)
+        let duration = GIFUpdateDirector.duration
+        let frameCount = Int(duration * Double(fps)) // 1200 frames @ 60fps
+
+        if keyframesOnly {
+            let times: [(String, Double)] = [
+                ("u1_01_x_feed_gif1", 1.10),
+                ("u1_02_drag_gif1_mouth", 3.15),
+                ("u1_03_saved_gif1_pill", 4.60),
+                ("u1_04_x_feed_gif2", 7.10),
+                ("u1_05_drag_gif2_mouth", 9.05),
+                ("u1_06_orbit_both_gifs", 13.10),
+                ("u1_07_drag_gif2_drop", 15.10),
+                ("u1_08_drop_received", 16.15),
+                ("u1_09_outro_v101", 18.80),
+            ]
+            for (name, t) in times {
+                let state = GIFUpdateDirector.evaluate(
+                    time: t,
+                    gif1: gif1,
+                    gif2: gif2,
+                    menuBlackIcon: assets.menuBlackIcon
+                )
+                let renderer = ImageRenderer(content: GIFUpdateStageView(state: state))
+                renderer.scale = renderScale
+                guard let cg = renderer.cgImage,
+                      let data = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]) else {
+                    throw NSError(domain: "VoidCatPromo", code: 11, userInfo: [NSLocalizedDescriptionKey: "Failed to render update keyframe"])
+                }
+                try data.write(to: outputDir.appendingPathComponent("\(name).png"), options: .atomic)
+            }
+            print("Rendered \(times.count) v1.0.1 GIF update keyframes to \(outputDir.path)")
+            return
+        }
+
+        let wavURL = outputDir.appendingPathComponent("update_gif_audio_tmp.wav")
+        defer { try? FileManager.default.removeItem(at: wavURL) }
+        try PromoAudioBuilder.writeUpdateGIFWAV(to: wavURL, duration: duration)
+
+        let mp4URL = outputDir.appendingPathComponent("VoidCat-v1.0.1-X-GIF-EN.mp4")
+        print("==> Rendering \(mp4URL.lastPathComponent) (\(frameCount) frames @ \(fps)fps, 1080×1920)...")
+
+        let ffmpegPath = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/opt/homebrew/bin/ffmpeg"
+
+        let pxW = Int(logicalWidth * renderScale)
+        let pxH = Int(logicalHeight * renderScale)
+        let bytesPerRow = pxW * 4
+        let frameByteCount = bytesPerRow * pxH
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: ffmpegPath)
+        process.arguments = [
+            "-y",
+            "-loglevel", "error",
+            "-f", "rawvideo",
+            "-vcodec", "rawvideo",
+            "-pix_fmt", "rgba",
+            "-s", "\(pxW)x\(pxH)",
+            "-r", "\(fps)",
+            "-i", "-",
+            "-i", wavURL.path,
+            "-c:v", "libx264",
+            "-preset", "medium",
+            "-profile:v", "high",
+            "-level", "4.2",
+            "-crf", "17",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-ar", "48000",
+            "-shortest",
+            "-movflags", "+faststart",
+            mp4URL.path
+        ]
+
+        let stdinPipe = Pipe()
+        process.standardInput = stdinPipe
+        try process.run()
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        var rawBuffer = Data(count: frameByteCount)
+        let fh = stdinPipe.fileHandleForWriting
+
+        for frameIdx in 0..<frameCount {
+            let t = Double(frameIdx) / Double(fps)
+            autoreleasepool {
+                let state = GIFUpdateDirector.evaluate(
+                    time: t,
+                    gif1: gif1,
+                    gif2: gif2,
+                    menuBlackIcon: assets.menuBlackIcon
+                )
+                let renderer = ImageRenderer(content: GIFUpdateStageView(state: state))
+                renderer.scale = renderScale
+                if let cg = renderer.cgImage {
+                    rawBuffer.withUnsafeMutableBytes { ptr in
+                        guard let base = ptr.baseAddress,
+                              let ctx = CGContext(
+                                data: base,
+                                width: pxW,
+                                height: pxH,
+                                bitsPerComponent: 8,
+                                bytesPerRow: bytesPerRow,
+                                space: colorSpace,
+                                bitmapInfo: bitmapInfo
+                              ) else { return }
+                        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: pxW, height: pxH))
+                    }
+                }
+                fh.write(rawBuffer)
+            }
+            if frameIdx > 0 && frameIdx % 240 == 0 {
+                let pct = Int((Double(frameIdx) / Double(frameCount)) * 100)
+                print("    progress: \(pct)% (\(frameIdx)/\(frameCount))")
+            }
+        }
+
+        try? fh.close()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            throw NSError(
+                domain: "VoidCatPromo",
+                code: Int(process.terminationStatus),
+                userInfo: [NSLocalizedDescriptionKey: "ffmpeg exited with status \(process.terminationStatus)"]
+            )
+        }
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: mp4URL.path)[.size] as? Int) ?? 0
+        let mb = String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
+        print("==> Done: \(mp4URL.path) (\(mb))")
     }
 }
