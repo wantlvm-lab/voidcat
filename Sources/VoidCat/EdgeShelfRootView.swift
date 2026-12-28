@@ -501,147 +501,90 @@ struct EdgeShelfRootView: View {
         .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
     }
 
-    /// Compact floating action controls beneath the open cat:
-    /// - "拖出全部" (batch native drag-out when >= 2 valid items) + "清空"
-    /// - Subtle pagination pill (`1–6 / N` + dots) only when > 6 items are stored so scroll-wheel discovery is effortless.
+    /// Compact floating action controls beneath the open cat, drawn in VoidCat's exact
+    /// comic-ink + sticker-tag art language for both Classic Black and Orange Tabby skins.
     private func actionPills(catCenter: CGPoint) -> some View {
         let language = store.settings.language
+        let style = store.settings.catStyle
         let hasSelection = !store.selectedItemIDs.isEmpty
         let selectedDraggable = store.selectedDraggableItems
         let draggable = store.draggableItems
         let showPrimaryDrag = hasSelection ? !selectedDraggable.isEmpty : draggable.count >= 2
         let showPager = store.items.count > OrbitLayout.maxVisible
-        let pillX = catCenter.x + (isRight ? (hasSelection ? 38 : 32) : (hasSelection ? -38 : -32))
-        let pillY = catCenter.y + (showPrimaryDrag ? 104 : 96)
+        let pillX = catCenter.x + (isRight ? (hasSelection ? 36 : 32) : (hasSelection ? -36 : -32))
+        let pillY = catCenter.y + (showPrimaryDrag ? 105 : 96)
 
-        return VStack(spacing: 5) {
+        return VStack(spacing: 6) {
             if hasSelection {
                 if !selectedDraggable.isEmpty {
                     let ids = selectedDraggable.map(\.id)
-                    NativeDragSource(
+                    VoidCatDraggableActionPill(
                         items: selectedDraggable,
+                        icon: "pawprint.fill",
+                        title: L10n.t(.dragSelectedShort, language: language),
+                        count: selectedDraggable.count,
+                        catStyle: style,
+                        helpText: L10n.t(.dragSelectedHelp, language: language),
                         onDragCompleted: {
                             store.handleDraggedOut(itemIDs: ids)
-                        },
-                        useItemPreviews: true
-                    ) {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "square.stack.3d.up")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("\(L10n.t(.dragSelectedShort, language: language)) (\(selectedDraggable.count))")
-                                .font(.system(size: 11, weight: .semibold))
                         }
-                        .foregroundColor(.white.opacity(0.95))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.accentColor.opacity(0.88))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.36), lineWidth: 0.8))
-                        )
-                        .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
-                    }
-                    .fixedSize()
-                    .help(L10n.t(.dragSelectedHelp, language: language))
+                    )
                 }
 
-                HStack(spacing: 4) {
-                    Button {
+                HStack(spacing: 5) {
+                    VoidCatTapActionPill(
+                        icon: "trash",
+                        title: L10n.t(.delete, language: language),
+                        catStyle: style,
+                        isDestructive: true,
+                        compact: true
+                    ) {
                         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                             store.removeSelectedItems()
                         }
-                    } label: {
-                        HStack(spacing: 2.5) {
-                            Image(systemName: "trash")
-                                .font(.system(size: 10, weight: .semibold))
-                            Text(L10n.t(.delete, language: language))
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                        .foregroundColor(.white.opacity(0.92))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(Color.black.opacity(0.68))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
-                        )
-                        .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
                     }
-                    .buttonStyle(.plain)
 
-                    Button {
+                    VoidCatTapActionPill(
+                        icon: nil,
+                        title: L10n.t(.cancelSelectionShort, language: language),
+                        catStyle: style,
+                        isDestructive: false,
+                        compact: true
+                    ) {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                             store.clearSelection()
                         }
-                    } label: {
-                        Text(L10n.t(.cancelSelectionShort, language: language))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.90))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(Color.black.opacity(0.56))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.8))
-                            )
-                            .shadow(color: Color.black.opacity(0.22), radius: 3.5, y: 1.2)
                     }
-                    .buttonStyle(.plain)
                 }
             } else {
                 if draggable.count >= 2 {
                     let ids = draggable.map(\.id)
-                    NativeDragSource(
+                    VoidCatDraggableActionPill(
                         items: draggable,
+                        icon: "pawprint.fill",
+                        title: L10n.t(.dragAllShort, language: language),
+                        count: draggable.count,
+                        catStyle: style,
+                        helpText: L10n.t(.dragAllHelp, language: language),
                         onDragCompleted: {
                             store.handleDraggedOut(itemIDs: ids)
-                        },
-                        useItemPreviews: true
-                    ) {
-                        HStack(spacing: 3.5) {
-                            Image(systemName: "square.stack.3d.up")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("\(L10n.t(.dragAllShort, language: language)) (\(draggable.count))")
-                                .font(.system(size: 11, weight: .semibold))
                         }
-                        .foregroundColor(.white.opacity(0.95))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            Capsule()
-                                .fill(Color.accentColor.opacity(0.84))
-                                .overlay(Capsule().stroke(Color.white.opacity(0.32), lineWidth: 0.8))
-                        )
-                        .shadow(color: Color.black.opacity(0.26), radius: 4, y: 1.5)
-                    }
-                    .fixedSize()
-                    .help(L10n.t(.dragAllHelp, language: language))
+                    )
                 }
 
-                Button {
+                VoidCatTapActionPill(
+                    icon: "trash",
+                    title: L10n.t(.clearShort, language: language),
+                    catStyle: style,
+                    isDestructive: true,
+                    compact: false,
+                    helpText: L10n.t(.clearHelp, language: language)
+                ) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         store.clearVoid()
                         store.setShelfOpen(false)
                     }
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Text(L10n.t(.clearShort, language: language))
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundColor(.white.opacity(0.92))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.black.opacity(0.68))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
-                    )
-                    .shadow(color: Color.black.opacity(0.25), radius: 4, y: 1.5)
                 }
-                .buttonStyle(.plain)
-                .help(L10n.t(.clearHelp, language: language))
             }
 
             if showPager {
@@ -649,28 +592,40 @@ struct EdgeShelfRootView: View {
                 let startIdx = ((orbit.orbitOffset % total) + total) % total
                 let dotCount = min(total, 10)
                 let activeDot = total <= 10 ? startIdx : Int((Double(startIdx) / Double(total)) * Double(dotCount))
+                let isOrange = style == .orangeTabby
                 HStack(spacing: 3.5) {
                     Image(systemName: "arrow.up.and.down")
                         .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(isOrange ? OrangeTabby.ink.opacity(0.76) : Color.white.opacity(0.78))
                     HStack(spacing: 2.5) {
                         ForEach(0..<dotCount, id: \.self) { idx in
                             Circle()
-                                .fill(Color.white.opacity(idx == activeDot ? 0.95 : 0.35))
-                                .frame(width: idx == activeDot ? 4.5 : 3.2, height: idx == activeDot ? 4.5 : 3.2)
+                                .fill(
+                                    idx == activeDot
+                                        ? (isOrange ? OrangeTabby.stripe : Color(red: 0.66, green: 0.56, blue: 1.0))
+                                        : (isOrange ? OrangeTabby.ink.opacity(0.28) : Color.white.opacity(0.32))
+                                )
+                                .frame(width: idx == activeDot ? 4.8 : 3.2, height: idx == activeDot ? 4.8 : 3.2)
                         }
                     }
                     Text("\(startIdx + 1)/\(total)")
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.92))
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
+                .padding(.horizontal, 7.5)
+                .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(Color.black.opacity(0.54))
-                        .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.6))
+                        .fill(isOrange ? OrangeTabby.cream : Color(red: 0.06, green: 0.06, blue: 0.08))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    isOrange ? OrangeTabby.ink : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.92),
+                                    lineWidth: 1.35
+                                )
+                        )
                 )
+                .shadow(color: Color.black.opacity(0.20), radius: 2.5, y: 1.2)
                 .allowsHitTesting(false)
             }
         }
@@ -680,30 +635,262 @@ struct EdgeShelfRootView: View {
     }
 
     private func floatingText(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.95))
+        let isOrange = store.settings.catStyle == .orangeTabby
+        return Text(text)
+            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.96))
             .lineLimit(1)
             .fixedSize()
-            .shadow(color: Color.black.opacity(0.55), radius: 1.5, y: 0.5)
-            .shadow(color: Color.black.opacity(0.35), radius: 4, y: 1)
+            .shadow(color: isOrange ? OrangeTabby.cream.opacity(0.95) : Color.black.opacity(0.55), radius: 1.5, y: 0.5)
+            .shadow(color: Color.black.opacity(0.25), radius: 3.5, y: 1)
     }
 
     private func toastPill(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(Color.white.opacity(0.96))
+        let isOrange = store.settings.catStyle == .orangeTabby
+        return Text(text)
+            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+            .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.96))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4.5)
             .background(
                 Capsule()
-                    .fill(Color.black.opacity(0.76))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 0.7))
+                    .fill(isOrange ? OrangeTabby.cream : Color(red: 0.06, green: 0.06, blue: 0.08))
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                isOrange ? OrangeTabby.ink : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.94),
+                                lineWidth: 1.45
+                            )
+                    )
             )
-            .shadow(color: Color.black.opacity(0.28), radius: 4, y: 1.5)
+            .shadow(color: Color.black.opacity(0.26), radius: 3.5, y: 1.5)
             .frame(maxWidth: 184)
+    }
+}
+
+// MARK: - VoidCat Hand-Drawn Sticker-Tag Action Pills
+
+/// Macro-free hover state holder for floating VoidCat pills (strictly avoids `@State`).
+@MainActor
+private final class VoidCatPillHoverState: ObservableObject {
+    @Published var isHovered: Bool = false
+}
+
+/// Primary draggable sticker pill ("Drag All" / "Drag Selected") styled directly from VoidCat's
+/// pure-black + moonlight-silver + pink-paw + void-violet (or warm orange-tabby) character palette.
+/// Drop shadow is rendered OUTSIDE `NativeDragSource` on a matching `Capsule` so `NSView` never clips it.
+private struct VoidCatDraggableActionPill: View {
+    let items: [VoidItem]
+    let icon: String
+    let title: String
+    let count: Int
+    let catStyle: VoidCatStyle
+    let helpText: String
+    let onDragCompleted: () -> Void
+
+    @StateObject private var hover = VoidCatPillHoverState()
+
+    private var isOrange: Bool { catStyle == .orangeTabby }
+
+    private var pillFill: LinearGradient {
+        if isOrange {
+            return LinearGradient(
+                colors: hover.isHovered
+                    ? [Color(red: 1.0, green: 0.80, blue: 0.53), OrangeTabby.fur]
+                    : [OrangeTabby.furLight, OrangeTabby.fur],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        return LinearGradient(
+            colors: hover.isHovered
+                ? [Color(red: 0.14, green: 0.14, blue: 0.20), Color(red: 0.06, green: 0.06, blue: 0.09)]
+                : [Color(red: 0.08, green: 0.08, blue: 0.11), Color(red: 0.03, green: 0.03, blue: 0.05)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    private var borderColor: Color {
+        if isOrange {
+            return OrangeTabby.ink
+        }
+        return hover.isHovered
+            ? Color.white.opacity(0.96)
+            : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.95)
+    }
+
+    private var shadowBackingColor: Color {
+        isOrange ? OrangeTabby.fur : Color(red: 0.04, green: 0.04, blue: 0.06)
+    }
+
+    var body: some View {
+        NativeDragSource(
+            items: items,
+            onDragCompleted: onDragCompleted,
+            useItemPreviews: true
+        ) {
+            HStack(spacing: 4.5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(
+                        isOrange
+                            ? OrangeTabby.ink
+                            : Color(red: 0.97, green: 0.68, blue: 0.76)
+                    )
+                    .rotationEffect(.degrees(-8))
+
+                Text(title)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.96))
+                    .lineLimit(1)
+
+                Text("\(count)")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundStyle(isOrange ? OrangeTabby.cream : .white)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.2)
+                    .background(
+                        Capsule()
+                            .fill(
+                                isOrange
+                                    ? OrangeTabby.ink
+                                    : Color(red: 0.56, green: 0.45, blue: 0.98)
+                            )
+                    )
+            }
+            .padding(.leading, 8.5)
+            .padding(.trailing, 5.5)
+            .padding(.vertical, 4.5)
+            .background(
+                Capsule()
+                    .fill(pillFill)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(borderColor, lineWidth: 1.55)
+                    )
+            )
+            .fixedSize()
+        }
+        .fixedSize()
+        .background(
+            // Cast the crisp sticker shadow on the parent SwiftUI canvas so NSView bounds never clip it!
+            Capsule()
+                .fill(shadowBackingColor)
+                .shadow(
+                    color: isOrange ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.32),
+                    radius: 0.9,
+                    x: 0,
+                    y: 0
+                )
+                .shadow(
+                    color: isOrange ? OrangeTabby.ink.opacity(0.26) : Color.black.opacity(0.30),
+                    radius: hover.isHovered ? 5.0 : 3.2,
+                    x: 0,
+                    y: hover.isHovered ? 2.4 : 1.5
+                )
+                .allowsHitTesting(false)
+        )
+        .scaleEffect(hover.isHovered ? 1.04 : 1.0)
+        .animation(.spring(response: 0.22, dampingFraction: 0.74), value: hover.isHovered)
+        .onHover { inside in
+            hover.isHovered = inside
+        }
+        .help(helpText)
+    }
+}
+
+/// Secondary comic-ink sticker pill ("Clear" / "Delete" / "Cancel") echoing VoidCat's crisp white eyes
+/// and bold dark ink contour (or warm belly-cream + chocolate-ink on Orange Tabby), with coral hover telegraphing.
+private struct VoidCatTapActionPill: View {
+    let icon: String?
+    let title: String
+    let catStyle: VoidCatStyle
+    let isDestructive: Bool
+    let compact: Bool
+    var helpText: String? = nil
+    let action: () -> Void
+
+    @StateObject private var hover = VoidCatPillHoverState()
+
+    private var isOrange: Bool { catStyle == .orangeTabby }
+
+    private var fillColor: Color {
+        if hover.isHovered && isDestructive {
+            return isOrange
+                ? Color(red: 1.0, green: 0.91, blue: 0.89)
+                : Color(red: 1.0, green: 0.92, blue: 0.94)
+        }
+        if hover.isHovered {
+            return isOrange
+                ? Color(red: 0.99, green: 0.90, blue: 0.76)
+                : Color(red: 0.92, green: 0.93, blue: 0.97)
+        }
+        return isOrange
+            ? OrangeTabby.cream
+            : Color(red: 0.985, green: 0.985, blue: 0.995)
+    }
+
+    private var inkColor: Color {
+        if hover.isHovered && isDestructive {
+            return isOrange
+                ? Color(red: 0.84, green: 0.25, blue: 0.22)
+                : Color(red: 0.88, green: 0.23, blue: 0.35)
+        }
+        return isOrange
+            ? OrangeTabby.ink
+            : Color(red: 0.08, green: 0.08, blue: 0.11)
+    }
+
+    var body: some View {
+        let button = Button(action: action) {
+            HStack(spacing: compact ? 2.5 : 3.5) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 9.5 : 10.5, weight: .bold))
+                }
+                Text(title)
+                    .font(.system(size: compact ? 10.5 : 11, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(inkColor)
+            .padding(.horizontal, compact ? 8 : 10)
+            .padding(.vertical, compact ? 3.8 : 4.2)
+            .background(
+                Capsule()
+                    .fill(fillColor)
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(inkColor, lineWidth: 1.55)
+                    )
+            )
+            .shadow(
+                color: isOrange ? OrangeTabby.cream.opacity(0.45) : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.50),
+                radius: 0.8,
+                x: 0,
+                y: 0
+            )
+            .shadow(
+                color: Color.black.opacity(hover.isHovered ? 0.24 : 0.18),
+                radius: hover.isHovered ? 4.5 : 3.0,
+                x: 0,
+                y: hover.isHovered ? 2.2 : 1.4
+            )
+            .scaleEffect(hover.isHovered ? 1.04 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.74), value: hover.isHovered)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            hover.isHovered = inside
+        }
+
+        if let helpText {
+            button.help(helpText)
+        } else {
+            button
+        }
     }
 }
 

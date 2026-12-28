@@ -142,13 +142,17 @@ final class DraggableHostingContainer<Content: View>: NSView, NSDraggingSource {
     init(rootView: Content) {
         self.hostingView = NSHostingView(rootView: rootView)
         super.init(frame: .zero)
-        // Keep the AppKit container fully transparent so the Liquid Glass background drawn by the
-        // SwiftUI parent (behind this representable) and the card content stay crisp and unobscured.
+        // Keep the AppKit container fully transparent & unclipped so custom comic outlines/shadows
+        // never get clipped into a faint rectangular box inside the transparent edge NSPanel.
+        clipsToBounds = false
         wantsLayer = true
         layer?.isOpaque = false
+        layer?.masksToBounds = false
         layer?.backgroundColor = NSColor.clear.cgColor
+        hostingView.clipsToBounds = false
         hostingView.wantsLayer = true
         hostingView.layer?.isOpaque = false
+        hostingView.layer?.masksToBounds = false
         hostingView.layer?.backgroundColor = NSColor.clear.cgColor
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(hostingView)
