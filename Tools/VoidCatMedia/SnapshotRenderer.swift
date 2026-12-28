@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import SwiftUI
 import VoidCatCore
@@ -1658,4 +1657,3 @@ private struct SnapshotStageView: View {
 
 
 }
-#endif

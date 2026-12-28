@@ -1,4 +1,3 @@
-#if DEBUG
 import AppKit
 import SwiftUI
 import VoidCatCore
@@ -678,4 +677,3 @@ private struct GIFCursorArrow: View {
         .shadow(color: .black.opacity(0.32), radius: 2.5, y: 1)
     }
 }
-#endif

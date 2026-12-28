@@ -46,8 +46,7 @@ jobs:
 
       - name: Render visual UI snapshots (Light + Dark backdrop)
         run: |
-          swift build
-          .build/debug/VoidCat --render-snapshots dist/snapshots
+          bash Tools/VoidCatMedia/render.sh snapshots dist/snapshots
           ls -lh dist/snapshots/
           test -s dist/snapshots/01_idle_empty.png
           test -s dist/snapshots/02_swallowing.png

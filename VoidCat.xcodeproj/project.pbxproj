@@ -25,13 +25,10 @@
 		7E22695DD60DF693AF2BFA98 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = 399446CDC11EE4611280CF53 /* L10n.swift */; };
 		CA8963F66DE7B0F055793C83 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 836CCB9258CD8242DAE23A22 /* MenuBarController.swift */; };
 		2340F9B118F037405A34EBEF /* OrangeTabby.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */; };
-		BB9FA93E00334A164901B4A1 /* PromoVideoRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */; };
-		BB9FA93E00334A164901B4A2 /* CatGIFPackRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AACBFF07022FE0F994D5A63 /* CatGIFPackRenderer.swift */; };
 		D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */; };
 		D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */; };
 		4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1661CBC87A82D0788375B813 /* SettingsWindowController.swift */; };
 		5CA0D16896C7A466B2F32C7C /* ShelfCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */; };
-		71959346DA56E48605E6C41A /* SnapshotRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */; };
 		BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35523423393FF7105766D26D /* SoundSynthesizer.swift */; };
 		FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91E06AC586400913BA0832F /* VoidCatFullBody.swift */; };
 		83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */; };
@@ -80,13 +77,10 @@
 		399446CDC11EE4611280CF53 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "L10n.swift"; sourceTree = "<group>"; };
 		836CCB9258CD8242DAE23A22 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MenuBarController.swift"; sourceTree = "<group>"; };
 		7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OrangeTabby.swift"; sourceTree = "<group>"; };
-		2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PromoVideoRenderer.swift"; sourceTree = "<group>"; };
-		2AACBFF07022FE0F994D5A63 /* CatGIFPackRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CatGIFPackRenderer.swift"; sourceTree = "<group>"; };
 		E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "QuickLookPreviewer.swift"; sourceTree = "<group>"; };
 		21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ScreenshotWatcher.swift"; sourceTree = "<group>"; };
 		1661CBC87A82D0788375B813 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SettingsWindowController.swift"; sourceTree = "<group>"; };
 		87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShelfCardView.swift"; sourceTree = "<group>"; };
-		F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SnapshotRenderer.swift"; sourceTree = "<group>"; };
 		35523423393FF7105766D26D /* SoundSynthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoundSynthesizer.swift"; sourceTree = "<group>"; };
 		C91E06AC586400913BA0832F /* VoidCatFullBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatFullBody.swift"; sourceTree = "<group>"; };
 		CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatMascotView.swift"; sourceTree = "<group>"; };
@@ -169,13 +163,10 @@
 				399446CDC11EE4611280CF53 /* L10n.swift */,
 				836CCB9258CD8242DAE23A22 /* MenuBarController.swift */,
 				7B4A8009E0FA8A03A8A273D1 /* OrangeTabby.swift */,
-				2AACBFF07022FE0F994D5A62 /* PromoVideoRenderer.swift */,
-				2AACBFF07022FE0F994D5A63 /* CatGIFPackRenderer.swift */,
 				E8D981AD9EDECD8FBB54812C /* QuickLookPreviewer.swift */,
 				21AB2C1AE0F95595F3336C43 /* ScreenshotWatcher.swift */,
 				1661CBC87A82D0788375B813 /* SettingsWindowController.swift */,
 				87D1DA11A0987E912E44A6E6 /* ShelfCardView.swift */,
-				F241A91CC453B39A69DC2453 /* SnapshotRenderer.swift */,
 				35523423393FF7105766D26D /* SoundSynthesizer.swift */,
 				C91E06AC586400913BA0832F /* VoidCatFullBody.swift */,
 				CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */,
@@ -381,13 +372,10 @@
 				7E22695DD60DF693AF2BFA98 /* L10n.swift */,
 				CA8963F66DE7B0F055793C83 /* MenuBarController.swift */,
 				2340F9B118F037405A34EBEF /* OrangeTabby.swift */,
-				BB9FA93E00334A164901B4A1 /* PromoVideoRenderer.swift */,
-				BB9FA93E00334A164901B4A2 /* CatGIFPackRenderer.swift in Sources */,
 				D3B023EF4A39A0C1C2F38801 /* QuickLookPreviewer.swift */,
 				D2745E49069A2C4900D96195 /* ScreenshotWatcher.swift */,
 				4F8269CE1B230D71A0C16372 /* SettingsWindowController.swift */,
 				5CA0D16896C7A466B2F32C7C /* ShelfCardView.swift */,
-				71959346DA56E48605E6C41A /* SnapshotRenderer.swift */,
 				BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift */,
 				FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift */,
 				83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift */,
