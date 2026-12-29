@@ -32,6 +32,7 @@
 		BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35523423393FF7105766D26D /* SoundSynthesizer.swift */; };
 		FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift in Sources */ = {isa = PBXBuildFile; fileRef = C91E06AC586400913BA0832F /* VoidCatFullBody.swift */; };
 		83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* VoidCatVectorCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C3D4E5F60718293A4B5C6D /* VoidCatVectorCanvas.swift */; };
 		CDCC407F4AD02900028E0C9B /* VoidStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */; };
 		72E29C1024AE188AAE589370 /* WelcomeWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */; };
 		4C7238C6BBDF68977E1B1C5E /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 094EF5ACBC4BABBF7CF503C3 /* main.swift */; };
@@ -84,6 +85,7 @@
 		35523423393FF7105766D26D /* SoundSynthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoundSynthesizer.swift"; sourceTree = "<group>"; };
 		C91E06AC586400913BA0832F /* VoidCatFullBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatFullBody.swift"; sourceTree = "<group>"; };
 		CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatMascotView.swift"; sourceTree = "<group>"; };
+		B2C3D4E5F60718293A4B5C6D /* VoidCatVectorCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidCatVectorCanvas.swift"; sourceTree = "<group>"; };
 		4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VoidStore.swift"; sourceTree = "<group>"; };
 		A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WelcomeWindowController.swift"; sourceTree = "<group>"; };
 		094EF5ACBC4BABBF7CF503C3 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "main.swift"; sourceTree = "<group>"; };
@@ -170,6 +172,7 @@
 				35523423393FF7105766D26D /* SoundSynthesizer.swift */,
 				C91E06AC586400913BA0832F /* VoidCatFullBody.swift */,
 				CF7DAF83F380D4FE379914E2 /* VoidCatMascotView.swift */,
+				B2C3D4E5F60718293A4B5C6D /* VoidCatVectorCanvas.swift */,
 				4D1FDFBD56AB7C844D0A6541 /* VoidStore.swift */,
 				A999E8FC012BB2CC5EB99C07 /* WelcomeWindowController.swift */,
 				094EF5ACBC4BABBF7CF503C3 /* main.swift */,
@@ -379,6 +382,7 @@
 				BB5246A7715F4EEEA8FBD41B /* SoundSynthesizer.swift */,
 				FA6CD4432CF8B2B1DB7ED828 /* VoidCatFullBody.swift */,
 				83BD6DFA1DAF0333C43967D3 /* VoidCatMascotView.swift */,
+				A1B2C3D4E5F60718293A4B5C /* VoidCatVectorCanvas.swift */,
 				CDCC407F4AD02900028E0C9B /* VoidStore.swift */,
 				72E29C1024AE188AAE589370 /* WelcomeWindowController.swift */,
 				4C7238C6BBDF68977E1B1C5E /* main.swift */,

@@ -33,7 +33,7 @@ extension VoidCatArtist {
     }
 
     static func drawOrangeHead(
-        in ctx: GraphicsContext,
+        in ctx: VoidCatCanvasContext,
         skull: Path,
         leftEar: Path,
         rightEar: Path,

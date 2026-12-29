@@ -282,8 +282,10 @@ final class VoidCatRigController: ObservableObject {
     var itemCount: Int = 0
     /// Published ONLY on awake ↔ deep-sleep transitions so EdgePanelController adapts pointer polling.
     @Published private(set) var isDeepSleeping: Bool = false
-    /// Published ONLY on FPS tier transitions (60fps active / 15fps calm idle / 8fps deep sleep).
+    /// Published ONLY on FPS tier transitions (60fps active / 10fps calm idle / 6fps dodge or deep sleep).
     @Published private(set) var targetFrameInterval: Double = 1.0 / 60.0
+    /// Synchronous mirror read directly by `VoidCatVectorLayerView` without async SwiftUI publishing lag.
+    var latestDesiredInterval: Double = 1.0 / 60.0
 
     private var emerge = RigSpring(0.36)
     private var pawReach = RigSpring(0.74)
@@ -1527,6 +1529,7 @@ final class VoidCatRigController: ObservableObject {
                 desiredInterval = 1.0 / 10.0
             }
         }
+        latestDesiredInterval = desiredInterval
         if !headless && abs(desiredInterval - targetFrameInterval) > 0.0005 {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -1622,7 +1625,9 @@ final class VoidCatRigController: ObservableObject {
     }
 }
 
-/// Unified continuous VoidCat character: one Canvas, driven by the parametric rig at 60fps.
+/// Unified continuous VoidCat character:
+/// - Live desktop app: pure AppKit `CAShapeLayer` vector layer tree (zero `TimelineView` / `Canvas` / `RBLayer`!).
+/// - Headless `ImageRenderer` snapshots: SwiftUI `Canvas` fallback (since `ImageRenderer` skips `NSViewRepresentable`).
 struct VoidCatMascotView: View {
     let state: VoidCatMascotState
     let edgeSide: VoidEdgeSide
@@ -1635,22 +1640,60 @@ struct VoidCatMascotView: View {
     var catStyle: VoidCatStyle = .classicBlack
     var carried: Bool = false
 
-    @StateObject private var rig = VoidCatRigController()
-    @ObservedObject private var powerState = CatPowerState.shared
-    private final class HoverFlag { var inside = false }
-    private let hoverBox = HoverFlag()
-
     static let slotWidth: CGFloat = CatPointerTracker.slotWidth
     static let slotHeight: CGFloat = CatPointerTracker.slotHeight
 
     var body: some View {
+        let w = carried ? VoidCatCarryLayout.canvasWidth : Self.slotWidth
+        let h = carried ? VoidCatCarryLayout.canvasHeight : Self.slotHeight
+        if CatPointerTracker.headless {
+            VoidCatHeadlessMascotView(
+                edgeSide: edgeSide,
+                itemCount: itemCount,
+                shelfOpen: shelfOpen,
+                dragTargeted: dragTargeted,
+                swallowPulse: swallowPulse,
+                swallowTrigger: swallowTrigger,
+                clearTrigger: clearTrigger,
+                catStyle: catStyle,
+                carried: carried
+            )
+            .frame(width: w, height: h)
+            .fixedSize()
+        } else {
+            VoidCatVectorLayerRepresentable(
+                edgeSide: edgeSide,
+                itemCount: itemCount,
+                shelfOpen: shelfOpen,
+                dragTargeted: dragTargeted,
+                swallowPulse: swallowPulse,
+                swallowTrigger: swallowTrigger,
+                clearTrigger: clearTrigger,
+                catStyle: catStyle,
+                carried: carried
+            )
+            .frame(width: w, height: h)
+            .fixedSize()
+        }
+    }
+}
+
+private struct VoidCatHeadlessMascotView: View {
+    let edgeSide: VoidEdgeSide
+    let itemCount: Int
+    var shelfOpen: Bool = false
+    var dragTargeted: Bool = false
+    var swallowPulse: Bool = false
+    var swallowTrigger: Int = 0
+    var clearTrigger: Int = 0
+    var catStyle: VoidCatStyle = .classicBlack
+    var carried: Bool = false
+
+    @StateObject private var rig = VoidCatRigController()
+
+    var body: some View {
         ZStack(alignment: edgeSide == .right ? .topLeading : .topTrailing) {
-            TimelineView(
-                .animation(
-                    minimumInterval: rig.targetFrameInterval,
-                    paused: !CatPointerTracker.headless && powerState.isRenderPaused
-                )
-            ) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { timeline in
                 let pose: VoidCatPose = {
                     rig.shelfOpen = shelfOpen
                     rig.dragTargeted = dragTargeted
@@ -1661,13 +1704,7 @@ struct VoidCatMascotView: View {
                     current.catStyle = catStyle
                     return current
                 }()
-                let visualScaleX: CGFloat = {
-                    if carried && !CatPointerTracker.headless {
-                        let raw = pose.facingScaleX
-                        return abs(raw) < 0.04 ? (raw >= 0 ? 0.04 : -0.04) : CGFloat(raw)
-                    }
-                    return edgeSide == .left ? -1 : 1
-                }()
+                let visualScaleX: CGFloat = edgeSide == .left ? -1 : 1
                 let renderPose: VoidCatPose = {
                     var p = pose
                     p.flipGlyphsX = visualScaleX < 0
@@ -1678,14 +1715,12 @@ struct VoidCatMascotView: View {
                         VoidCatArtist.draw(pose: renderPose, in: &context, size: size)
                     }
                     .scaleEffect(x: visualScaleX, y: 1)
-                    // Single crisp grounding shadow (vector moonlight/ink contour is already drawn inside Canvas),
-                    // halving CoreAnimation offscreen blur passes per frame.
                     .shadow(color: Color.black.opacity(0.18), radius: 2.8, x: 0, y: 1.5)
 
                     if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(
                             pose: pose,
-                            size: CGSize(width: Self.slotWidth, height: Self.slotHeight),
+                            size: CGSize(width: VoidCatMascotView.slotWidth, height: VoidCatMascotView.slotHeight),
                             edgeSide: edgeSide
                         )
                         let edgeAlpha = max(0, min(1, 1.0 - (pose.edgeHide - 0.15) / 0.35))
@@ -1709,33 +1744,15 @@ struct VoidCatMascotView: View {
                 }
             }
             .frame(
-                width: carried ? VoidCatCarryLayout.canvasWidth : Self.slotWidth,
-                height: carried ? VoidCatCarryLayout.canvasHeight : Self.slotHeight
+                width: carried ? VoidCatCarryLayout.canvasWidth : VoidCatMascotView.slotWidth,
+                height: carried ? VoidCatCarryLayout.canvasHeight : VoidCatMascotView.slotHeight
             )
         }
-        .frame(
-            width: carried ? VoidCatCarryLayout.canvasWidth : Self.slotWidth,
-            height: carried ? VoidCatCarryLayout.canvasHeight : Self.slotHeight
-        )
-        .fixedSize()
         .onAppear { syncInputs() }
         .onChange(of: shelfOpen) { _ in syncInputs() }
         .onChange(of: dragTargeted) { _ in syncInputs() }
         .onChange(of: swallowPulse) { _ in syncInputs() }
         .onChange(of: edgeSide) { _ in syncInputs() }
-        .onContinuousHover { phase in
-            switch phase {
-            case .active:
-                if !hoverBox.inside {
-                    hoverBox.inside = true
-                    rig.hovered = true
-                }
-            case .ended:
-                hoverBox.inside = false
-                rig.hovered = false
-            }
-        }
-
     }
 
     private func syncInputs() {
@@ -1771,17 +1788,24 @@ enum VoidCatArtist {
         return CGPoint(x: min(max(16, finalX), size.width - 16), y: canonicalY)
     }
     static func draw(pose: VoidCatPose, in ctx: inout GraphicsContext, size: CGSize) {
+        var vc = VoidCatCanvasContext(swiftUI: ctx)
+        draw(pose: pose, in: &vc, size: size)
+    }
+
+    static func draw(pose: VoidCatPose, in ctx: inout VoidCatCanvasContext, size: CGSize) {
         // Unified full-body VoidCat renderer for EVERY state (docked peek, open two-paw reach,
         // continuous screen-edge pull-out, and scruff-lifted pendulum) — zero cross-fade!
-        // Always clip past `x = size.width` (the physical screen bezel in canonical right-edge coords)
-        // while keeping open-side shadows, ears, and whiskers unclipped.
-        let bezelClip = Path(CGRect(x: -48, y: -48, width: size.width + 48, height: size.height + 96))
+        // On SwiftUI Canvas, clip past `x = size.width` (the physical screen bezel in canonical right-edge coords);
+        // on the native CALayer backend, `bezelClipLayer.masksToBounds = true` handles it in hardware with zero mask.
+        let bezelClip: Path? = ctx.isCALayerBackend
+            ? nil
+            : Path(CGRect(x: -48, y: -48, width: size.width + 48, height: size.height + 96))
 
         if size.width > 300 {
             // Full-body drag/carry canvas (`420×420`): anchor scruff at live tracked coordinate.
             let anchor = CGPoint(x: pose.carryAnchorX, y: pose.carryAnchorY)
             var base = ctx
-            base.clip(to: bezelClip)
+            if let bezelClip { base.clip(to: bezelClip) }
             if pose.carry < 0.15 {
                 let edgeWeight = CGFloat(1 - pose.carry / 0.15)
                 let breathY = 1 + 0.010 * CGFloat(pose.breath) * edgeWeight
@@ -1818,7 +1842,7 @@ enum VoidCatArtist {
         let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
 
         var base = ctx
-        base.clip(to: bezelClip)
+        if let bezelClip { base.clip(to: bezelClip) }
         base.translateBy(x: extraFront + shiftX + hideShiftX, y: 0)
         base.translateBy(x: pivot.x, y: pivot.y)
         let leanAngle = Double(-lean) * 2.4
@@ -1869,7 +1893,7 @@ enum VoidCatArtist {
 
     static func drawHead(
         pose: VoidCatPose,
-        in ctx: GraphicsContext,
+        in ctx: VoidCatCanvasContext,
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint,
@@ -1980,7 +2004,7 @@ enum VoidCatArtist {
         let inhalePull = max(0, (CGFloat(pose.mouthOpen) - 0.42) / 0.58) * rx * 0.14
 
         let orangeWhiskers = pose.catStyle == .orangeTabby
-        let blackWhiskerCtx: GraphicsContext = {
+        let blackWhiskerCtx: VoidCatCanvasContext = {
             if orangeWhiskers { return ctx }
             var c = ctx
             if let whiskerPaw = whiskerPaw, !whiskerPaw.isEmpty {
@@ -2026,7 +2050,7 @@ enum VoidCatArtist {
 
     private static func drawEyes(
         pose: VoidCatPose,
-        in ctx: GraphicsContext,
+        in ctx: VoidCatCanvasContext,
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint
@@ -2331,8 +2355,8 @@ enum VoidCatArtist {
     /// High-contrast dual-stroke palette pops clearly on pure white, pure dark, and split backdrops.
     static func drawDizzyVFX(
         pose: VoidCatPose,
-        in bodyCtx: GraphicsContext,
-        headCtx: GraphicsContext,
+        in bodyCtx: VoidCatCanvasContext,
+        headCtx: VoidCatCanvasContext,
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint
@@ -2449,8 +2473,8 @@ enum VoidCatArtist {
     /// Dual-stroke palette pops clearly on pure white, pure dark, and split backdrops without colliding with the count badge.
     static func drawSleepVFX(
         pose: VoidCatPose,
-        in bodyCtx: GraphicsContext,
-        headCtx: GraphicsContext,
+        in bodyCtx: VoidCatCanvasContext,
+        headCtx: VoidCatCanvasContext,
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint
@@ -2521,8 +2545,8 @@ enum VoidCatArtist {
     ///   plus glossy iridescent burp bubbles so both effects pop cleanly on light AND dark wallpapers!).
     static func drawMouthAndSuctionVFX(
         pose: VoidCatPose,
-        in bodyCtx: GraphicsContext,
-        headCtx: GraphicsContext,
+        in bodyCtx: VoidCatCanvasContext,
+        headCtx: VoidCatCanvasContext,
         w: CGFloat,
         h: CGFloat,
         headCenter: CGPoint

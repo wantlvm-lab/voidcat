@@ -767,6 +767,25 @@ enum VoidCatFullBodyArtist {
         showDockedRestLimb: Bool = true,
         bezelFromHead: CGFloat? = nil
     ) {
+        var vc = VoidCatCanvasContext(swiftUI: ctx)
+        draw(
+            pose: pose,
+            in: &vc,
+            anchor: anchor,
+            alignToScruff: alignToScruff,
+            showDockedRestLimb: showDockedRestLimb,
+            bezelFromHead: bezelFromHead
+        )
+    }
+
+    static func draw(
+        pose: VoidCatPose,
+        in ctx: inout VoidCatCanvasContext,
+        anchor: CGPoint,
+        alignToScruff: Bool = true,
+        showDockedRestLimb: Bool = true,
+        bezelFromHead: CGFloat? = nil
+    ) {
         let skel = VoidCatBodySkeleton.build(pose: pose, bezelFromHead: bezelFromHead)
         let origin = alignToScruff ? skel.scruff : skel.headCenter
 
@@ -914,7 +933,7 @@ enum VoidCatFullBodyArtist {
         skel: VoidCatBodySkeleton,
         orange: Bool,
         armMaskShape: Path?,
-        in ctx: GraphicsContext
+        in ctx: VoidCatCanvasContext
     ) {
         let body = skel.torsoPath
         if !orange {
@@ -1023,7 +1042,7 @@ enum VoidCatFullBodyArtist {
         torsoPath: Path,
         precomputedSampled: VoidCatLimb.SampledLimb? = nil,
         precomputedShape: Path? = nil,
-        in ctx: GraphicsContext
+        in ctx: VoidCatCanvasContext
     ) {
         let sampled = precomputedSampled ?? limb.sampled()
         let shape = precomputedShape ?? sampled.silhouettePath
@@ -1088,7 +1107,7 @@ enum VoidCatFullBodyArtist {
         pose: VoidCatPose,
         limb: VoidCatLimb,
         orange: Bool,
-        in ctx: GraphicsContext
+        in ctx: VoidCatCanvasContext
     ) {
         let strength = CGFloat(min(max(pose.swatVFX, 0), 1)) * (1 - CGFloat(min(max(pose.carry, 0), 1)))
         guard strength > 0.08 else { return }
@@ -1135,7 +1154,7 @@ enum VoidCatFullBodyArtist {
         }
     }
 
-    private static func drawBlackPawDetails(_ limb: VoidCatLimb, silhouette: Path, in ctx: GraphicsContext) {
+    private static func drawBlackPawDetails(_ limb: VoidCatLimb, silhouette: Path, in ctx: VoidCatCanvasContext) {
         let vis = limb.detailVisibility
         guard vis > 0.05 else { return }
         let angle = limb.tipAngle
@@ -1187,7 +1206,7 @@ enum VoidCatFullBodyArtist {
         }
     }
 
-    private static func drawOrangePawDetails(_ limb: VoidCatLimb, in ctx: GraphicsContext) {
+    private static func drawOrangePawDetails(_ limb: VoidCatLimb, in ctx: VoidCatCanvasContext) {
         let angle = limb.tipAngle
         let r = limb.pawHalfWidth
         let tipBase = limb.p3
@@ -1227,7 +1246,7 @@ enum VoidCatFullBodyArtist {
 
     // MARK: - Tail
 
-    private static func drawTail(skel: VoidCatBodySkeleton, orange: Bool, in ctx: GraphicsContext) {
+    private static func drawTail(skel: VoidCatBodySkeleton, orange: Bool, in ctx: VoidCatCanvasContext) {
         let root = skel.tailRoot
         let c1 = skel.tailC1
         let c2 = skel.tailC2
