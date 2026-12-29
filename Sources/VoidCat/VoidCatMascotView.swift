@@ -282,8 +282,6 @@ final class VoidCatRigController {
     var itemCount: Int = 0
     /// Edge-deduped sleep flag synced into `CatPowerState.shared.isCatDeepSleeping`.
     private var lastDeepSleeping: Bool = false
-    /// Desired frame interval read synchronously by `VoidCatVectorLayerView` (60fps / 10fps / 6fps).
-    var latestDesiredInterval: Double = 1.0 / 60.0
 
     private var emerge = RigSpring(0.36)
     private var pawReach = RigSpring(0.74)
@@ -331,9 +329,6 @@ final class VoidCatRigController {
     private var lastCarryFacingSide: VoidEdgeSide = .right
     private var lastReemergeToken: Int = 0
     private var lastCursorActivityAt: Double = 0
-    /// Last time the rig genuinely needed 60fps; holds 60fps briefly before downshifting to prevent flicker.
-    private var lastHighFpsNeededAt: Double = -10
-    private static let highFpsHoldoff: Double = 0.35
     private var wakeUpAt: Double = -10
     private static let drowsyStartDelay: Double = 10.0
     private static let sleepIdleDelay: Double = 18.0
@@ -1473,61 +1468,6 @@ final class VoidCatRigController {
 
         vortexAngle += dt * 380 * max(0.15, mouth.value)
         if vortexAngle > 3600 { vortexAngle -= 3600 }
-
-        let isUrgentAction = shelfOpen
-            || swallowing
-            || isGulping
-            || isSpittingOut
-            || isSuckingBack
-            || isBurpLocked
-            || isDigesting
-            || isFalling
-            || isDizzy
-            || CatPointerTracker.carryActive
-            || CatPointerTracker.isVerticalDragging
-            || VoidDragCoordinator.isInternalDrag
-            || justWokeUp
-            || optionKeyHeld
-            || purr.value > 0.04
-            || blink > 0.01
-            || twitch > 0.01
-            || abs(swatVFX.value) > 0.02
-
-        let desiredInterval: Double
-        if deepSleepNow && !isUrgentAction {
-            // Lock deep sleep firmly at 6fps so gentle sinusoidal sleep tilt never bumps back to 60fps.
-            desiredInterval = 1.0 / 6.0
-        } else {
-            let springsMoving = abs(emptyDodge.target - emptyDodge.value) > 0.015
-                || abs(emerge.target - emerge.value) > 0.015
-                || abs(pawReach.target - pawReach.value) > 0.015
-                || abs(pawSwat.target - pawSwat.value) > 0.018
-                || abs(mouth.target - mouth.value) > 0.018
-                || abs(belly.target - belly.value) > 0.018
-                || abs(facingScaleX.target - facingScaleX.value) > 0.018
-                || abs(emptyDodge.velocity) > 0.15
-                || abs(emerge.velocity) > 0.15
-                || abs(pawReach.velocity) > 0.15
-                || abs(squash.velocity) > 0.15
-                || (!isSleeping && (
-                    abs(pupilX.target - pupilX.value) > 0.02
-                    || abs(pupilY.target - pupilY.value) > 0.02
-                    || abs(pupilX.velocity) > 0.15
-                    || abs(pupilY.velocity) > 0.15
-                ))
-            let needs60fps = isUrgentAction || playZone > 0.10 || springsMoving
-            if needs60fps {
-                lastHighFpsNeededAt = clock
-                desiredInterval = 1.0 / 60.0
-            } else if !headless && (clock - lastHighFpsNeededAt) < Self.highFpsHoldoff {
-                desiredInterval = 1.0 / 60.0
-            } else if isDodgingHover && emptyDodge.value > 0.98 {
-                desiredInterval = 1.0 / 6.0
-            } else {
-                desiredInterval = 1.0 / 10.0
-            }
-        }
-        latestDesiredInterval = desiredInterval
 
         var pose = VoidCatPose()
         pose.emerge = emerge.value

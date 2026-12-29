@@ -454,8 +454,8 @@ final class VoidCatLayerSceneBuilder {
             @unknown default: shape.lineJoin = .miter
             }
             if style.dash.isEmpty {
-                shape.lineDashPattern = nil
-                shape.lineDashPhase = 0
+                if shape.lineDashPattern != nil { shape.lineDashPattern = nil }
+                if shape.lineDashPhase != 0 { shape.lineDashPhase = 0 }
             } else {
                 shape.lineDashPattern = style.dash.map { NSNumber(value: Double($0)) }
                 shape.lineDashPhase = style.dashPhase
@@ -500,10 +500,10 @@ final class VoidCatVectorLayerView: NSView {
     private var trackingAreaBox: NSTrackingArea?
     private var hoverInside = false
 
-    // Adaptive display scheduler: `CADisplayLink` on macOS 14+, `Timer` fallback on macOS 13.
+    // Fixed 60fps display scheduler (paused completely during sleep/lock/hidden via `CatPowerState`):
+    // `CADisplayLink` on macOS 14+, `Timer` fallback on macOS 13.
     private var displayLinkObject: AnyObject?
     private var fallbackTimer: Timer?
-    private var activeTimerInterval: Double = 0
     private var currentCanvasSize: CGSize = CGSize(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
     private var lastBackingScale: CGFloat = 2.0
 
@@ -699,12 +699,6 @@ final class VoidCatVectorLayerView: NSView {
 
         updateBadge(pose: pose, size: size)
         CATransaction.commit()
-
-        // Match adaptive FPS without publishing through SwiftUI.
-        let desired = rig.latestDesiredInterval
-        if abs(desired - activeTimerInterval) > 0.0005 && !CatPowerState.shared.isRenderPaused {
-            syncScheduler(paused: false)
-        }
     }
 
     private func updateBadge(pose: VoidCatPose, size: CGSize) {
@@ -754,7 +748,6 @@ final class VoidCatVectorLayerView: NSView {
         }
         fallbackTimer?.invalidate()
         fallbackTimer = nil
-        activeTimerInterval = 0
     }
 
     private func syncScheduler(paused: Bool) {
@@ -762,9 +755,7 @@ final class VoidCatVectorLayerView: NSView {
             stopScheduler()
             return
         }
-        let interval = max(1.0 / 60.0, rig.latestDesiredInterval)
-        let targetFPS = Float(max(6.0, min(60.0, (1.0 / interval).rounded())))
-        activeTimerInterval = interval
+        let interval: Double = 1.0 / 60.0
 
         if #available(macOS 14.0, *) {
             let link: CADisplayLink
@@ -776,7 +767,7 @@ final class VoidCatVectorLayerView: NSView {
                 link.add(to: .main, forMode: .eventTracking)
                 displayLinkObject = link
             }
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: targetFPS, maximum: targetFPS, preferred: targetFPS)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
             link.isPaused = false
         } else {
             fallbackTimer?.invalidate()
@@ -785,7 +776,7 @@ final class VoidCatVectorLayerView: NSView {
                     self?.renderFrame(at: Date())
                 }
             }
-            timer.tolerance = interval >= 0.08 ? 0.015 : 0.002
+            timer.tolerance = 0.002
             RunLoop.main.add(timer, forMode: .common)
             RunLoop.main.add(timer, forMode: .eventTracking)
             fallbackTimer = timer
