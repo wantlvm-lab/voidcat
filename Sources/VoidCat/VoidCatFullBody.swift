@@ -778,27 +778,62 @@ enum VoidCatFullBodyArtist {
         // 1. Tail behind torso.
         drawTail(skel: skel, orange: orange, in: g)
 
-        // 2. Far limbs behind torso (left side of chest & lower belly).
+        // 2. Pre-sample visible front limbs once so drawLimb, drawTorso, and whiskerPaw share them.
+        let farFrontVisible = skel.farFrontLeg.visibility > 0.02
+        let farFrontSampled = farFrontVisible ? skel.farFrontLeg.sampled() : nil
+        let farFrontShape = farFrontSampled?.silhouettePath
+        let nearFrontVisible = skel.nearFrontLeg.visibility > 0.02
+        let nearFrontSampled = nearFrontVisible ? skel.nearFrontLeg.sampled() : nil
+        let nearFrontShape = nearFrontSampled?.silhouettePath
+
+        let isDockedFarArm = skel.carry < 0.25 && farFrontVisible
+        let unionBlackDockedArm = !orange && isDockedFarArm
+
+        // Far hind leg behind torso.
         if skel.farHindLeg.visibility > 0.02 {
             drawLimb(skel.farHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
         }
-        if skel.farFrontLeg.visibility > 0.02 {
-            drawLimb(skel.farFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
-            drawSwatVFX(pose: pose, limb: skel.farFrontLeg, orange: orange, in: g)
+        if unionBlackDockedArm, let farFrontSampled, let farFrontShape {
+            // Classic stroke-then-fill union (same technique as head + ears): fuses torso and reaching arm
+            // silhouettes seamlessly with zero `.inverse` RenderBox clip and zero root-seam gaps at any belly size!
+            let unionStyle = StrokeStyle(lineWidth: Self.blackOutlineWidth * 2.0, lineCap: .round, lineJoin: .round)
+            let outlineCol = Self.blackOutlineColor.opacity(0.92)
+            g.stroke(skel.torsoPath, with: .color(outlineCol), style: unionStyle)
+            g.stroke(farFrontShape, with: .color(outlineCol), style: unionStyle)
+            g.fill(skel.torsoPath, with: .color(.black))
+            g.fill(farFrontShape, with: .color(.black))
+            drawBlackPawDetails(skel.farFrontLeg, silhouette: farFrontShape, in: g)
+            drawSwatVFX(pose: pose, limb: skel.farFrontLeg, orange: false, in: g)
+            _ = farFrontSampled
+        } else {
+            if let farFrontSampled, let farFrontShape {
+                drawLimb(
+                    skel.farFrontLeg,
+                    orange: orange,
+                    torsoPath: skel.torsoPath,
+                    precomputedSampled: farFrontSampled,
+                    precomputedShape: farFrontShape,
+                    in: g
+                )
+                drawSwatVFX(pose: pose, limb: skel.farFrontLeg, orange: orange, in: g)
+            }
+            let orangeDockedMaskShape: Path? = (orange && isDockedFarArm) ? farFrontShape : nil
+            drawTorso(skel: skel, orange: orange, armMaskShape: orangeDockedMaskShape, in: g)
         }
-
-        // 3. Unified torso (mask chest outline cleanly where docked reaching paw exits so it merges softly!).
-        let dockedArmMask: VoidCatLimb? = (skel.carry < 0.25 && skel.farFrontLeg.visibility > 0.02)
-            ? skel.farFrontLeg
-            : nil
-        drawTorso(skel: skel, orange: orange, armMask: dockedArmMask, in: g)
 
         // 4. Near limbs on viewer-facing near shoulder & haunch (fade in smoothly on pull-out!).
         drawLimb(skel.nearHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
-        if skel.nearFrontLeg.visibility > 0.02 {
+        if let nearFrontSampled, let nearFrontShape {
             var nearCtx = g
             nearCtx.opacity = Double(skel.nearFrontLeg.visibility)
-            drawLimb(skel.nearFrontLeg, orange: orange, torsoPath: skel.torsoPath, in: nearCtx)
+            drawLimb(
+                skel.nearFrontLeg,
+                orange: orange,
+                torsoPath: skel.torsoPath,
+                precomputedSampled: nearFrontSampled,
+                precomputedShape: nearFrontShape,
+                in: nearCtx
+            )
         }
 
         // 5. Beloved original head, face, whiskers & mouth VFX (with live suction / strain tremble!).
@@ -821,15 +856,21 @@ enum VoidCatFullBodyArtist {
 
         var whiskerPaw: Path? = nil
         if !orange {
-            let mapping = g.transform.concatenating(headCtx.transform.inverted())
             var combined = Path()
-            if skel.nearFrontLeg.visibility > 0.05 {
-                combined.addPath(skel.nearFrontLeg.silhouettePath.applying(mapping))
+            let addNear = skel.nearFrontLeg.visibility > 0.05 ? nearFrontShape : nil
+            let addFar = skel.farFrontLeg.visibility > 0.05 ? farFrontShape : nil
+            if addNear != nil || addFar != nil {
+                let mapping = g.transform.concatenating(headCtx.transform.inverted())
+                if let addNear {
+                    combined.addPath(addNear.applying(mapping))
+                }
+                if let addFar {
+                    combined.addPath(addFar.applying(mapping))
+                }
+                if !combined.isEmpty {
+                    whiskerPaw = combined
+                }
             }
-            if skel.farFrontLeg.visibility > 0.05 {
-                combined.addPath(skel.farFrontLeg.silhouettePath.applying(mapping))
-            }
-            whiskerPaw = combined
         }
 
         VoidCatArtist.drawHead(
@@ -872,17 +913,13 @@ enum VoidCatFullBodyArtist {
     private static func drawTorso(
         skel: VoidCatBodySkeleton,
         orange: Bool,
-        armMask: VoidCatLimb?,
+        armMaskShape: Path?,
         in ctx: GraphicsContext
     ) {
         let body = skel.torsoPath
         if !orange {
             ctx.fill(body, with: .color(.black))
-            var outlineCtx = ctx
-            if let armMask = armMask {
-                outlineCtx.clip(to: armMask.silhouettePath, options: .inverse)
-            }
-            outlineCtx.stroke(
+            ctx.stroke(
                 body,
                 with: .color(Self.blackOutlineColor.opacity(0.92)),
                 style: StrokeStyle(lineWidth: Self.blackOutlineWidth, lineCap: .round, lineJoin: .round)
@@ -968,8 +1005,8 @@ enum VoidCatFullBodyArtist {
         clipped.fill(cream, with: .color(OrangeTabby.cream))
 
         var outlineCtx = ctx
-        if let armMask = armMask {
-            outlineCtx.clip(to: armMask.silhouettePath, options: .inverse)
+        if let armMaskShape {
+            outlineCtx.clip(to: armMaskShape, options: .inverse)
         }
         outlineCtx.stroke(
             body,
@@ -984,10 +1021,12 @@ enum VoidCatFullBodyArtist {
         _ limb: VoidCatLimb,
         orange: Bool,
         torsoPath: Path,
+        precomputedSampled: VoidCatLimb.SampledLimb? = nil,
+        precomputedShape: Path? = nil,
         in ctx: GraphicsContext
     ) {
-        let sampled = limb.sampled()
-        let shape = sampled.silhouettePath
+        let sampled = precomputedSampled ?? limb.sampled()
+        let shape = precomputedShape ?? sampled.silhouettePath
 
         if !orange {
             ctx.fill(shape, with: .color(.black))
