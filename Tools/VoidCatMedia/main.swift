@@ -22,7 +22,11 @@ MainActor.assumeIsolated {
         app.setActivationPolicy(.prohibited)
         CatPointerTracker.headless = true
         do {
-            try PromoVideoRenderer.run(outputDirPath: outDir, arguments: args)
+            if args.contains("--v104-update") {
+                try UpdateV104PromoRenderer.run(outputDirPath: outDir, arguments: args)
+            } else {
+                try PromoVideoRenderer.run(outputDirPath: outDir, arguments: args)
+            }
             exit(0)
         } catch {
             fputs("Promo video rendering failed: \(error)\n", stderr)
