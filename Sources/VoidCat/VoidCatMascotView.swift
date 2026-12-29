@@ -100,28 +100,36 @@ enum CatPointerTracker {
     static let slotHeight: CGFloat = 180
 
     static var currentPose = VoidCatPose(emerge: 0.24)
+    private static let dragPasteboard = NSPasteboard(name: .drag)
     private static var dragBaseline: Int = NSPasteboard(name: .drag).changeCount
+    private static var lastDragBaselineCheck: CFAbsoluteTime = 0
+    private static var wasLeftMouseDown: Bool = false
     private static var anchorPose: VoidCatPose?
     private(set) static var externalDragActive = false
 
     /// A pressed button alone is not a drag. Require a new system dragging pasteboard session.
     static func refreshDragDetection() {
         guard !headless else { return }
-        let pb = NSPasteboard(name: .drag)
         let leftDown = (NSEvent.pressedMouseButtons & 1) != 0
         guard leftDown else {
-            dragBaseline = pb.changeCount
+            let now = CFAbsoluteTimeGetCurrent()
+            if wasLeftMouseDown || now - lastDragBaselineCheck >= 0.25 {
+                dragBaseline = dragPasteboard.changeCount
+                lastDragBaselineCheck = now
+            }
+            wasLeftMouseDown = false
             anchorPose = nil
             externalDragActive = false
             return
         }
+        wasLeftMouseDown = true
         if anchorPose == nil { anchorPose = currentPose }
         guard !VoidDragCoordinator.isInternalDrag, !isVerticalDragging,
-              pb.changeCount != dragBaseline else {
+              dragPasteboard.changeCount != dragBaseline else {
             externalDragActive = false
             return
         }
-        let types = pb.types ?? []
+        let types = dragPasteboard.types ?? []
         externalDragActive = types.contains { EdgeDropTypes.supported.contains($0) }
     }
 
@@ -282,6 +290,8 @@ final class VoidCatRigController {
     var itemCount: Int = 0
     /// Edge-deduped sleep flag synced into `CatPowerState.shared.isCatDeepSleeping`.
     private var lastDeepSleeping: Bool = false
+    /// Edge-deduped dodge-hint flag avoiding `@Published` KeyPath lookup on every 60fps tick.
+    private var lastDodgeHintVisible: Bool = false
 
     private var emerge = RigSpring(0.36)
     private var pawReach = RigSpring(0.74)
@@ -799,7 +809,8 @@ final class VoidCatRigController {
         }
         emptyDodge.target = isDodgingHover ? 1.0 : 0.0
         let shouldShowDodgeHint = !headless && isDodgingHover && !optionKeyHeld
-        if VoidCatDodgeHintState.shared.visible != shouldShowDodgeHint {
+        if lastDodgeHintVisible != shouldShowDodgeHint {
+            lastDodgeHintVisible = shouldShowDodgeHint
             DispatchQueue.main.async {
                 if VoidCatDodgeHintState.shared.visible != shouldShowDodgeHint {
                     VoidCatDodgeHintState.shared.visible = shouldShowDodgeHint
@@ -1241,7 +1252,7 @@ final class VoidCatRigController {
         // Head tilt: playful on hover/play, crane forward toward cursor, recoil when spitting, rest gently during sleep
         var tilt = 0.0
         if isSleeping {
-            tilt = 7.5 + sin(clock * 1.15) * 1.6
+            tilt = 7.5
         } else {
             if hovered { tilt += -6 * awakeTrackFactor }
             tilt += -4.5 * proximity.value * Self.clamp(toMouseX / 180, -1, 1) * awakeTrackFactor
@@ -1722,7 +1733,7 @@ enum VoidCatArtist {
         draw(pose: pose, in: &vc, size: size)
     }
 
-    static func draw(pose: VoidCatPose, in ctx: inout VoidCatCanvasContext, size: CGSize) {
+    static func draw(pose: VoidCatPose, in ctx: inout VoidCatCanvasContext, size: CGSize, layer: VoidCatDrawLayer = .all) {
         // Unified full-body VoidCat renderer for EVERY state (docked peek, open two-paw reach,
         // continuous screen-edge pull-out, and scruff-lifted pendulum) — zero cross-fade!
         // On SwiftUI Canvas, clip past `x = size.width` (the physical screen bezel in canonical right-edge coords);
@@ -1752,7 +1763,8 @@ enum VoidCatArtist {
                 in: &base,
                 anchor: anchor,
                 alignToScruff: true,
-                bezelFromHead: dragBezelFromHead
+                bezelFromHead: dragBezelFromHead,
+                layer: layer
             )
             return
         }
@@ -1795,8 +1807,104 @@ enum VoidCatArtist {
             in: &base,
             anchor: headAnchor,
             alignToScruff: false,
-            bezelFromHead: bezelFromHead
+            bezelFromHead: bezelFromHead,
+            layer: layer
         )
+    }
+
+    /// Shared base transform & anchor math for `VoidCatVectorLayerView` fast-path tail & sleep layers.
+    static func tailGeometry(pose: VoidCatPose, size: CGSize) -> VoidCatTailGeometry {
+        if size.width > 300 {
+            let anchor = CGPoint(x: pose.carryAnchorX, y: pose.carryAnchorY)
+            var xf = CGAffineTransform.identity
+            if pose.carry < 0.15 {
+                let edgeWeight = CGFloat(1 - pose.carry / 0.15)
+                let breathY = 1 + 0.010 * CGFloat(pose.breath) * edgeWeight
+                xf = xf.translatedBy(x: anchor.x, y: anchor.y)
+                    .rotated(by: CGFloat(pose.dragTilt * 0.65 * Double(edgeWeight) * .pi / 180.0))
+                    .scaledBy(x: 1 + (CGFloat(pose.squashX) - 1) * edgeWeight, y: (1 + (CGFloat(pose.squashY) - 1) * edgeWeight) * breathY)
+                    .translatedBy(x: -anchor.x, y: -anchor.y)
+            }
+            let tp = VoidCatBodySkeleton.buildTailPoints(pose: pose, alignToScruff: true)
+            return VoidCatTailGeometry(
+                baseTransform: xf,
+                bodyOffset: CGPoint(x: anchor.x - tp.origin.x, y: anchor.y - tp.origin.y),
+                root: tp.root,
+                c1: tp.c1,
+                c2: tp.c2,
+                tip: tp.tip
+            )
+        }
+
+        let refW = min(size.width, 158.0)
+        let extraFront = max(0, size.width - refW)
+        let w = refW
+        let h = size.height
+        let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
+        let lean = smoothstep(0.04, 0.96, e)
+        let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let hideShiftX = CGFloat(max(0, min(1, pose.edgeHide))) * 155.0
+            + CGFloat(max(0, min(1, pose.emptyDodge))) * CGFloat(VoidCatInteractionGeometry.emptyDodgeTuckOffset)
+        let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
+        let leanAngle = Double(-lean) * 2.4
+        let breathY = 1 + 0.011 * CGFloat(pose.breath)
+        let xf = CGAffineTransform.identity
+            .translatedBy(x: extraFront + shiftX + hideShiftX, y: 0)
+            .translatedBy(x: pivot.x, y: pivot.y)
+            .rotated(by: CGFloat((pose.dragTilt * 0.70 + leanAngle) * .pi / 180.0))
+            .scaledBy(x: CGFloat(pose.squashX), y: CGFloat(pose.squashY) * breathY)
+            .translatedBy(x: -pivot.x, y: -pivot.y)
+        let headAnchor = CGPoint(
+            x: lerp(w * 0.56, w * 0.42, lean) + CGFloat(pose.headShiftX) * 0.85,
+            y: lerp(h * 0.41, h * 0.37, lean) + CGFloat(pose.headShiftY) * 0.85
+        )
+        var dockedPose = pose
+        dockedPose.carry = 0
+        let tp = VoidCatBodySkeleton.buildTailPoints(pose: dockedPose, alignToScruff: false)
+        return VoidCatTailGeometry(
+            baseTransform: xf,
+            bodyOffset: CGPoint(x: headAnchor.x - tp.origin.x, y: headAnchor.y - tp.origin.y),
+            root: tp.root,
+            c1: tp.c1,
+            c2: tp.c2,
+            tip: tp.tip
+        )
+    }
+
+    static func sleepOrigin(pose: VoidCatPose, size: CGSize) -> CGPoint {
+        let rw = VoidCatBodySkeleton.refW
+        let rh = VoidCatBodySkeleton.refH
+        let rx = rw * 0.245
+        let ry = rh * 0.135
+        if size.width > 300 {
+            let anchor = CGPoint(x: pose.carryAnchorX, y: pose.carryAnchorY)
+            let tp = VoidCatBodySkeleton.buildTailPoints(pose: pose, alignToScruff: true)
+            let headInCanvas = CGPoint(x: anchor.x + tp.headCenter.x - tp.origin.x, y: anchor.y + tp.headCenter.y - tp.origin.y)
+            return CGPoint(x: headInCanvas.x - rx * 0.92, y: headInCanvas.y - ry * 0.88)
+        }
+        let refW = min(size.width, 158.0)
+        let extraFront = max(0, size.width - refW)
+        let w = refW
+        let h = size.height
+        let e = CGFloat(max(0.0, min(1.0, pose.emerge)))
+        let lean = smoothstep(0.04, 0.96, e)
+        let shiftX = lerp(w * 0.28, w * 0.02, lean)
+        let hideShiftX = CGFloat(max(0, min(1, pose.edgeHide))) * 155.0
+            + CGFloat(max(0, min(1, pose.emptyDodge))) * CGFloat(VoidCatInteractionGeometry.emptyDodgeTuckOffset)
+        let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
+        let leanAngle = Double(-lean) * 2.4
+        let breathY = 1 + 0.011 * CGFloat(pose.breath)
+        let xf = CGAffineTransform.identity
+            .translatedBy(x: extraFront + shiftX + hideShiftX, y: 0)
+            .translatedBy(x: pivot.x, y: pivot.y)
+            .rotated(by: CGFloat((pose.dragTilt * 0.70 + leanAngle) * .pi / 180.0))
+            .scaledBy(x: CGFloat(pose.squashX), y: CGFloat(pose.squashY) * breathY)
+            .translatedBy(x: -pivot.x, y: -pivot.y)
+        let headAnchor = CGPoint(
+            x: lerp(w * 0.56, w * 0.42, lean) + CGFloat(pose.headShiftX) * 0.85,
+            y: lerp(h * 0.41, h * 0.37, lean) + CGFloat(pose.headShiftY) * 0.85
+        )
+        return CGPoint(x: headAnchor.x - rx * 0.92, y: headAnchor.y - ry * 0.88).applying(xf)
     }
 
     /// Canonical docked head & scruff positions inside the 196×180 slot (used for zero-jump drag handoff).
@@ -2048,9 +2156,9 @@ enum VoidCatArtist {
                         spiral.addLine(to: pt)
                     }
                 }
-                spiralCtx.stroke(
+                spiralCtx.withOpacity(0.95 * dizzyAlpha).stroke(
                     spiral,
-                    with: .color((orange ? OrangeTabby.ink : Color.black).opacity(0.95 * dizzyAlpha)),
+                    with: .color(orange ? OrangeTabby.ink : Color.black),
                     style: StrokeStyle(lineWidth: 1.70, lineCap: .round, lineJoin: .round)
                 )
 
@@ -2060,11 +2168,12 @@ enum VoidCatArtist {
             }
 
             // Soft rosy dizzy cheek blush (adds adorable warmth on Classic Black; subtly boosts Orange Tabby).
-            let blushColor = Color(red: 0.99, green: 0.52, blue: 0.63).opacity((orange ? 0.34 : 0.62) * dizzyAlpha)
+            let blushColor = Color(red: 0.99, green: 0.52, blue: 0.63)
+            let blushCtx = ctx.withOpacity((orange ? 0.34 : 0.62) * dizzyAlpha)
             let blushY = cy + h * 0.052
             for bx in [cx - w * 0.172, cx + w * 0.145] {
                 let blushRect = CGRect(x: bx - 5.2, y: blushY - 2.6, width: 10.4, height: 5.2)
-                ctx.fill(Path(ellipseIn: blushRect), with: .color(blushColor))
+                blushCtx.fill(Path(ellipseIn: blushRect), with: .color(blushColor))
             }
             return
         }
@@ -2072,6 +2181,8 @@ enum VoidCatArtist {
         // Peaceful closed sleeping eyelids (gentle downward-curving ◡ ◡ arcs, distinct from happy ^ ^ purr!)
         if pose.sleep > 0.35 {
             let sleepAlpha = Double(smoothstep(0.35, 0.72, CGFloat(pose.sleep)))
+            let lidCtx = ctx.withOpacity(0.95 * sleepAlpha)
+            let lashCtx = ctx.withOpacity(0.75 * sleepAlpha)
             for (idx, c) in centers.enumerated() {
                 var arc = Path()
                 arc.move(to: CGPoint(x: c.x - w * 0.060, y: c.y - h * 0.004))
@@ -2079,9 +2190,9 @@ enum VoidCatArtist {
                     to: CGPoint(x: c.x + w * 0.060, y: c.y - h * 0.004),
                     control: CGPoint(x: c.x, y: c.y + h * 0.036)
                 )
-                ctx.stroke(
+                lidCtx.stroke(
                     arc,
-                    with: .color(eyeInk.opacity(0.95 * sleepAlpha)),
+                    with: .color(eyeInk),
                     style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
                 )
                 // Tiny soft outer sleep-lash tick for extra cozy readability
@@ -2089,9 +2200,9 @@ enum VoidCatArtist {
                 var lash = Path()
                 lash.move(to: CGPoint(x: c.x + outerSign * w * 0.056, y: c.y + h * 0.002))
                 lash.addLine(to: CGPoint(x: c.x + outerSign * w * 0.072, y: c.y + h * 0.014))
-                ctx.stroke(
+                lashCtx.stroke(
                     lash,
-                    with: .color(eyeInk.opacity(0.75 * sleepAlpha)),
+                    with: .color(eyeInk),
                     style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
                 )
             }
@@ -2149,9 +2260,9 @@ enum VoidCatArtist {
             if wide > 0.55 {
                 let hlR = pW * 0.19
                 let hlAlpha = Double(smoothstep(0.55, 0.90, wide)) * 0.92
-                eyeCtx.fill(
+                eyeCtx.withOpacity(hlAlpha).fill(
                     Path(ellipseIn: CGRect(x: px - pW * 0.24 - hlR, y: py - pH * 0.24 - hlR, width: hlR * 2, height: hlR * 2)),
-                    with: .color(.white.opacity(hlAlpha))
+                    with: .color(.white)
                 )
             }
 
@@ -2339,14 +2450,14 @@ enum VoidCatArtist {
                 let pt = CGPoint(x: cos(theta) * orbitRX, y: sin(theta) * orbitRY)
                 if s == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
             }
-            orbitCtx.stroke(
+            orbitCtx.withOpacity(0.86 * alpha).stroke(
                 arc,
-                with: .color(rimColor.opacity(0.86 * alpha)),
+                with: .color(rimColor),
                 style: StrokeStyle(lineWidth: 2.8, lineCap: .round)
             )
-            orbitCtx.stroke(
+            orbitCtx.withOpacity(0.95 * alpha).stroke(
                 arc,
-                with: .color(goldFill.opacity(0.95 * alpha)),
+                with: .color(goldFill),
                 style: StrokeStyle(lineWidth: 1.35, lineCap: .round)
             )
         }
@@ -2387,14 +2498,14 @@ enum VoidCatArtist {
                 )
                 : sparkleStar(center: pt, radius: r)
 
-            orbitCtx.stroke(
+            orbitCtx.withOpacity(0.95 * depthAlpha).stroke(
                 shape,
-                with: .color(rimColor.opacity(0.95 * depthAlpha)),
+                with: .color(rimColor),
                 style: StrokeStyle(lineWidth: st.isFivePoint ? 2.1 : 1.7, lineJoin: .round)
             )
-            orbitCtx.fill(
+            orbitCtx.withOpacity(0.98 * depthAlpha).fill(
                 shape,
-                with: .color((st.useGold ? goldFill : brightFill).opacity(0.98 * depthAlpha))
+                with: .color(st.useGold ? goldFill : brightFill)
             )
         }
     }
@@ -2455,14 +2566,14 @@ enum VoidCatArtist {
             zPath.addLine(to: CGPoint(x: halfW, y: halfH))
 
             let strokeW = lerp(1.35, 2.05, p)
-            zCtx.stroke(
+            zCtx.withOpacity(0.92 * fade).stroke(
                 zPath,
-                with: .color(outerColor.opacity(0.92 * fade)),
+                with: .color(outerColor),
                 style: StrokeStyle(lineWidth: strokeW + 2.1, lineCap: .round, lineJoin: .round)
             )
-            zCtx.stroke(
+            zCtx.withOpacity(0.98 * fade).stroke(
                 zPath,
-                with: .color(innerColor.opacity(0.98 * fade)),
+                with: .color(innerColor),
                 style: StrokeStyle(lineWidth: strokeW, lineCap: .round, lineJoin: .round)
             )
         }
@@ -2497,17 +2608,15 @@ enum VoidCatArtist {
                 (-w * 0.26, h * 0.06, 3.6),
                 (-w * 0.14, h * 0.14, 3.0),
             ]
-            let rimColor = orange
-                ? OrangeTabby.ink.opacity(0.85 * fade)
-                : Color(red: 0.42, green: 0.24, blue: 0.88).opacity(0.95 * fade)
-            let fillColor = orange
-                ? OrangeTabby.cream.opacity(0.96 * fade)
-                : Color(red: 0.97, green: 0.94, blue: 1.0).opacity(0.98 * fade)
+            let rimColor = orange ? OrangeTabby.ink : Color(red: 0.42, green: 0.24, blue: 0.88)
+            let fillColor = orange ? OrangeTabby.cream : Color(red: 0.97, green: 0.94, blue: 1.0)
+            let rimCtx = bodyCtx.withOpacity((orange ? 0.85 : 0.95) * fade)
+            let fillCtx = bodyCtx.withOpacity((orange ? 0.96 : 0.98) * fade)
             for s in stars {
                 let pt = CGPoint(x: origin.x + s.dx * spread, y: origin.y + s.dy * spread)
                 let star = sparkleStar(center: pt, radius: s.r * (0.65 + 0.45 * sin(gulpT * .pi)))
-                bodyCtx.stroke(star, with: .color(rimColor), style: StrokeStyle(lineWidth: 2.0, lineJoin: .round))
-                bodyCtx.fill(star, with: .color(fillColor))
+                rimCtx.stroke(star, with: .color(rimColor), style: StrokeStyle(lineWidth: 2.0, lineJoin: .round))
+                fillCtx.fill(star, with: .color(fillColor))
             }
         }
 
@@ -2533,9 +2642,9 @@ enum VoidCatArtist {
                     wave.addLine(to: CGPoint(x: x, y: y))
                 }
             }
-            headCtx.stroke(
+            headCtx.withOpacity(0.92 * alpha).stroke(
                 wave,
-                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.92 * alpha)),
+                with: .color(orange ? OrangeTabby.ink : .white),
                 style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -2558,9 +2667,9 @@ enum VoidCatArtist {
                 to: CGPoint(x: mx + w * 0.044, y: my + h * 0.004),
                 control: CGPoint(x: mx + w * 0.022, y: my - h * 0.012)
             )
-            headCtx.stroke(
+            headCtx.withOpacity(0.90 * alpha).stroke(
                 grit,
-                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.90 * alpha)),
+                with: .color(orange ? OrangeTabby.ink : .white),
                 style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -2593,9 +2702,9 @@ enum VoidCatArtist {
                 to: CGPoint(x: mx + halfW, y: my - cornerLift),
                 control: CGPoint(x: mx + halfW * 0.50, y: my + dipY)
             )
-            headCtx.stroke(
+            headCtx.withOpacity(0.88 * alpha).stroke(
                 smile,
-                with: .color((orange ? OrangeTabby.ink : .white).opacity(0.88 * alpha)),
+                with: .color(orange ? OrangeTabby.ink : .white),
                 style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
             )
             if m <= 0.10 { return }
@@ -2624,11 +2733,12 @@ enum VoidCatArtist {
 
         // Brighter berry-rose cavity on pitch-black fur so the open mouth reads clearly even at a glance.
         let cavityColor = orange
-            ? Color(red: 0.48, green: 0.19, blue: 0.25).opacity(mouthAlpha)
-            : Color(red: 0.62, green: 0.21, blue: 0.34).opacity(mouthAlpha)
-        headCtx.fill(mouthPath, with: .color(cavityColor))
+            ? Color(red: 0.48, green: 0.19, blue: 0.25)
+            : Color(red: 0.62, green: 0.21, blue: 0.34)
+        let mouthCtx = headCtx.withOpacity(mouthAlpha)
+        mouthCtx.fill(mouthPath, with: .color(cavityColor))
 
-        var inner = headCtx
+        var inner = mouthCtx
         inner.clip(to: mouthPath)
         let tongueRect = CGRect(
             x: mouthCenter.x - rx * 0.85,
@@ -2637,17 +2747,17 @@ enum VoidCatArtist {
             height: ry * 1.30
         )
         let tongueColor = orange
-            ? Color(red: 0.95, green: 0.58, blue: 0.65).opacity(mouthAlpha)
-            : Color(red: 1.00, green: 0.64, blue: 0.74).opacity(mouthAlpha)
+            ? Color(red: 0.95, green: 0.58, blue: 0.65)
+            : Color(red: 1.00, green: 0.64, blue: 0.74)
         inner.fill(Path(ellipseIn: tongueRect), with: .color(tongueColor))
 
         if orange {
-            headCtx.stroke(mouthPath, with: .color(OrangeTabby.ink.opacity(mouthAlpha)), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
+            mouthCtx.stroke(mouthPath, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.4, lineJoin: .round))
         } else {
             // Subtle starlight-lavender lip rim lifts the open mouth crisply off the pitch-black head.
-            headCtx.stroke(
+            mouthCtx.withOpacity(0.76).stroke(
                 mouthPath,
-                with: .color(Color(red: 0.95, green: 0.92, blue: 1.0).opacity(0.76 * mouthAlpha)),
+                with: .color(Color(red: 0.95, green: 0.92, blue: 1.0)),
                 style: StrokeStyle(lineWidth: 1.2, lineJoin: .round)
             )
         }
@@ -2669,8 +2779,8 @@ enum VoidCatArtist {
                     let by = mouthCenter.y + h * 0.02 + s.dy * (0.30 + 0.95 * t)
                     let r = s.r * (0.65 + 0.45 * sin(t * .pi))
                     let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
-                    bodyCtx.fill(bubble, with: .color(OrangeTabby.cream.opacity(0.90 * fade)))
-                    bodyCtx.stroke(bubble, with: .color(OrangeTabby.ink.opacity(0.84 * fade)), style: StrokeStyle(lineWidth: 1.25))
+                    bodyCtx.withOpacity(0.90 * fade).fill(bubble, with: .color(OrangeTabby.cream))
+                    bodyCtx.withOpacity(0.84 * fade).stroke(bubble, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.25))
                 }
             } else {
                 // Classic Black VoidCat: high-contrast iridescent void-soap bubbles + puff ticks + sparkles
@@ -2689,8 +2799,8 @@ enum VoidCatArtist {
                         var tick = Path()
                         tick.move(to: CGPoint(x: mouthCenter.x - cos(angle) * d0, y: mouthCenter.y - sin(angle) * d0))
                         tick.addLine(to: CGPoint(x: mouthCenter.x - cos(angle) * d1, y: mouthCenter.y - sin(angle) * d1))
-                        bodyCtx.stroke(tick, with: .color(voidViolet.opacity(0.90 * puffFade)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                        bodyCtx.stroke(tick, with: .color(Color.white.opacity(0.95 * puffFade)), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+                        bodyCtx.withOpacity(0.90 * puffFade).stroke(tick, with: .color(voidViolet), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        bodyCtx.withOpacity(0.95 * puffFade).stroke(tick, with: .color(Color.white), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
                     }
                 }
 
@@ -2708,14 +2818,14 @@ enum VoidCatArtist {
                     let by = mouthCenter.y + h * 0.01 + s.dy * (0.28 + 0.96 * t)
                     let r = s.r * (0.68 + 0.42 * sin(t * .pi))
                     let bubble = Path(ellipseIn: CGRect(x: bx - r, y: by - r, width: r * 2, height: r * 2))
-                    bodyCtx.fill(bubble, with: .color((s.mint ? voidMint : voidFill).opacity(0.58 * fade)))
-                    bodyCtx.stroke(bubble, with: .color(voidViolet.opacity(0.95 * fade)), style: StrokeStyle(lineWidth: 2.0))
+                    bodyCtx.withOpacity(0.58 * fade).fill(bubble, with: .color(s.mint ? voidMint : voidFill))
+                    bodyCtx.withOpacity(0.95 * fade).stroke(bubble, with: .color(voidViolet), style: StrokeStyle(lineWidth: 2.0))
                     let innerRim = Path(ellipseIn: CGRect(x: bx - r + 1.0, y: by - r + 1.0, width: max(1, (r - 1.0) * 2), height: max(1, (r - 1.0) * 2)))
-                    bodyCtx.stroke(innerRim, with: .color(Color.white.opacity(0.88 * fade)), style: StrokeStyle(lineWidth: 0.95))
+                    bodyCtx.withOpacity(0.88 * fade).stroke(innerRim, with: .color(Color.white), style: StrokeStyle(lineWidth: 0.95))
                     // Glossy cartoon specular highlight dot
                     let glintR = max(1.1, r * 0.25)
                     let glint = Path(ellipseIn: CGRect(x: bx - r * 0.42 - glintR, y: by - r * 0.40 - glintR, width: glintR * 2, height: glintR * 2))
-                    bodyCtx.fill(glint, with: .color(Color.white.opacity(0.96 * fade)))
+                    bodyCtx.withOpacity(0.96 * fade).fill(glint, with: .color(Color.white))
                 }
 
                 // 2 drifting void-star sparkles accompanying the bubbles
@@ -2725,8 +2835,8 @@ enum VoidCatArtist {
                     let sx = mouthCenter.x - w * 0.10 + dx * (0.45 + 0.75 * t)
                     let sy = mouthCenter.y + dy * (0.35 + 0.85 * t)
                     let star = sparkleStar(center: CGPoint(x: sx, y: sy), radius: r * (0.65 + 0.45 * sin(t * .pi)))
-                    bodyCtx.stroke(star, with: .color(voidViolet.opacity(0.92 * fade)), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                    bodyCtx.fill(star, with: .color(Color(red: 1.0, green: 0.97, blue: 0.84).opacity(0.96 * fade)))
+                    bodyCtx.withOpacity(0.92 * fade).stroke(star, with: .color(voidViolet), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                    bodyCtx.withOpacity(0.96 * fade).fill(star, with: .color(Color(red: 1.0, green: 0.97, blue: 0.84)))
                 }
             }
         }
@@ -2752,8 +2862,8 @@ enum VoidCatArtist {
                 let center = CGPoint(x: intakePt.x - dist, y: intakePt.y)
                 let ring = Path(ellipseIn: CGRect(x: center.x - ringRX, y: center.y - ringRY, width: ringRX * 2, height: ringRY * 2))
                 let ringAlpha = Double(sin(p * .pi)) * Double(windIntensity)
-                headCtx.stroke(ring, with: .color(voidViolet.opacity(0.80 * ringAlpha)), style: StrokeStyle(lineWidth: 2.3))
-                headCtx.stroke(ring, with: .color(starlight.opacity(0.88 * ringAlpha)), style: StrokeStyle(lineWidth: 1.0))
+                headCtx.withOpacity(0.80 * ringAlpha).stroke(ring, with: .color(voidViolet), style: StrokeStyle(lineWidth: 2.3))
+                headCtx.withOpacity(0.88 * ringAlpha).stroke(ring, with: .color(starlight), style: StrokeStyle(lineWidth: 1.0))
             }
         }
 
@@ -2793,18 +2903,14 @@ enum VoidCatArtist {
 
             let alpha = Double(sin(phase * .pi)) * Double(windIntensity)
             let strokeW = lerp(orange ? 1.2 : 1.5, orange ? 2.0 : 2.5, 1 - eased)
-            let outerColor = orange
-                ? OrangeTabby.ink.opacity(alpha * 0.78)
-                : voidViolet.opacity(alpha * 0.94)
-            let innerColor = orange
-                ? OrangeTabby.cream.opacity(alpha * 0.96)
-                : starlight.opacity(alpha * 0.98)
-            headCtx.stroke(
+            let outerColor = orange ? OrangeTabby.ink : voidViolet
+            let innerColor = orange ? OrangeTabby.cream : starlight
+            headCtx.withOpacity(alpha * (orange ? 0.78 : 0.94)).stroke(
                 wind,
                 with: .color(outerColor),
                 style: StrokeStyle(lineWidth: strokeW + (orange ? 1.3 : 1.8), lineCap: .round)
             )
-            headCtx.stroke(
+            headCtx.withOpacity(alpha * (orange ? 0.96 : 0.98)).stroke(
                 wind,
                 with: .color(innerColor),
                 style: StrokeStyle(lineWidth: strokeW, lineCap: .round)
@@ -2826,17 +2932,17 @@ enum VoidCatArtist {
             if !orange && i % 2 == 0 {
                 let sr = lerp(4.4, 1.8, eased) * windIntensity
                 let star = sparkleStar(center: pt, radius: sr)
-                headCtx.stroke(star, with: .color(voidViolet.opacity(alpha * 0.94)), style: StrokeStyle(lineWidth: 1.7, lineJoin: .round))
-                headCtx.fill(star, with: .color((i % 4 == 0 ? warmStar : starlight).opacity(alpha * 0.98)))
+                headCtx.withOpacity(alpha * 0.94).stroke(star, with: .color(voidViolet), style: StrokeStyle(lineWidth: 1.7, lineJoin: .round))
+                headCtx.withOpacity(alpha * 0.98).fill(star, with: .color(i % 4 == 0 ? warmStar : starlight))
             } else {
                 let r = lerp(orange ? 2.1 : 2.6, 0.9, eased) * windIntensity
-                let outer = orange ? OrangeTabby.ink.opacity(alpha * 0.72) : voidViolet.opacity(alpha * 0.94)
-                let inner = orange ? OrangeTabby.cream.opacity(alpha * 0.96) : starlight.opacity(alpha * 0.98)
-                headCtx.fill(
+                let outer = orange ? OrangeTabby.ink : voidViolet
+                let inner = orange ? OrangeTabby.cream : starlight
+                headCtx.withOpacity(alpha * (orange ? 0.72 : 0.94)).fill(
                     Path(ellipseIn: CGRect(x: pt.x - r - 0.8, y: pt.y - r - 0.8, width: (r + 0.8) * 2, height: (r + 0.8) * 2)),
                     with: .color(outer)
                 )
-                headCtx.fill(
+                headCtx.withOpacity(alpha * (orange ? 0.96 : 0.98)).fill(
                     Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2)),
                     with: .color(inner)
                 )
