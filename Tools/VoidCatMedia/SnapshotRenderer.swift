@@ -183,6 +183,7 @@ enum SnapshotRenderer {
         try renderSettings(language: .ar, to: outputDir.appendingPathComponent("10_settings_ar.png"))
         try renderWelcome(language: .zhHans, to: outputDir.appendingPathComponent("17_welcome_zh.png"))
         try renderWelcome(language: .en, to: outputDir.appendingPathComponent("18_welcome_en.png"))
+        try renderEmptyDodgeSheet(to: outputDir.appendingPathComponent("19_empty_dodge_sheet.png"))
     }
 
     private static func renderBellyAndBurpStrip(to url: URL) throws {
@@ -553,7 +554,7 @@ enum SnapshotRenderer {
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: LaunchAtLoginModel()))
         hosting.sizingOptions = []
         let window = NSWindow(
-            contentRect: NSRect(x: -4000, y: -4000, width: 540, height: 690),
+            contentRect: NSRect(x: -4000, y: -4000, width: 540, height: 745),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -585,6 +586,95 @@ enum SnapshotRenderer {
         let view = WelcomeView(store: store, onGetStarted: {})
             .environment(\.colorScheme, .dark)
         try writeView(view, to: url)
+    }
+
+    private static func renderEmptyDodgeSheet(to url: URL) throws {
+        let rows: [(String, VoidCatStyle, VoidEdgeSide)] = [
+            ("Black · Right", .classicBlack, .right),
+            ("Orange · Right", .orangeTabby, .right),
+            ("Black · Left", .classicBlack, .left),
+            ("Orange · Left", .orangeTabby, .left),
+        ]
+        let states: [(String, VoidCatPose)] = [
+            ("Before (0.36 + paw)", VoidCatPose(emerge: 0.36, pawReach: 0.74, eyeWide: 0.62, earPerk: 0.05, pupilX: -0.35)),
+            ("New Rest (0.22)", VoidCatPose(emerge: VoidCatInteractionGeometry.emptyRestingEmerge, pawReach: 0.0, eyeWide: 0.62, earPerk: 0.0, pupilX: -0.28)),
+            ("Hover Dodge (24%)", VoidCatPose(emerge: VoidCatInteractionGeometry.emptyRestingEmerge, pawReach: 0.0, eyeWide: 0.48, earPerk: -0.14, pupilX: -0.15, emptyDodge: 1.0)),
+            ("Drag Awake (0.62)", VoidCatPose(emerge: 0.62, pawReach: 0.0, eyeWide: 1.0, earPerk: 0.30, mouthOpen: 1.0, pupilX: -1.0, suctionPhase: 0.3)),
+        ]
+        let sheet = VStack(alignment: .leading, spacing: 12) {
+            Text("Empty-Pocket Auto-Dodge Comparison (Light + Dark + Simulated Scrollbar & Button)")
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                .foregroundColor(Color(white: 0.16))
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 12) {
+                    Text(row.0)
+                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(Color(white: 0.22))
+                        .frame(width: 96, alignment: .leading)
+                    ForEach(Array(states.enumerated()), id: \.offset) { _, st in
+                        var p = st.1
+                        p.catStyle = row.1
+                        let isLeft = row.2 == .left
+                        let isOrange = row.1 == .orangeTabby
+                        let alpha = max(
+                            VoidCatInteractionGeometry.emptyDodgeOpacity,
+                            1.0 - (1.0 - VoidCatInteractionGeometry.emptyDodgeOpacity) * p.emptyDodge
+                        )
+                        return VStack(spacing: 4) {
+                            Text(st.0)
+                                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                .foregroundColor(Color(white: 0.25))
+                            ZStack(alignment: isLeft ? .leading : .trailing) {
+                                VStack(spacing: 0) {
+                                    Color(red: 0.93, green: 0.94, blue: 0.96)
+                                    Color(red: 0.11, green: 0.12, blue: 0.15)
+                                }
+                                // Simulated edge UI (scrollbar + text lines + close button) to verify visibility & pass-through clarity.
+                                VStack(alignment: isLeft ? .leading : .trailing, spacing: 12) {
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(Color.blue.opacity(0.65))
+                                        .frame(width: 44, height: 14)
+                                        .padding(isLeft ? .leading : .trailing, 18)
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(Color.orange.opacity(0.75))
+                                        .frame(width: 30, height: 14)
+                                        .padding(isLeft ? .leading : .trailing, 22)
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(Color.green.opacity(0.70))
+                                        .frame(width: 52, height: 14)
+                                        .padding(isLeft ? .leading : .trailing, 18)
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLeft ? .leading : .trailing)
+
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color.gray.opacity(0.65))
+                                    .frame(width: 6, height: 68)
+                                    .padding(isLeft ? .leading : .trailing, 4)
+
+                                Canvas { ctx, size in
+                                    VoidCatArtist.draw(pose: p, in: &ctx, size: size)
+                                }
+                                .scaleEffect(x: isLeft ? -1 : 1, y: 1)
+                                .shadow(color: isOrange ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.48), radius: 1.0)
+                                .shadow(color: Color.black.opacity(0.18), radius: 3.2, y: 1.8)
+                                .opacity(alpha)
+                                .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
+
+                                Rectangle()
+                                    .fill(Color.red.opacity(0.5))
+                                    .frame(width: 2)
+                            }
+                            .frame(width: CatPointerTracker.slotWidth + 6, height: CatPointerTracker.slotHeight)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.black.opacity(0.14), lineWidth: 1))
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(red: 0.96, green: 0.96, blue: 0.98))
+        try writeView(sheet, to: url)
     }
 
     /// A small colourful sample "screenshot" so the image miniature shows real pixels.

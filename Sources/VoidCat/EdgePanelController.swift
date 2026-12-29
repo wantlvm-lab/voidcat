@@ -470,6 +470,7 @@ final class EdgePanelController {
     private var pointerTimer: Timer?
     private var pointerTimerHz: Double = 0
     private var lastPointerLocation: NSPoint = .zero
+    private var lastOptionKeyHeld: Bool = false
     private let pressMonitor = GlobalEventMonitorBox()
     private var capturedMousePress = false
     /// Whether the panel currently has the expanded frame (may lag behind isShelfOpen while closing).
@@ -696,6 +697,23 @@ final class EdgePanelController {
             CatPointerTracker.acceptsDrop(point, panelSize: size) {
             return true
         }
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        if VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: store.settings.autoDodgeWhenEmpty,
+            itemCount: store.items.count,
+            shelfOpen: store.isShelfOpen,
+            externalDragActive: CatPointerTracker.externalDragActive || store.isDragTargeted,
+            optionKeyHeld: optionHeld,
+            carryActive: CatPointerTracker.carryActive || store.isCarried,
+            isVerticalDragging: CatPointerTracker.isVerticalDragging,
+            isFreeFalling: CatPointerTracker.isFreeFalling,
+            holdEdgeHidden: CatPointerTracker.holdEdgeHidden,
+            isInternalDrag: VoidDragCoordinator.isInternalDrag,
+            capturedMousePress: capturedMousePress,
+            isTransientActionActive: store.isSwallowingPulse || CatPointerTracker.isTransientRigAction
+        ) {
+            return false
+        }
         let geo = CatPointerTracker.geometry(panelSize: size)
         let pose = CatPointerTracker.currentPose
         if geo.containsCat(point, pawReach: pose.pawReach, pawAimY: pose.pawAimY, pawSwatArc: pose.pawSwatArc) {
@@ -724,14 +742,16 @@ final class EdgePanelController {
     private func updatePointerPassthrough() {
         let mouse = NSEvent.mouseLocation
         let buttons = NSEvent.pressedMouseButtons
-        if pointerTimerHz < 60.0 && (mouse != lastPointerLocation || buttons != 0) {
-            // Wake pointer polling straight back to 60Hz the moment the user touches the mouse.
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        if pointerTimerHz < 60.0 && (mouse != lastPointerLocation || buttons != 0 || optionHeld != lastOptionKeyHeld) {
+            // Wake pointer polling straight back to 60Hz the moment the user touches the mouse or holds ⌥.
             if CatPowerState.shared.isCatDeepSleeping {
                 CatPowerState.shared.isCatDeepSleeping = false
             }
             syncPointerTimer()
         }
         lastPointerLocation = mouse
+        lastOptionKeyHeld = optionHeld
 
         CatPointerTracker.refreshDragDetection()
         if buttons == 0 { capturedMousePress = false }

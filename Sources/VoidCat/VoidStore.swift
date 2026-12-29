@@ -32,6 +32,7 @@ final class VoidStore: ObservableObject {
         self.persistence = persistence
         self.settings = persistence.loadSettings()
         CatPointerTracker.soundEnabled = self.settings.soundEnabled
+        CatPointerTracker.autoDodgeWhenEmpty = self.settings.autoDodgeWhenEmpty
         var loaded = persistence.loadItems()
         var itemsUpdated = false
         for idx in loaded.indices {
@@ -182,6 +183,7 @@ final class VoidStore: ObservableObject {
 
     private func persistSettings() {
         CatPointerTracker.soundEnabled = settings.soundEnabled
+        CatPointerTracker.autoDodgeWhenEmpty = settings.autoDodgeWhenEmpty
         try? persistence.saveSettings(settings)
         onSettingsChanged?(settings)
     }
@@ -248,6 +250,12 @@ final class VoidStore: ObservableObject {
     func setAutoCollapse(_ enabled: Bool) {
         guard settings.autoCollapse != enabled else { return }
         settings.autoCollapse = enabled
+        persistSettings()
+    }
+
+    func setAutoDodgeWhenEmpty(_ enabled: Bool) {
+        guard settings.autoDodgeWhenEmpty != enabled else { return }
+        settings.autoDodgeWhenEmpty = enabled
         persistSettings()
     }
 

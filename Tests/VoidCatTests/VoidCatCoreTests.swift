@@ -87,6 +87,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(settings.autoCollapse, true)
         XCTAssertEqual(settings.language, .system)
         XCTAssertEqual(settings.hasCompletedOnboarding, false)
+        XCTAssertEqual(settings.autoDodgeWhenEmpty, true)
     }
 
     func testVoidSettingsLegacyJSONFallsBackToDefaults() throws {
@@ -99,6 +100,7 @@ final class VoidCatCoreTests: XCTestCase {
         XCTAssertEqual(decoded.autoCollapse, true)
         XCTAssertEqual(decoded.language, .system)
         XCTAssertEqual(decoded.hasCompletedOnboarding, true)
+        XCTAssertEqual(decoded.autoDodgeWhenEmpty, true)
 
         let unknown = Data(#"{"language":"xx-future"}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(VoidSettings.self, from: unknown).language, .system)
@@ -502,5 +504,100 @@ final class VoidCatCoreTests: XCTestCase {
         let legacyDecoded = try JSONDecoder().decode(VoidSettings.self, from: legacyJSON)
         XCTAssertEqual(legacyDecoded.edgeSide, .right)
         XCTAssertNil(legacyDecoded.preferredDisplayID)
+    }
+
+    func testEmptyDodgeClickThroughRulesAndSettingsRoundTrip() throws {
+        var settings = VoidSettings()
+        XCTAssertTrue(settings.autoDodgeWhenEmpty)
+        settings.autoDodgeWhenEmpty = false
+        let encoded = try JSONEncoder().encode(settings)
+        let decoded = try JSONDecoder().decode(VoidSettings.self, from: encoded)
+        XCTAssertFalse(decoded.autoDodgeWhenEmpty)
+
+        // Default empty idle cat passes ordinary clicks through
+        XCTAssertTrue(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true,
+            itemCount: 0,
+            shelfOpen: false,
+            externalDragActive: false,
+            optionKeyHeld: false,
+            carryActive: false,
+            isVerticalDragging: false,
+            isFreeFalling: false,
+            holdEdgeHidden: false,
+            isInternalDrag: false,
+            capturedMousePress: false,
+            isTransientActionActive: false
+        ))
+
+        // Disabled toggle, non-empty shelf, open shelf, external drag, ⌥ Option, or active gestures capture normally
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: false, itemCount: 0, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 1, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: true, externalDragActive: false,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: false, externalDragActive: true,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: true, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: false, carryActive: true, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: true, isTransientActionActive: false
+        ))
+        XCTAssertFalse(VoidShelfLogic.shouldAllowEmptyClickThrough(
+            autoDodgeWhenEmpty: true, itemCount: 0, shelfOpen: false, externalDragActive: false,
+            optionKeyHeld: false, carryActive: false, isVerticalDragging: false, isFreeFalling: false,
+            holdEdgeHidden: false, isInternalDrag: false, capturedMousePress: false, isTransientActionActive: true
+        ))
+    }
+
+    func testEmptyDodgeZoneMirrorSymmetryAndInvariance() {
+        let size = CGSize(width: 200, height: 228)
+        let leftDodging = VoidCatInteractionGeometry(panelSize: size, edgeSide: .left, emerge: 0.9)
+        let leftRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .left, emerge: VoidCatInteractionGeometry.emptyRestingEmerge)
+        let rightRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .right, emerge: VoidCatInteractionGeometry.emptyRestingEmerge)
+
+        let headPanel = leftRest.panelPoint(leftRest.head)
+        XCTAssertTrue(leftRest.containsEmptyDodgeZone(headPanel))
+        XCTAssertTrue(leftDodging.containsEmptyDodgeZone(headPanel))
+        XCTAssertTrue(rightRest.containsEmptyDodgeZone(rightRest.panelPoint(rightRest.head)))
+        XCTAssertFalse(leftRest.containsEmptyDodgeZone(CGPoint(x: size.width - 10, y: 10)))
+        XCTAssertFalse(rightRest.containsEmptyDodgeZone(CGPoint(x: 10, y: 10)))
+
+        // Drop zone stays accessible from the resting empty head even before expanding
+        XCTAssertTrue(leftRest.containsDrop(leftRest.panelPoint(leftRest.mouth)))
+        XCTAssertTrue(rightRest.containsDrop(rightRest.panelPoint(rightRest.mouth)))
+
+        for x in stride(from: 0.0, through: Double(size.width), by: 10) {
+            for y in stride(from: 0.0, through: Double(size.height), by: 12) {
+                let p = CGPoint(x: x, y: y)
+                XCTAssertEqual(
+                    leftRest.containsEmptyDodgeZone(leftRest.panelPoint(p)),
+                    rightRest.containsEmptyDodgeZone(rightRest.panelPoint(p))
+                )
+            }
+        }
     }
 }

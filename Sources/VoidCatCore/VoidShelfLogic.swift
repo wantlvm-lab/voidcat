@@ -98,6 +98,31 @@ public enum VoidShelfLogic {
         panelHidden || systemSleeping || displaySleeping || sessionLocked
     }
 
+    /// True when an empty cat should stay click-through to ordinary desktop clicks and hovers.
+    /// External drags are handled before this check; holding ⌥ Option temporarily restores normal interaction.
+    public static func shouldAllowEmptyClickThrough(
+        autoDodgeWhenEmpty: Bool,
+        itemCount: Int,
+        shelfOpen: Bool,
+        externalDragActive: Bool,
+        optionKeyHeld: Bool,
+        carryActive: Bool,
+        isVerticalDragging: Bool,
+        isFreeFalling: Bool,
+        holdEdgeHidden: Bool,
+        isInternalDrag: Bool,
+        capturedMousePress: Bool,
+        isTransientActionActive: Bool
+    ) -> Bool {
+        guard autoDodgeWhenEmpty, itemCount == 0, !shelfOpen else { return false }
+        if externalDragActive || optionKeyHeld || carryActive || isVerticalDragging
+            || isFreeFalling || holdEdgeHidden || isInternalDrag || capturedMousePress
+            || isTransientActionActive {
+            return false
+        }
+        return true
+    }
+
     /// Returns true only when a dropped local GIF lives in an ephemeral temporary/cache/app-container
     /// folder or lacks a `.gif` extension and therefore must be copied into managed `Storage/`.
     /// Ordinary local `.gif` files (Desktop, Downloads, Documents, etc.) are referenced by their

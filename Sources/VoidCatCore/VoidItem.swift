@@ -166,6 +166,9 @@ public struct VoidSettings: Codable, Sendable, Equatable {
     /// True once the one-time first-launch welcome sheet has been dismissed (defaults to `false` on fresh install,
     /// while legacy `settings.json` files decode as `true` so existing users are never re-prompted).
     public var hasCompletedOnboarding: Bool
+    /// When true, an empty cat stays tucked close to the screen edge and shyly ducks aside as a
+    /// translucent click-through silhouette on normal hover (external drags and ⌥ Option override).
+    public var autoDodgeWhenEmpty: Bool
     /// Optional CGDirectDisplayID of the monitor where the cat was last docked (multi-display persistence).
     public var preferredDisplayID: UInt32?
 
@@ -183,6 +186,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         catStyle: VoidCatStyle = .classicBlack,
         screenshotDirectoryBookmark: Data? = nil,
         hasCompletedOnboarding: Bool = false,
+        autoDodgeWhenEmpty: Bool = true,
         preferredDisplayID: UInt32? = nil
     ) {
         self.edgeSide = edgeSide
@@ -194,6 +198,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         self.catStyle = catStyle
         self.screenshotDirectoryBookmark = screenshotDirectoryBookmark
         self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.autoDodgeWhenEmpty = autoDodgeWhenEmpty
         self.preferredDisplayID = preferredDisplayID
     }
 
@@ -207,6 +212,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         case catStyle
         case screenshotDirectoryBookmark
         case hasCompletedOnboarding
+        case autoDodgeWhenEmpty
         case preferredDisplayID
     }
 
@@ -233,6 +239,7 @@ public struct VoidSettings: Codable, Sendable, Equatable {
         }
         screenshotDirectoryBookmark = try? container.decodeIfPresent(Data.self, forKey: .screenshotDirectoryBookmark)
         hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
+        autoDodgeWhenEmpty = try container.decodeIfPresent(Bool.self, forKey: .autoDodgeWhenEmpty) ?? true
         preferredDisplayID = try container.decodeIfPresent(UInt32.self, forKey: .preferredDisplayID)
     }
 }

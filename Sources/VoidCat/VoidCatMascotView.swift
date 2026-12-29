@@ -52,6 +52,10 @@ enum CatPointerTracker {
     }
     /// Mirrors `store.settings.soundEnabled` so rig & drop cues respect the user's audio toggle.
     static var soundEnabled: Bool = true
+    /// Mirrors `store.settings.autoDodgeWhenEmpty` so empty-state quiet peek & hover dodge stay in sync.
+    static var autoDodgeWhenEmpty: Bool = true
+    /// True while a one-shot rig animation (inhale, gulp, spit, suck, burp, digest, dizzy) owns the cat.
+    static var isTransientRigAction: Bool = false
     /// Cached width of the screen hosting the panel, updated by `EdgePanelController` so the 60fps loop
     /// never scans `NSScreen.screens`.
     static var currentScreenWidth: Double = 1440.0
@@ -83,6 +87,7 @@ enum CatPointerTracker {
     /// Headless snapshot overrides.
     static var snapshotCarry: Double = 0
     static var snapshotSwing: Double = 0
+    static var snapshotEmptyDodge: Double = 0
 
     static let slotWidth: CGFloat = 196
     static let slotHeight: CGFloat = 180
@@ -250,6 +255,8 @@ struct VoidCatPose {
     var drowsy: Double = 0
     /// 0..1 deep sleep state (curled up, closed ◡ ◡ eyes, floating Zzz, no cursor tracking).
     var sleep: Double = 0
+    /// 0..1 shy tuck & fade while dodging ordinary hover when the pocket is empty.
+    var emptyDodge: Double = 0
     /// Smooth horizontal facing scale (-1 = facing right on left edge, +1 = facing left on right edge).
     var facingScaleX: Double = 1.0
     /// True when the outer Canvas is horizontally mirrored (left edge), so glyphs like `Z z z` pre-flip and stay readable!
@@ -307,6 +314,8 @@ final class VoidCatRigController: ObservableObject {
     private var dizzy = RigSpring(0)
     private var drowsy = RigSpring(0)
     private var sleep = RigSpring(0)
+    private var emptyDodge = RigSpring(0)
+    private var dodgeExitDeadline: Double = -10
     private var facingScaleX = RigSpring(1.0)
     private var wasCarryActive = false
     private var hasInitializedFacing = false
@@ -735,13 +744,60 @@ final class VoidCatRigController: ObservableObject {
             }
         }
 
-        // Suppress cursor distance tracking once drowsy / asleep so the cat stops following a parked mouse.
+        // Suppress cursor distance tracking once drowsy / asleep or resting quietly in empty-dodge mode.
+        let optionKeyHeld = !headless && NSEvent.modifierFlags.contains(.option)
+        let isTransientAction = swallowing
+            || isGulping
+            || isSuckingBack
+            || isSpittingOut
+            || isBurpLocked
+            || isDigesting
+            || isDizzy
+        if !headless {
+            CatPointerTracker.isTransientRigAction = isTransientAction
+        }
+        let isEmptyQuietMode = !headless
+            && CatPointerTracker.autoDodgeWhenEmpty
+            && itemCount == 0
+            && !shelfOpen
+            && !CatPointerTracker.carryActive
+            && !CatPointerTracker.isVerticalDragging
+            && !CatPointerTracker.holdEdgeHidden
+            && !CatPointerTracker.externalDragActive
+            && !VoidDragCoordinator.isInternalDrag
+            && !optionKeyHeld
+            && !isFalling
+            && !isTransientAction
+
+        var isDodgingHover = false
+        if isEmptyQuietMode && CatPointerTracker.panelFrame != .zero {
+            let frame = CatPointerTracker.panelFrame
+            let mouse = NSEvent.mouseLocation
+            let panelPoint = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
+            let restingGeo = VoidCatInteractionGeometry(
+                panelSize: frame.size,
+                edgeSide: edgeSide,
+                emerge: VoidCatInteractionGeometry.emptyRestingEmerge
+            )
+            if restingGeo.containsEmptyDodgeZone(panelPoint, padding: 10) {
+                dodgeExitDeadline = clock + 0.45
+                isDodgingHover = true
+            } else if clock < dodgeExitDeadline {
+                isDodgingHover = true
+            }
+        } else {
+            dodgeExitDeadline = -10
+        }
+        emptyDodge.target = isDodgingHover ? 1.0 : 0.0
+
         let awakeTrackFactor = Self.clamp(1.0 - max(sleep.value * 1.4, drowsy.value * 0.85), 0.0, 1.0)
-        let effectiveFarPeek = farPeek * awakeTrackFactor
-        let effectiveOppositeEffort = oppositeEdgeEffort * awakeTrackFactor
+        let emptyReachSuppression = isEmptyQuietMode ? 0.0 : 1.0
+        let effectiveFarPeek = farPeek * awakeTrackFactor * emptyReachSuppression
+        let effectiveOppositeEffort = oppositeEdgeEffort * awakeTrackFactor * emptyReachSuppression
 
         // Playful mouse-snatching ("抢鼠标") when the cursor is around the cat!
         let canPlayWithMouse = !headless
+            && !isEmptyQuietMode
             && !shelfOpen
             && !swallowing
             && !isSuckingBack
@@ -1030,8 +1086,8 @@ final class VoidCatRigController: ObservableObject {
         pawOpen.target = pawOpenTarget
 
         // Targets ---------------------------------------------------------
-        // Keep the cat comfortably peeking out with its reaching paw ALWAYS out to chase/snatch the cursor!
-        let basePeek = 0.36
+        // Keep the cat comfortably peeking out; when empty with auto-dodge on, stay slim with paws tucked.
+        let basePeek = isEmptyQuietMode ? VoidCatInteractionGeometry.emptyRestingEmerge : 0.36
         let playLean = 0.14 * playAttention.value + 0.10 * max(0, pawSwat.value) + playEmergeOffset
         var emergeTarget: Double
         if isDigesting {
@@ -1049,7 +1105,10 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = 0.62
         } else if CatPointerTracker.carryActive {
             // Keep canonical docked peek level steady while carried so snap-to-dock lands with 0.0pt jump.
-            emergeTarget = basePeek
+            emergeTarget = 0.36
+        } else if isEmptyQuietMode {
+            // Quiet empty companion: slim edge peek regardless of cursor distance.
+            emergeTarget = VoidCatInteractionGeometry.emptyRestingEmerge
         } else if isSleeping {
             // Tucked cozy into the edge for a peaceful nap!
             emergeTarget = 0.24
@@ -1059,9 +1118,9 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = max(drowsyEase + 0.40 * effectiveFarPeek, drowsyEase + playLean)
         }
         emerge.target = min(1, emergeTarget)
-        // Reaching paw stays ALWAYS extended in normal & hover states;
-        // tucks away snugly during sleep or brief swallow/burp/digest one-shot animations.
-        if isBurpLocked || isDigesting || swallowing || isSuckingBack || isSleeping {
+        // Reaching paw stays extended in normal & hover states;
+        // tucks away snugly when empty-quiet, sleeping, or during swallow/burp/digest one-shot animations.
+        if isBurpLocked || isDigesting || swallowing || isSuckingBack || isSleeping || isEmptyQuietMode {
             pawReach.target = 0.0
         } else if shelfOpen {
             pawReach.target = 0.85
@@ -1091,6 +1150,8 @@ final class VoidCatRigController: ObservableObject {
             eyeWide.target = 1.0
         } else if playZone > 0.15 {
             eyeWide.target = max(0.76, 0.88 * playZone)
+        } else if isDodgingHover {
+            eyeWide.target = 0.48
         } else if hovered {
             eyeWide.target = 0.74
         } else {
@@ -1100,7 +1161,7 @@ final class VoidCatRigController: ObservableObject {
             ? -0.24
             : (isDizzy
                 ? -0.18
-                : (isSleeping
+                : (isSleeping || isDodgingHover
                     ? -0.14
                     : (justWokeUp
                         ? 0.32
@@ -1151,7 +1212,11 @@ final class VoidCatRigController: ObservableObject {
         }
         mouth.target = mouthTarget
 
-        updatePetting()
+        if isEmptyQuietMode {
+            petting.reset()
+        } else {
+            updatePetting()
+        }
         purr.target = (clock < purrUntil || (isBurping && burpT < 0.88) || (isDigesting && digestT < 0.85)) ? 1 : 0
 
         // Head tilt: playful on hover/play, crane forward toward cursor, recoil when spitting, rest gently during sleep
@@ -1305,7 +1370,7 @@ final class VoidCatRigController: ObservableObject {
             spineSwing.snap(); hipSwing.snap(); frontPawSwing.snap(); hindLegSwing.snap(); tailSwing.snap(); scruffStretch.snap()
             carryAnchorX.snap(); carryAnchorY.snap()
             freeFall.snap(); edgeHide.snap()
-            dizzy.snap(); drowsy.snap(); sleep.snap(); facingScaleX.snap()
+            dizzy.snap(); drowsy.snap(); sleep.snap(); emptyDodge.snap(); facingScaleX.snap()
             if swallowing { vortexAngle = 35 }
         } else {
             proximity.step(dt: dt, omega: 9, zeta: 0.9)
@@ -1351,6 +1416,9 @@ final class VoidCatRigController: ObservableObject {
             dizzy.step(dt: dt, omega: 11.0, zeta: 0.82)
             drowsy.step(dt: dt, omega: 5.5, zeta: 0.92)
             sleep.step(dt: dt, omega: isSleeping ? 4.8 : 15.0, zeta: 0.90)
+            let dodgeOmega = isDodgingHover ? 15.0 : (isEmptyQuietMode ? 10.5 : 16.0)
+            let dodgeZeta = isDodgingHover ? 0.92 : 0.86
+            emptyDodge.step(dt: dt, omega: dodgeOmega, zeta: dodgeZeta)
             facingScaleX.step(dt: dt, omega: 14.0, zeta: 0.78)
         }
 
@@ -1404,8 +1472,9 @@ final class VoidCatRigController: ObservableObject {
         pose.belly = max(0, belly.value)
         pose.headTilt = headTilt.value
         let horizHead = Self.clamp((toMouseX - 160.0) / 420.0, -0.6, 1.0)
-        pose.headShiftX = CatPointerTracker.carryActive ? 0 : (-4.5 * horizHead * awakeTrackFactor - 5.5 * effectiveFarPeek - 4.2 * max(0, pawSwat.value))
-        pose.headShiftY = CatPointerTracker.carryActive ? 0 : (2.5 * Self.clamp(toMouseY / 300.0, -1, 1) * awakeTrackFactor + 1.8 * pawAimY.value * playAttention.value + 3.2 * sleep.value)
+        let headTrackWeight = isEmptyQuietMode ? (0.35 * (1.0 - emptyDodge.value)) : 1.0
+        pose.headShiftX = CatPointerTracker.carryActive ? 0 : (-4.5 * horizHead * awakeTrackFactor * headTrackWeight - 5.5 * effectiveFarPeek - 4.2 * max(0, pawSwat.value))
+        pose.headShiftY = CatPointerTracker.carryActive ? 0 : (2.5 * Self.clamp(toMouseY / 300.0, -1, 1) * awakeTrackFactor * headTrackWeight + 1.8 * pawAimY.value * playAttention.value + 3.2 * sleep.value)
         pose.eyeWide = Self.clamp(eyeWide.value, 0, 1)
         pose.blink = headless ? 0 : blink
         pose.purr = purr.value
@@ -1417,6 +1486,7 @@ final class VoidCatRigController: ObservableObject {
         if headless {
             pose.carry = CatPointerTracker.snapshotCarry
             pose.carrySwing = CatPointerTracker.snapshotSwing
+            pose.emptyDodge = CatPointerTracker.snapshotEmptyDodge
             pose.facingScaleX = edgeSide == .left ? -1.0 : 1.0
         } else {
             pose.carry = max(0, min(1, carry.value))
@@ -1434,6 +1504,7 @@ final class VoidCatRigController: ObservableObject {
             pose.dizzy = Self.clamp(dizzy.value, 0, 1)
             pose.drowsy = Self.clamp(drowsy.value, 0, 1)
             pose.sleep = Self.clamp(sleep.value, 0, 1)
+            pose.emptyDodge = Self.clamp(emptyDodge.value, 0, 1)
             pose.facingScaleX = Self.clamp(facingScaleX.value, -1.04, 1.04)
         }
         // Slower, deeper cozy breathing rhythm while asleep!
@@ -1516,6 +1587,10 @@ struct VoidCatMascotView: View {
                     p.flipGlyphsX = visualScaleX < 0
                     return p
                 }()
+                let dodgeAlpha = max(
+                    VoidCatInteractionGeometry.emptyDodgeOpacity,
+                    1.0 - (1.0 - VoidCatInteractionGeometry.emptyDodgeOpacity) * pose.emptyDodge
+                )
                 ZStack {
                     Canvas { context, size in
                         VoidCatArtist.draw(pose: renderPose, in: &context, size: size)
@@ -1524,6 +1599,7 @@ struct VoidCatMascotView: View {
                     // Crisp single rim + subtle grounding shadow (trimmed from 3 layered blurs to ease CA overhead).
                     .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.48), radius: 1.0, x: 0, y: 0)
                     .shadow(color: Color.black.opacity(0.18), radius: 3.2, x: 0, y: 1.8)
+                    .opacity(dodgeAlpha)
 
                     if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(
@@ -1657,6 +1733,7 @@ enum VoidCatArtist {
 
         let shiftX = lerp(w * 0.28, w * 0.02, lean)
         let hideShiftX = CGFloat(max(0, min(1, pose.edgeHide))) * 155.0
+            + CGFloat(max(0, min(1, pose.emptyDodge))) * CGFloat(VoidCatInteractionGeometry.emptyDodgeTuckOffset)
         let pivot = CGPoint(x: w * 0.96, y: h * 0.56)
 
         var base = ctx

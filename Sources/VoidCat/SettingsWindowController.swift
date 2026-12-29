@@ -63,7 +63,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 540, height: 690),
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 745),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -74,7 +74,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(rootView: SettingsView(store: store, launchModel: launchModel))
         hosting.sizingOptions = []
         window.contentView = hosting
-        window.setContentSize(NSSize(width: 540, height: 690))
+        window.setContentSize(NSSize(width: 540, height: 745))
         return window
     }
 
@@ -134,6 +134,13 @@ struct SettingsView: View {
                     set: { store.setAutoCollapse($0) }
                 )) {
                     labeled(t(.autoCollapse), detail: t(.autoCollapseDetail))
+                }
+
+                Toggle(isOn: Binding(
+                    get: { store.settings.autoDodgeWhenEmpty },
+                    set: { store.setAutoDodgeWhenEmpty($0) }
+                )) {
+                    labeled(t(.autoDodgeWhenEmpty), detail: t(.autoDodgeWhenEmptyDetail))
                 }
 
                 Toggle(isOn: Binding(
@@ -213,7 +220,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .environment(\.layoutDirection, L10n.isRightToLeft(language) ? .rightToLeft : .leftToRight)
-        .frame(minWidth: 540, minHeight: 690)
+        .frame(minWidth: 540, minHeight: 745)
     }
 
     private func styleCard(_ style: VoidCatStyle) -> some View {
