@@ -37,6 +37,13 @@ final class CatPowerState: ObservableObject {
     }
 }
 
+/// Publishes whether the tucked empty cat should show its subtle non-interactive "Hold ⌥ to move" badge.
+@MainActor
+final class VoidCatDodgeHintState: ObservableObject {
+    static let shared = VoidCatDodgeHintState()
+    @Published var visible: Bool = false
+}
+
 /// Shared lightweight bridge between AppKit (panel geometry, continuous pull-out drag) and the SwiftUI cat rig.
 @MainActor
 enum CatPointerTracker {
@@ -789,6 +796,14 @@ final class VoidCatRigController: ObservableObject {
             dodgeExitDeadline = -10
         }
         emptyDodge.target = isDodgingHover ? 1.0 : 0.0
+        let shouldShowDodgeHint = !headless && isDodgingHover && !optionKeyHeld
+        if VoidCatDodgeHintState.shared.visible != shouldShowDodgeHint {
+            DispatchQueue.main.async {
+                if VoidCatDodgeHintState.shared.visible != shouldShowDodgeHint {
+                    VoidCatDodgeHintState.shared.visible = shouldShowDodgeHint
+                }
+            }
+        }
 
         // Only suppress reaching & mouse play while actively dodging a close-range hover;
         // everywhere else on the desktop, keep the exact outstretched behavior of the previous version.

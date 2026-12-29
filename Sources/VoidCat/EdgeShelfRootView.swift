@@ -127,6 +127,7 @@ struct EdgeShelfRootView: View {
     @StateObject private var orbit = OrbitUIState()
     @StateObject private var reveal = OrbitRevealState()
     @StateObject private var emptyHint = EmptyHintState()
+    @ObservedObject private var dodgeHint = VoidCatDodgeHintState.shared
 
     static let compactPanelWidth: CGFloat = 200
     static let compactPanelHeight: CGFloat = 228
@@ -177,7 +178,7 @@ struct EdgeShelfRootView: View {
                     .alignmentGuide(.top) { d in d[VerticalAlignment.center] - catCenter.y }
 
                 if !carried {
-                    floatingLabels(catCenter: catCenter)
+                    floatingLabels(catCenter: catCenter, panelWidth: size.width)
                 }
 
                 if !carried && !CatPointerTracker.holdEdgeHidden && store.isShelfOpen && !store.items.isEmpty && reveal.revealed {
@@ -488,8 +489,13 @@ struct EdgeShelfRootView: View {
     // MARK: - Frameless floating labels ("空" and toasts) above the cat's ears
 
     @ViewBuilder
-    private func floatingLabels(catCenter: CGPoint) -> some View {
+    private func floatingLabels(catCenter: CGPoint, panelWidth: CGFloat) -> some View {
         let labelY = catCenter.y - OrbitLayout.catSlotHeight / 2 - 4
+        let showOptionDodgeHint = !store.isShelfOpen
+            && store.items.isEmpty
+            && store.settings.autoDodgeWhenEmpty
+            && store.toastMessage == nil
+            && dodgeHint.visible
         ZStack {
             if store.isShelfOpen && store.items.isEmpty && (emptyHint.visible || CatPointerTracker.headless) {
                 floatingText(L10n.t(.empty, language: store.settings.language))
@@ -503,6 +509,21 @@ struct EdgeShelfRootView: View {
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.2), value: store.toastMessage)
         .animation(.easeOut(duration: 0.2), value: emptyHint.visible)
+
+        ZStack {
+            if showOptionDodgeHint {
+                EmptyDodgeOptionHintPill(
+                    text: L10n.t(.emptyDodgeOptionHint, language: store.settings.language),
+                    catStyle: store.settings.catStyle
+                )
+                .transition(.opacity.combined(with: .offset(y: 4)))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(width: panelWidth, alignment: isRight ? .trailing : .leading)
+        .position(x: panelWidth / 2, y: max(18, labelY + 6))
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.16), value: showOptionDodgeHint)
     }
 
     /// Compact floating action controls beneath the open cat, drawn in VoidCat's exact
@@ -916,5 +937,41 @@ final class EmptyHintState: ObservableObject {
         dismissTask?.cancel()
         dismissTask = nil
         visible = false
+    }
+}
+
+/// Non-interactive compact sticker pill shown right above the tucked empty cat to teach `⌥ + drag`.
+struct EmptyDodgeOptionHintPill: View {
+    let text: String
+    let catStyle: VoidCatStyle
+
+    private var isOrange: Bool { catStyle == .orangeTabby }
+
+    var body: some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(isOrange ? OrangeTabby.stripe : Color(red: 0.72, green: 0.64, blue: 1.0))
+            Text(text)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.96))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 7.5)
+        .padding(.vertical, 3.2)
+        .background(
+            Capsule()
+                .fill(isOrange ? OrangeTabby.cream.opacity(0.96) : Color(red: 0.06, green: 0.06, blue: 0.09).opacity(0.94))
+                .overlay(
+                    Capsule()
+                        .strokeBorder(
+                            isOrange ? OrangeTabby.ink : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.94),
+                            lineWidth: 1.35
+                        )
+                )
+        )
+        .shadow(color: Color.black.opacity(0.24), radius: 3.0, y: 1.4)
+        .allowsHitTesting(false)
     }
 }

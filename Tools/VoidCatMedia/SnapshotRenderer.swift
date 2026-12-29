@@ -654,6 +654,22 @@ enum SnapshotRenderer {
                                 .shadow(color: Color.black.opacity(0.18), radius: 3.2, y: 1.8)
                                 .frame(width: CatPointerTracker.slotWidth, height: CatPointerTracker.slotHeight)
 
+                                if p.emptyDodge > 0.5 {
+                                    VStack {
+                                        HStack {
+                                            if !isLeft { Spacer() }
+                                            EmptyDodgeOptionHintPill(
+                                                text: L10n.t(.emptyDodgeOptionHint, language: .zhHans),
+                                                catStyle: row.1
+                                            )
+                                            if isLeft { Spacer() }
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.top, 4)
+                                        Spacer()
+                                    }
+                                }
+
                                 Rectangle()
                                     .fill(Color.red.opacity(0.5))
                                     .frame(width: 2)

@@ -32,6 +32,7 @@ enum L10nKey: String, CaseIterable {
     case autoCollapseDetail
     case autoDodgeWhenEmpty
     case autoDodgeWhenEmptyDetail
+    case emptyDodgeOptionHint
     case autoCatch
     case autoCatchDetail
     case sound
@@ -249,6 +250,7 @@ enum L10n {
             .autoCollapseDetail: "关闭后，次元袋会一直展开，直到手动收起。",
             .autoDodgeWhenEmpty: "空仓时靠近自动缩回并穿透",
             .autoDodgeWhenEmptyDetail: "平时保持探头伸爪；鼠标靠近时缩回边缘（实色不透明）并穿透点击，按住 ⌥ 可交互，拖入文件自动唤醒。",
+            .emptyDodgeOptionHint: "按住 ⌥ 可拖动",
             .autoCatch: "自动吞入新截图（桌面 + 剪贴板）",
             .autoCatchDetail: "默认关闭。打开后，新截图会自动进入次元袋。",
             .sound: "吞吐音效",
@@ -339,6 +341,7 @@ enum L10n {
             .autoCollapseDetail: "關閉後，次元袋會一直展開，直到手動收起。",
             .autoDodgeWhenEmpty: "空倉時靠近自動縮回並穿透",
             .autoDodgeWhenEmptyDetail: "平時保持探頭伸爪；滑鼠靠近時縮回邊緣（實色不透明）並穿透點擊，按住 ⌥ 可互動，拖入檔案自動喚醒。",
+            .emptyDodgeOptionHint: "按住 ⌥ 可拖動",
             .autoCatch: "自動吞入新截圖（桌面 + 剪貼簿）",
             .autoCatchDetail: "預設關閉。打開後，新截圖會自動進入次元袋。",
             .sound: "吞吐音效",
@@ -429,6 +432,7 @@ enum L10n {
             .autoCollapseDetail: "When off, the pocket stays open until you close it yourself.",
             .autoDodgeWhenEmpty: "Auto-tuck & click-through when empty",
             .autoDodgeWhenEmptyDetail: "Reaches out as usual when empty, and tucks solidly into the edge with click-through when your cursor gets close. Hold ⌥ to interact; dragging items wakes it instantly.",
+            .emptyDodgeOptionHint: "Hold ⌥ to move",
             .autoCatch: "Auto-swallow new screenshots (Desktop + Clipboard)",
             .autoCatchDetail: "Off by default. When on, new screenshots go straight into the pocket.",
             .sound: "Swallow & spit sound effects",
@@ -519,6 +523,7 @@ enum L10n {
             .autoCollapseDetail: "オフにすると、手動でしまうまで次元袋は開いたままになります。",
             .autoDodgeWhenEmpty: "空のときは近づくと引っ込み・透過",
             .autoDodgeWhenEmptyDetail: "普段は手を伸ばしたまま待機し、カーソルが近づくと不透明のまま端に引っ込んでクリックを透過します。⌥を押しながらで操作、ドラッグ時は即反応。",
+            .emptyDodgeOptionHint: "⌥ を押して移動",
             .autoCatch: "新しいスクリーンショットを自動で飲み込む（デスクトップ + クリップボード）",
             .autoCatchDetail: "デフォルトはオフ。オンにすると、新しいスクリーンショットが自動で次元袋に入ります。",
             .sound: "飲み込み・吐き出しの効果音",
@@ -609,6 +614,7 @@ enum L10n {
             .autoCollapseDetail: "끄면 직접 접을 때까지 차원 주머니가 열린 채로 유지됩니다.",
             .autoDodgeWhenEmpty: "비어 있을 때 가까이 오면 숨기 및 클릭 투과",
             .autoDodgeWhenEmptyDetail: "평소엔 손을 뻗고 있다가 마우스가 가까워지면 불투명하게 가장자리로 숨고 클릭이 투과됩니다. ⌥ 키로 조작하고 파일을 끌면 바로 반응합니다.",
+            .emptyDodgeOptionHint: "⌥ 누른 채 이동",
             .autoCatch: "새 스크린샷 자동 삼키기(데스크톱 + 클립보드)",
             .autoCatchDetail: "기본값은 꺼짐입니다. 켜면 새 스크린샷이 자동으로 차원 주머니에 들어갑니다.",
             .sound: "삼키기·뱉기 효과음",
@@ -699,6 +705,7 @@ enum L10n {
             .autoCollapseDetail: "Si está desactivado, la bolsa permanece abierta hasta que la cierres.",
             .autoDodgeWhenEmpty: "Retraer y dejar pasar clics al acercarse (vacía)",
             .autoDodgeWhenEmptyDetail: "Mantiene la pata fuera normalmente y se retrae opaco al borde dejando pasar clics cuando te acercas. Mantén ⌥ para interactuar; al arrastrar despierta al instante.",
+            .emptyDodgeOptionHint: "Mantén ⌥ para mover",
             .autoCatch: "Tragar automáticamente las capturas nuevas (escritorio + portapapeles)",
             .autoCatchDetail: "Desactivado por defecto. Al activarlo, las capturas nuevas entran solas en la bolsa.",
             .sound: "Efectos de sonido al tragar y escupir",
@@ -789,6 +796,7 @@ enum L10n {
             .autoCollapseDetail: "Désactivé, la poche reste ouverte jusqu’à ce que vous la fermiez.",
             .autoDodgeWhenEmpty: "Se replier et laisser passer les clics à l’approche (vide)",
             .autoDodgeWhenEmptyDetail: "Garde la patte tendue à distance et se replie (opaque) au bord sans bloquer les clics quand le curseur s’approche. Maintenez ⌥ pour interagir.",
+            .emptyDodgeOptionHint: "Maintenez ⌥ pour déplacer",
             .autoCatch: "Avaler automatiquement les nouvelles captures (bureau + presse-papiers)",
             .autoCatchDetail: "Désactivé par défaut. Activé, les nouvelles captures entrent directement dans la poche.",
             .sound: "Effets sonores d’avalement et de recrachage",
@@ -879,6 +887,7 @@ enum L10n {
             .autoCollapseDetail: "Ist dies aus, bleibt die Tasche offen, bis du sie selbst schließt.",
             .autoDodgeWhenEmpty: "Bei Leere & Nähe zurückziehen (Klicks durchlassen)",
             .autoDodgeWhenEmptyDetail: "Streckt sonst die Pfote aus und zieht sich deckend an den Rand zurück, sobald die Maus nah kommt. Mit ⌥ bedienbar; beim Ziehen sofort wach.",
+            .emptyDodgeOptionHint: "⌥ halten zum Bewegen",
             .autoCatch: "Neue Bildschirmfotos automatisch verschlucken (Schreibtisch + Zwischenablage)",
             .autoCatchDetail: "Standardmäßig aus. Ist dies an, landen neue Bildschirmfotos direkt in der Tasche.",
             .sound: "Schluck- und Spuckgeräusche",
@@ -969,6 +978,7 @@ enum L10n {
             .autoCollapseDetail: "Quando desativado, a bolsa fica aberta até você fechá-la.",
             .autoDodgeWhenEmpty: "Recolher e atravessar cliques ao chegar perto (vazio)",
             .autoDodgeWhenEmptyDetail: "Mantém a pata esticada normalmente e se recolhe opaco na borda deixando cliques passarem ao aproximar o mouse. Segure ⌥ para interagir.",
+            .emptyDodgeOptionHint: "Segure ⌥ para mover",
             .autoCatch: "Engolir automaticamente novas capturas (mesa + área de transferência)",
             .autoCatchDetail: "Desativado por padrão. Quando ativado, novas capturas entram direto na bolsa.",
             .sound: "Efeitos sonoros ao engolir e cuspir",
@@ -1059,6 +1069,7 @@ enum L10n {
             .autoCollapseDetail: "Если выключено, карман остаётся открытым, пока вы его не закроете.",
             .autoDodgeWhenEmpty: "Прятаться и пропускать клики вблизи (пусто)",
             .autoDodgeWhenEmptyDetail: "Обычно кот тянет лапу как раньше, а вблизи прячется у края без прозрачности и пропускает клики. Удерживайте ⌥ для действий; при перетаскивании сразу просыпается.",
+            .emptyDodgeOptionHint: "Зажмите ⌥, чтобы двигать",
             .autoCatch: "Автоматически проглатывать новые снимки экрана (рабочий стол + буфер обмена)",
             .autoCatchDetail: "По умолчанию выключено. Если включить, новые снимки экрана сразу попадают в карман.",
             .sound: "Звуки проглатывания и выплёвывания",
@@ -1149,6 +1160,7 @@ enum L10n {
             .autoCollapseDetail: "Se disattivato, la sacca resta aperta finché non la chiudi.",
             .autoDodgeWhenEmpty: "Ritrarsi e lasciar passare i clic da vicino (vuoto)",
             .autoDodgeWhenEmptyDetail: "Tiene la zampa fuori come al solito e si ritrae opaco al bordo lasciando passare i clic quando ti avvicini. Tieni premuto ⌥ per interagire.",
+            .emptyDodgeOptionHint: "Tieni ⌥ per spostare",
             .autoCatch: "Inghiotti automaticamente i nuovi screenshot (scrivania + appunti)",
             .autoCatchDetail: "Disattivato per impostazione predefinita. Se attivo, i nuovi screenshot entrano direttamente nella sacca.",
             .sound: "Effetti sonori di ingestione e sputo",
@@ -1239,6 +1251,7 @@ enum L10n {
             .autoCollapseDetail: "عند الإيقاف، يبقى الجيب مفتوحًا حتى تغلقه بنفسك.",
             .autoDodgeWhenEmpty: "الانسحاب وتمرير النقرات عند الاقتراب (فارغ)",
             .autoDodgeWhenEmptyDetail: "يمدّ يده كالمعتاد عند الفراغ، وينسحب بشكل غير شفاف نحو الحافة مع تمرير النقرات عند اقتراب المؤشر. اضغط مطولًا على ⌥ للتفاعل.",
+            .emptyDodgeOptionHint: "اضغط ⌥ للتحريك",
             .autoCatch: "ابتلاع لقطات الشاشة الجديدة تلقائيًا (سطح المكتب + الحافظة)",
             .autoCatchDetail: "متوقف افتراضيًا. عند التشغيل، تدخل لقطات الشاشة الجديدة إلى الجيب تلقائيًا.",
             .sound: "مؤثرات صوتية للابتلاع والإخراج",
