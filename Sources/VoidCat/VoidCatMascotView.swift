@@ -280,8 +280,10 @@ final class VoidCatRigController: ObservableObject {
     var hovered = false
     var edgeSide: VoidEdgeSide = .right
     var itemCount: Int = 0
-    /// Published ONLY on awake ↔ deep-sleep transitions so TimelineView drops from 60fps to 20fps while snoozing!
+    /// Published ONLY on awake ↔ deep-sleep transitions so EdgePanelController adapts pointer polling.
     @Published private(set) var isDeepSleeping: Bool = false
+    /// Published ONLY on FPS tier transitions (60fps active / 15fps calm idle / 8fps deep sleep).
+    @Published private(set) var targetFrameInterval: Double = 1.0 / 60.0
 
     private var emerge = RigSpring(0.36)
     private var pawReach = RigSpring(0.74)
@@ -330,8 +332,8 @@ final class VoidCatRigController: ObservableObject {
     private var lastReemergeToken: Int = 0
     private var lastCursorActivityAt: Double = 0
     private var wakeUpAt: Double = -10
-    private static let drowsyStartDelay: Double = 18.0
-    private static let sleepIdleDelay: Double = 25.0
+    private static let drowsyStartDelay: Double = 10.0
+    private static let sleepIdleDelay: Double = 18.0
 
     // Shake-to-dizzy state while held by the scruff.
     private var shakeEnergy: Double = 0
@@ -437,14 +439,14 @@ final class VoidCatRigController: ObservableObject {
     /// Advances the simulation to `date` and returns the pose to draw.
     func advance(to date: Date, swallowTrigger: Int, clearTrigger: Int = 0) -> VoidCatPose {
         let headless = CatPointerTracker.headless
-        var dt: Double = 0
+        var rawDt: Double = 0
         if let last = lastDate {
-            dt = date.timeIntervalSince(last)
+            rawDt = date.timeIntervalSince(last)
         }
         lastDate = date
-        dt = min(max(dt, 0), 1.0 / 30.0)
-        if headless { dt = 0 }
-        clock += dt
+        rawDt = min(max(rawDt, 0), 0.25)
+        let dt: Double = headless ? 0 : min(rawDt, 1.0 / 30.0)
+        clock += headless ? 0 : rawDt
 
         // Event detection -------------------------------------------------
         if itemCount < 6 {
@@ -1467,6 +1469,53 @@ final class VoidCatRigController: ObservableObject {
         vortexAngle += dt * 380 * max(0.15, mouth.value)
         if vortexAngle > 3600 { vortexAngle -= 3600 }
 
+        let desiredInterval: Double
+        if deepSleepNow {
+            desiredInterval = 1.0 / 8.0
+        } else {
+            let needs60fps = shelfOpen
+                || swallowing
+                || isGulping
+                || isSpittingOut
+                || isSuckingBack
+                || isBurpLocked
+                || isDigesting
+                || isFalling
+                || isDizzy
+                || CatPointerTracker.carryActive
+                || CatPointerTracker.isVerticalDragging
+                || VoidDragCoordinator.isInternalDrag
+                || isDodgingHover
+                || justWokeUp
+                || hovered
+                || optionKeyHeld
+                || playZone > 0.10
+                || purr.value > 0.04
+                || blink > 0.01
+                || twitch > 0.01
+                || abs(emptyDodge.target - emptyDodge.value) > 0.012
+                || abs(emerge.target - emerge.value) > 0.012
+                || abs(pawReach.target - pawReach.value) > 0.012
+                || abs(pawSwat.target - pawSwat.value) > 0.015
+                || abs(mouth.target - mouth.value) > 0.015
+                || abs(sleep.target - sleep.value) > 0.012
+                || abs(belly.target - belly.value) > 0.015
+                || abs(emptyDodge.velocity) > 0.15
+                || abs(emerge.velocity) > 0.15
+                || abs(pawReach.velocity) > 0.15
+                || abs(squash.velocity) > 0.15
+                || abs(swatVFX.value) > 0.02
+            desiredInterval = needs60fps ? (1.0 / 60.0) : (1.0 / 15.0)
+        }
+        if !headless && abs(desiredInterval - targetFrameInterval) > 0.0005 {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if abs(self.targetFrameInterval - desiredInterval) > 0.0005 {
+                    self.targetFrameInterval = desiredInterval
+                }
+            }
+        }
+
         var pose = VoidCatPose()
         pose.emerge = emerge.value
         pose.pawReach = Self.clamp(pawReach.value, 0, 1)
@@ -1578,7 +1627,7 @@ struct VoidCatMascotView: View {
         ZStack(alignment: edgeSide == .right ? .topLeading : .topTrailing) {
             TimelineView(
                 .animation(
-                    minimumInterval: rig.isDeepSleeping ? (1.0 / 20.0) : (1.0 / 60.0),
+                    minimumInterval: rig.targetFrameInterval,
                     paused: !CatPointerTracker.headless && powerState.isRenderPaused
                 )
             ) { timeline in
@@ -1609,9 +1658,9 @@ struct VoidCatMascotView: View {
                         VoidCatArtist.draw(pose: renderPose, in: &context, size: size)
                     }
                     .scaleEffect(x: visualScaleX, y: 1)
-                    // Crisp single rim + subtle grounding shadow (trimmed from 3 layered blurs to ease CA overhead).
-                    .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.48), radius: 1.0, x: 0, y: 0)
-                    .shadow(color: Color.black.opacity(0.18), radius: 3.2, x: 0, y: 1.8)
+                    // Single crisp grounding shadow (vector moonlight/ink contour is already drawn inside Canvas),
+                    // halving CoreAnimation offscreen blur passes per frame.
+                    .shadow(color: Color.black.opacity(0.18), radius: 2.8, x: 0, y: 1.5)
 
                     if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(
@@ -1910,64 +1959,40 @@ enum VoidCatArtist {
         // Subtle suction pull bends inner whiskers slightly forward when inhaling
         let inhalePull = max(0, (CGFloat(pose.mouthOpen) - 0.42) / 0.58) * rx * 0.14
 
-        // Whiskers on BOTH cheeks!
-        // Inner (left) cheek whiskers
-        let leftWhiskers: [(CGPoint, CGPoint, CGPoint)] = [
-            (
-                CGPoint(x: cx - rx * 0.78, y: cy + ry * 0.26),
-                CGPoint(x: cx - rx * 1.24, y: cy + ry * 0.18 + inhalePull * 0.2),
-                CGPoint(x: cx - rx * 1.66, y: cy + ry * 0.26 + inhalePull * 0.4)
-            ),
-            (
-                CGPoint(x: cx - rx * 0.76, y: cy + ry * 0.45),
-                CGPoint(x: cx - rx * 1.22, y: cy + ry * 0.47 + inhalePull * 0.15),
-                CGPoint(x: cx - rx * 1.62, y: cy + ry * 0.64 + inhalePull * 0.3)
-            ),
-            (
-                CGPoint(x: cx - rx * 0.68, y: cy + ry * 0.63),
-                CGPoint(x: cx - rx * 1.08, y: cy + ry * 0.76),
-                CGPoint(x: cx - rx * 1.42, y: cy + ry * 1.02)
-            ),
-        ]
-        // Outer (right) cheek whiskers — matching graceful curve on the opposite side
-        let rightWhiskers: [(CGPoint, CGPoint, CGPoint)] = [
-            (
-                CGPoint(x: cx + rx * 0.78, y: cy + ry * 0.26),
-                CGPoint(x: cx + rx * 1.20, y: cy + ry * 0.18),
-                CGPoint(x: cx + rx * 1.56, y: cy + ry * 0.26)
-            ),
-            (
-                CGPoint(x: cx + rx * 0.76, y: cy + ry * 0.45),
-                CGPoint(x: cx + rx * 1.18, y: cy + ry * 0.47),
-                CGPoint(x: cx + rx * 1.54, y: cy + ry * 0.63)
-            ),
-            (
-                CGPoint(x: cx + rx * 0.68, y: cy + ry * 0.63),
-                CGPoint(x: cx + rx * 1.06, y: cy + ry * 0.76),
-                CGPoint(x: cx + rx * 1.38, y: cy + ry * 0.98)
-            ),
-        ]
-        for (start, ctrl, end) in leftWhiskers + rightWhiskers {
+        let orangeWhiskers = pose.catStyle == .orangeTabby
+        let blackWhiskerCtx: GraphicsContext = {
+            if orangeWhiskers { return ctx }
+            var c = ctx
+            if let whiskerPaw = whiskerPaw {
+                // Keep the classic black paw's small markings clear of crossing whiskers.
+                c.clip(to: whiskerPaw, options: .inverse)
+            }
+            return c
+        }()
+        let drawWhisker: (CGPoint, CGPoint, CGPoint) -> Void = { start, ctrl, end in
             var p = Path()
             p.move(to: start)
             p.addQuadCurve(to: end, control: ctrl)
-            if pose.catStyle == .orangeTabby {
+            if orangeWhiskers {
                 ctx.stroke(p, with: .color(OrangeTabby.cream.opacity(0.75)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 ctx.stroke(p, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
             } else {
-                var whiskerCtx = ctx
-                if let whiskerPaw = whiskerPaw {
-                    // Keep the classic black paw's small markings clear of crossing whiskers.
-                    whiskerCtx.clip(to: whiskerPaw, options: .inverse)
-                }
-                whiskerCtx.stroke(
+                blackWhiskerCtx.stroke(
                     p,
                     with: .color(VoidCatFullBodyArtist.blackOutlineColor.opacity(0.45)),
                     style: StrokeStyle(lineWidth: 2.35, lineCap: .round)
                 )
-                whiskerCtx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+                blackWhiskerCtx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
             }
         }
+        // Inner (left) cheek whiskers
+        drawWhisker(CGPoint(x: cx - rx * 0.78, y: cy + ry * 0.26), CGPoint(x: cx - rx * 1.24, y: cy + ry * 0.18 + inhalePull * 0.2), CGPoint(x: cx - rx * 1.66, y: cy + ry * 0.26 + inhalePull * 0.4))
+        drawWhisker(CGPoint(x: cx - rx * 0.76, y: cy + ry * 0.45), CGPoint(x: cx - rx * 1.22, y: cy + ry * 0.47 + inhalePull * 0.15), CGPoint(x: cx - rx * 1.62, y: cy + ry * 0.64 + inhalePull * 0.3))
+        drawWhisker(CGPoint(x: cx - rx * 0.68, y: cy + ry * 0.63), CGPoint(x: cx - rx * 1.08, y: cy + ry * 0.76), CGPoint(x: cx - rx * 1.42, y: cy + ry * 1.02))
+        // Outer (right) cheek whiskers
+        drawWhisker(CGPoint(x: cx + rx * 0.78, y: cy + ry * 0.26), CGPoint(x: cx + rx * 1.20, y: cy + ry * 0.18), CGPoint(x: cx + rx * 1.56, y: cy + ry * 0.26))
+        drawWhisker(CGPoint(x: cx + rx * 0.76, y: cy + ry * 0.45), CGPoint(x: cx + rx * 1.18, y: cy + ry * 0.47), CGPoint(x: cx + rx * 1.54, y: cy + ry * 0.63))
+        drawWhisker(CGPoint(x: cx + rx * 0.68, y: cy + ry * 0.63), CGPoint(x: cx + rx * 1.06, y: cy + ry * 0.76), CGPoint(x: cx + rx * 1.38, y: cy + ry * 0.98))
     }
 
     private static func drawEyes(

@@ -136,7 +136,35 @@ struct VoidCatLimb {
         return atan2(tg.y, tg.x)
     }
 
-    private func sampledPoints(steps: Int = 32) -> (left: [CGPoint], cap: [CGPoint], right: [CGPoint]) {
+    fileprivate struct SampledLimb {
+        let left: [CGPoint]
+        let cap: [CGPoint]
+        let right: [CGPoint]
+        let steps: Int
+
+        var silhouettePath: Path {
+            var p = Path()
+            p.move(to: left[0])
+            for q in left.dropFirst() { p.addLine(to: q) }
+            for q in cap { p.addLine(to: q) }
+            for q in right.reversed() { p.addLine(to: q) }
+            p.closeSubpath()
+            return p
+        }
+
+        func openContourPath(leftStart: CGFloat, rightStart: CGFloat) -> Path {
+            let lIdx = min(steps - 1, max(0, Int((leftStart * CGFloat(steps)).rounded())))
+            let rIdx = min(steps - 1, max(0, Int((rightStart * CGFloat(steps)).rounded())))
+            var p = Path()
+            p.move(to: left[lIdx])
+            for i in (lIdx + 1)...steps { p.addLine(to: left[i]) }
+            for q in cap { p.addLine(to: q) }
+            for i in stride(from: steps, through: rIdx, by: -1) { p.addLine(to: right[i]) }
+            return p
+        }
+    }
+
+    fileprivate func sampled(steps: Int = 32) -> SampledLimb {
         var left: [CGPoint] = []
         var right: [CGPoint] = []
         left.reserveCapacity(steps + 1)
@@ -166,33 +194,15 @@ struct VoidCatLimb {
                 y: tip.y + tg.y * along + n.y * across
             ))
         }
-        return (left, cap, right)
+        return SampledLimb(left: left, cap: cap, right: right, steps: steps)
     }
 
     var silhouettePath: Path {
-        let (left, cap, right) = sampledPoints()
-        var p = Path()
-        p.move(to: left[0])
-        for q in left.dropFirst() { p.addLine(to: q) }
-        for q in cap { p.addLine(to: q) }
-        for q in right.reversed() { p.addLine(to: q) }
-        p.closeSubpath()
-        return p
+        sampled().silhouettePath
     }
 
     func openContourPath(leftStart: CGFloat? = nil, rightStart: CGFloat? = nil) -> Path {
-        let steps = 32
-        let (left, cap, right) = sampledPoints(steps: steps)
-        let ls = leftStart ?? leftStrokeStartT
-        let rs = rightStart ?? rightStrokeStartT
-        let lIdx = min(steps - 1, max(0, Int((ls * CGFloat(steps)).rounded())))
-        let rIdx = min(steps - 1, max(0, Int((rs * CGFloat(steps)).rounded())))
-        var p = Path()
-        p.move(to: left[lIdx])
-        for i in (lIdx + 1)...steps { p.addLine(to: left[i]) }
-        for q in cap { p.addLine(to: q) }
-        for i in stride(from: steps, through: rIdx, by: -1) { p.addLine(to: right[i]) }
-        return p
+        sampled().openContourPath(leftStart: leftStart ?? leftStrokeStartT, rightStart: rightStart ?? rightStrokeStartT)
     }
 
     var sockPath: Path {
@@ -976,7 +986,8 @@ enum VoidCatFullBodyArtist {
         torsoPath: Path,
         in ctx: GraphicsContext
     ) {
-        let shape = limb.silhouettePath
+        let sampled = limb.sampled()
+        let shape = sampled.silhouettePath
 
         if !orange {
             ctx.fill(shape, with: .color(.black))
@@ -986,12 +997,12 @@ enum VoidCatFullBodyArtist {
             } else {
                 // Full continuous anatomical open-root contour (matching Orange Tabby's clear arm/leg separation!)
                 ctx.stroke(
-                    limb.openContourPath(),
+                    sampled.openContourPath(leftStart: limb.leftStrokeStartT, rightStart: limb.rightStrokeStartT),
                     with: .color(Self.blackOutlineColor.opacity(0.92)),
                     style: blackStyle
                 )
             }
-            drawBlackPawDetails(limb, in: ctx)
+            drawBlackPawDetails(limb, silhouette: shape, in: ctx)
             return
         }
 
@@ -1025,7 +1036,11 @@ enum VoidCatFullBodyArtist {
         if limb.isFar {
             ctx.stroke(shape, with: .color(OrangeTabby.ink), style: outlineStyle)
         } else {
-            ctx.stroke(limb.openContourPath(), with: .color(OrangeTabby.ink), style: outlineStyle)
+            ctx.stroke(
+                sampled.openContourPath(leftStart: limb.leftStrokeStartT, rightStart: limb.rightStrokeStartT),
+                with: .color(OrangeTabby.ink),
+                style: outlineStyle
+            )
         }
     }
 
@@ -1081,7 +1096,7 @@ enum VoidCatFullBodyArtist {
         }
     }
 
-    private static func drawBlackPawDetails(_ limb: VoidCatLimb, in ctx: GraphicsContext) {
+    private static func drawBlackPawDetails(_ limb: VoidCatLimb, silhouette: Path, in ctx: GraphicsContext) {
         let vis = limb.detailVisibility
         guard vis > 0.05 else { return }
         let angle = limb.tipAngle
@@ -1089,7 +1104,7 @@ enum VoidCatFullBodyArtist {
         let tipBase = limb.p3
 
         var local = ctx
-        local.clip(to: limb.silhouettePath)
+        local.clip(to: silhouette)
         local.translateBy(x: tipBase.x, y: tipBase.y)
         local.rotate(by: .radians(Double(angle)))
 

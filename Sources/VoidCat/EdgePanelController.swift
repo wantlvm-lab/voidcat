@@ -471,6 +471,7 @@ final class EdgePanelController {
     private var pointerTimerHz: Double = 0
     private var lastPointerLocation: NSPoint = .zero
     private var lastOptionKeyHeld: Bool = false
+    private var lastPointerActivityAt: TimeInterval = Date.timeIntervalSinceReferenceDate
     private let pressMonitor = GlobalEventMonitorBox()
     private var capturedMousePress = false
     /// Whether the panel currently has the expanded frame (may lag behind isShelfOpen while closing).
@@ -602,15 +603,20 @@ final class EdgePanelController {
 
     /// Dynamically adapts pointer-passthrough timer frequency to system/cat power state:
     /// - Hidden / display asleep / system asleep / screen locked: 0 Hz (timer completely invalidated).
-    /// - Cat in deep idle sleep (25s+ cursor stillness): 15 Hz (75% fewer main-thread wakeups).
+    /// - Cat in deep idle sleep (18s+ cursor stillness): 8 Hz.
+    /// - Stationary mouse (1.5s+ without movement/buttons/Option): 12 Hz.
     /// - Active desktop usage: 60 Hz with coalescing tolerance.
     private func syncPointerTimer() {
         let power = CatPowerState.shared
+        let now = Date.timeIntervalSinceReferenceDate
+        let stationary = (now - lastPointerActivityAt) >= 1.5
         let targetHz: Double
         if power.isRenderPaused {
             targetHz = 0
         } else if power.isCatDeepSleeping && !store.isShelfOpen && !dragSessionActive && !CatPointerTracker.carryActive {
-            targetHz = 15.0
+            targetHz = 8.0
+        } else if stationary && !store.isShelfOpen && !dragSessionActive && !CatPointerTracker.carryActive && !capturedMousePress {
+            targetHz = 12.0
         } else {
             targetHz = 60.0
         }
@@ -626,7 +632,7 @@ final class EdgePanelController {
                 self?.updatePointerPassthrough()
             }
         }
-        timer.tolerance = targetHz >= 60.0 ? 0.004 : 0.02
+        timer.tolerance = targetHz >= 60.0 ? 0.004 : 0.025
         RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .eventTracking)
         pointerTimer = timer
@@ -743,11 +749,17 @@ final class EdgePanelController {
         let mouse = NSEvent.mouseLocation
         let buttons = NSEvent.pressedMouseButtons
         let optionHeld = NSEvent.modifierFlags.contains(.option)
-        if pointerTimerHz < 60.0 && (mouse != lastPointerLocation || buttons != 0 || optionHeld != lastOptionKeyHeld) {
-            // Wake pointer polling straight back to 60Hz the moment the user touches the mouse or holds ⌥.
-            if CatPowerState.shared.isCatDeepSleeping {
-                CatPowerState.shared.isCatDeepSleeping = false
+        let movedOrPressed = mouse != lastPointerLocation || buttons != 0 || optionHeld != lastOptionKeyHeld
+        if movedOrPressed {
+            lastPointerActivityAt = Date.timeIntervalSinceReferenceDate
+            if pointerTimerHz < 60.0 {
+                // Wake pointer polling straight back to 60Hz the moment the user moves, clicks, or holds ⌥.
+                if CatPowerState.shared.isCatDeepSleeping {
+                    CatPowerState.shared.isCatDeepSleeping = false
+                }
+                syncPointerTimer()
             }
+        } else if pointerTimerHz >= 60.0 {
             syncPointerTimer()
         }
         lastPointerLocation = mouse
