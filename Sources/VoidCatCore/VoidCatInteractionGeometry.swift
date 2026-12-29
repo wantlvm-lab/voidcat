@@ -31,12 +31,14 @@ public struct VoidCatInteractionGeometry: Sendable {
     }
 
     public static let frontMargin: Double = 18
-    /// Subtle resting peek when the pocket is empty and auto-dodge is enabled (paws tucked, no cursor chasing).
+    /// Tucked peek level while shyly dodging a close-range hover (paws tucked, solid opaque).
     public static let emptyRestingEmerge: Double = 0.22
-    /// Horizontal tuck offset toward the docked bezel while shyly dodging an ordinary hover.
+    /// Normal outstretched resting peek used to anchor the close-range dodge trigger zone.
+    public static let emptyDodgeTriggerEmerge: Double = 0.36
+    /// Horizontal tuck offset toward the docked bezel while shyly dodging a close-range hover.
     public static let emptyDodgeTuckOffset: Double = 44.0
-    /// Minimum opacity while dodging so the cat stays faintly visible on screen at all times.
-    public static let emptyDodgeOpacity: Double = 0.24
+    /// Keep the cat 100% opaque while dodging (no ghost transparency).
+    public static let emptyDodgeOpacity: Double = 1.0
 
     private var lean: Double {
         let e = max(0, min(1, emerge))
@@ -207,25 +209,28 @@ public struct VoidCatInteractionGeometry: Sendable {
         return false
     }
 
-    /// Invariant hover trigger zone anchored to the resting empty silhouette (independent of live dodge tuck)
-    /// so ducking away from the cursor never causes an enter/exit oscillation loop.
+    /// Invariant close-range hover trigger zone anchored to the normal outstretched empty silhouette
+    /// (independent of live dodge tuck) so ducking away from the cursor never oscillates.
     public func containsEmptyDodgeZone(_ panelPoint: CGPoint, padding: Double = 10) -> Bool {
         guard insidePanel(panelPoint) else { return false }
         let rest = VoidCatInteractionGeometry(
             panelSize: panelSize,
             edgeSide: edgeSide,
-            emerge: Self.emptyRestingEmerge,
+            emerge: Self.emptyDodgeTriggerEmerge,
             belly: 0,
             headShiftX: 0,
             headShiftY: 0,
             scale: scale
         )
+        if rest.containsCat(panelPoint, pawReach: 0.74) {
+            return true
+        }
         let p = rest.interiorPoint(panelPoint)
         let h = rest.head
         let s = scale
         let pad = max(0, padding) * s
 
-        // Head + ears envelope (generous slightly outward so dodging begins right before blocking edge UI).
+        // Head + ears envelope (slightly padded so dodging starts right as the cursor nears the cat).
         if ellipse(p, Double(h.x), Double(h.y), (38.7 + 4) * s + pad, (25.5 + 4) * s + pad) {
             return true
         }
@@ -233,7 +238,9 @@ public struct VoidCatInteractionGeometry: Sendable {
         let y = Double(p.y)
         let earTop = Double(h.y) - 55 * s - pad
         let earBottom = Double(h.y) + 64 * s + pad
-        let frontEdge = Double(h.x) + 39 * s + pad
+        // Covers the cheek and resting outstretched paw (~105pt from bezel) plus small padding,
+        // without triggering when the cursor is further out on the desktop.
+        let frontEdge = Double(h.x) + 62 * s + pad
         return x >= 0 && x <= frontEdge && y >= earTop && y <= earBottom
     }
 

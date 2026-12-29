@@ -574,15 +574,20 @@ final class VoidCatCoreTests: XCTestCase {
     }
 
     func testEmptyDodgeZoneMirrorSymmetryAndInvariance() {
+        XCTAssertEqual(VoidCatInteractionGeometry.emptyDodgeOpacity, 1.0)
         let size = CGSize(width: 200, height: 228)
         let leftDodging = VoidCatInteractionGeometry(panelSize: size, edgeSide: .left, emerge: 0.9)
-        let leftRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .left, emerge: VoidCatInteractionGeometry.emptyRestingEmerge)
-        let rightRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .right, emerge: VoidCatInteractionGeometry.emptyRestingEmerge)
+        let leftRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .left, emerge: VoidCatInteractionGeometry.emptyDodgeTriggerEmerge)
+        let rightRest = VoidCatInteractionGeometry(panelSize: size, edgeSide: .right, emerge: VoidCatInteractionGeometry.emptyDodgeTriggerEmerge)
 
         let headPanel = leftRest.panelPoint(leftRest.head)
         XCTAssertTrue(leftRest.containsEmptyDodgeZone(headPanel))
         XCTAssertTrue(leftDodging.containsEmptyDodgeZone(headPanel))
         XCTAssertTrue(rightRest.containsEmptyDodgeZone(rightRest.panelPoint(rightRest.head)))
+        // Close resting paw area triggers tuck; further out on the desktop keeps normal outstretched reach
+        XCTAssertTrue(leftRest.containsEmptyDodgeZone(CGPoint(x: 100, y: leftRest.head.y + 30)))
+        XCTAssertFalse(leftRest.containsEmptyDodgeZone(CGPoint(x: 150, y: leftRest.head.y + 20)))
+        XCTAssertFalse(rightRest.containsEmptyDodgeZone(CGPoint(x: size.width - 150, y: rightRest.head.y + 20)))
         XCTAssertFalse(leftRest.containsEmptyDodgeZone(CGPoint(x: size.width - 10, y: 10)))
         XCTAssertFalse(rightRest.containsEmptyDodgeZone(CGPoint(x: 10, y: 10)))
 

@@ -756,7 +756,7 @@ final class VoidCatRigController: ObservableObject {
         if !headless {
             CatPointerTracker.isTransientRigAction = isTransientAction
         }
-        let isEmptyQuietMode = !headless
+        let canAutoDodgeEmpty = !headless
             && CatPointerTracker.autoDodgeWhenEmpty
             && itemCount == 0
             && !shelfOpen
@@ -770,14 +770,14 @@ final class VoidCatRigController: ObservableObject {
             && !isTransientAction
 
         var isDodgingHover = false
-        if isEmptyQuietMode && CatPointerTracker.panelFrame != .zero {
+        if canAutoDodgeEmpty && CatPointerTracker.panelFrame != .zero {
             let frame = CatPointerTracker.panelFrame
             let mouse = NSEvent.mouseLocation
             let panelPoint = CGPoint(x: mouse.x - frame.minX, y: frame.maxY - mouse.y)
             let restingGeo = VoidCatInteractionGeometry(
                 panelSize: frame.size,
                 edgeSide: edgeSide,
-                emerge: VoidCatInteractionGeometry.emptyRestingEmerge
+                emerge: VoidCatInteractionGeometry.emptyDodgeTriggerEmerge
             )
             if restingGeo.containsEmptyDodgeZone(panelPoint, padding: 10) {
                 dodgeExitDeadline = clock + 0.45
@@ -790,14 +790,16 @@ final class VoidCatRigController: ObservableObject {
         }
         emptyDodge.target = isDodgingHover ? 1.0 : 0.0
 
+        // Only suppress reaching & mouse play while actively dodging a close-range hover;
+        // everywhere else on the desktop, keep the exact outstretched behavior of the previous version.
         let awakeTrackFactor = Self.clamp(1.0 - max(sleep.value * 1.4, drowsy.value * 0.85), 0.0, 1.0)
-        let emptyReachSuppression = isEmptyQuietMode ? 0.0 : 1.0
-        let effectiveFarPeek = farPeek * awakeTrackFactor * emptyReachSuppression
-        let effectiveOppositeEffort = oppositeEdgeEffort * awakeTrackFactor * emptyReachSuppression
+        let dodgeSuppression = isDodgingHover ? 0.0 : 1.0
+        let effectiveFarPeek = farPeek * awakeTrackFactor * dodgeSuppression
+        let effectiveOppositeEffort = oppositeEdgeEffort * awakeTrackFactor * dodgeSuppression
 
         // Playful mouse-snatching ("抢鼠标") when the cursor is around the cat!
         let canPlayWithMouse = !headless
-            && !isEmptyQuietMode
+            && !isDodgingHover
             && !shelfOpen
             && !swallowing
             && !isSuckingBack
@@ -1086,8 +1088,8 @@ final class VoidCatRigController: ObservableObject {
         pawOpen.target = pawOpenTarget
 
         // Targets ---------------------------------------------------------
-        // Keep the cat comfortably peeking out; when empty with auto-dodge on, stay slim with paws tucked.
-        let basePeek = isEmptyQuietMode ? VoidCatInteractionGeometry.emptyRestingEmerge : 0.36
+        // Keep the cat comfortably peeking out with paw extended; only tuck in while dodging close hover.
+        let basePeek = 0.36
         let playLean = 0.14 * playAttention.value + 0.10 * max(0, pawSwat.value) + playEmergeOffset
         var emergeTarget: Double
         if isDigesting {
@@ -1105,9 +1107,9 @@ final class VoidCatRigController: ObservableObject {
             emergeTarget = 0.62
         } else if CatPointerTracker.carryActive {
             // Keep canonical docked peek level steady while carried so snap-to-dock lands with 0.0pt jump.
-            emergeTarget = 0.36
-        } else if isEmptyQuietMode {
-            // Quiet empty companion: slim edge peek regardless of cursor distance.
+            emergeTarget = basePeek
+        } else if isDodgingHover {
+            // Close-range hover dodge: shyly tuck into the edge while staying 100% opaque.
             emergeTarget = VoidCatInteractionGeometry.emptyRestingEmerge
         } else if isSleeping {
             // Tucked cozy into the edge for a peaceful nap!
@@ -1119,8 +1121,8 @@ final class VoidCatRigController: ObservableObject {
         }
         emerge.target = min(1, emergeTarget)
         // Reaching paw stays extended in normal & hover states;
-        // tucks away snugly when empty-quiet, sleeping, or during swallow/burp/digest one-shot animations.
-        if isBurpLocked || isDigesting || swallowing || isSuckingBack || isSleeping || isEmptyQuietMode {
+        // tucks away snugly during close-range dodge, sleep, or swallow/burp/digest one-shot animations.
+        if isBurpLocked || isDigesting || swallowing || isSuckingBack || isSleeping || isDodgingHover {
             pawReach.target = 0.0
         } else if shelfOpen {
             pawReach.target = 0.85
@@ -1212,7 +1214,7 @@ final class VoidCatRigController: ObservableObject {
         }
         mouth.target = mouthTarget
 
-        if isEmptyQuietMode {
+        if canAutoDodgeEmpty {
             petting.reset()
         } else {
             updatePetting()
@@ -1377,7 +1379,7 @@ final class VoidCatRigController: ObservableObject {
             let emergeOmega = shelfOpen ? 13.5 : 14.5
             let emergeZeta = shelfOpen ? 0.96 : 0.98
             emerge.step(dt: dt, omega: emergeOmega, zeta: emergeZeta)
-            pawReach.step(dt: dt, omega: 11.5, zeta: 0.92)
+            pawReach.step(dt: dt, omega: isDodgingHover ? 17.0 : 11.5, zeta: 0.92)
             effort.step(dt: dt, omega: 10.5, zeta: 0.90)
             pawSwat.step(dt: dt, omega: 22.0, zeta: 0.56)
             pawSwatArc.step(dt: dt, omega: 20.0, zeta: 0.54)
@@ -1416,7 +1418,7 @@ final class VoidCatRigController: ObservableObject {
             dizzy.step(dt: dt, omega: 11.0, zeta: 0.82)
             drowsy.step(dt: dt, omega: 5.5, zeta: 0.92)
             sleep.step(dt: dt, omega: isSleeping ? 4.8 : 15.0, zeta: 0.90)
-            let dodgeOmega = isDodgingHover ? 15.0 : (isEmptyQuietMode ? 10.5 : 16.0)
+            let dodgeOmega = isDodgingHover ? 15.0 : (canAutoDodgeEmpty ? 10.5 : 16.0)
             let dodgeZeta = isDodgingHover ? 0.92 : 0.86
             emptyDodge.step(dt: dt, omega: dodgeOmega, zeta: dodgeZeta)
             facingScaleX.step(dt: dt, omega: 14.0, zeta: 0.78)
@@ -1472,7 +1474,7 @@ final class VoidCatRigController: ObservableObject {
         pose.belly = max(0, belly.value)
         pose.headTilt = headTilt.value
         let horizHead = Self.clamp((toMouseX - 160.0) / 420.0, -0.6, 1.0)
-        let headTrackWeight = isEmptyQuietMode ? (0.35 * (1.0 - emptyDodge.value)) : 1.0
+        let headTrackWeight = isDodgingHover ? 0.25 : 1.0
         pose.headShiftX = CatPointerTracker.carryActive ? 0 : (-4.5 * horizHead * awakeTrackFactor * headTrackWeight - 5.5 * effectiveFarPeek - 4.2 * max(0, pawSwat.value))
         pose.headShiftY = CatPointerTracker.carryActive ? 0 : (2.5 * Self.clamp(toMouseY / 300.0, -1, 1) * awakeTrackFactor * headTrackWeight + 1.8 * pawAimY.value * playAttention.value + 3.2 * sleep.value)
         pose.eyeWide = Self.clamp(eyeWide.value, 0, 1)
@@ -1587,10 +1589,6 @@ struct VoidCatMascotView: View {
                     p.flipGlyphsX = visualScaleX < 0
                     return p
                 }()
-                let dodgeAlpha = max(
-                    VoidCatInteractionGeometry.emptyDodgeOpacity,
-                    1.0 - (1.0 - VoidCatInteractionGeometry.emptyDodgeOpacity) * pose.emptyDodge
-                )
                 ZStack {
                     Canvas { context, size in
                         VoidCatArtist.draw(pose: renderPose, in: &context, size: size)
@@ -1599,7 +1597,6 @@ struct VoidCatMascotView: View {
                     // Crisp single rim + subtle grounding shadow (trimmed from 3 layered blurs to ease CA overhead).
                     .shadow(color: catStyle == .orangeTabby ? OrangeTabby.cream.opacity(0.45) : Color.white.opacity(0.48), radius: 1.0, x: 0, y: 0)
                     .shadow(color: Color.black.opacity(0.18), radius: 3.2, x: 0, y: 1.8)
-                    .opacity(dodgeAlpha)
 
                     if itemCount > 0 && !shelfOpen && !carried {
                         let badgePos = VoidCatArtist.headTopBadgePosition(
