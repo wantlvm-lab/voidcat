@@ -512,16 +512,13 @@ struct EdgeShelfRootView: View {
 
         ZStack {
             if showOptionDodgeHint {
-                EmptyDodgeOptionHintPill(
-                    text: L10n.t(.emptyDodgeOptionHint, language: store.settings.language),
-                    catStyle: store.settings.catStyle
-                )
-                .transition(.opacity.combined(with: .offset(y: 4)))
+                EmptyDodgeOptionHintPill(catStyle: store.settings.catStyle)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .frame(width: panelWidth, alignment: isRight ? .trailing : .leading)
-        .position(x: panelWidth / 2, y: max(18, labelY + 6))
+        .position(x: panelWidth / 2, y: max(18, labelY + 12))
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.16), value: showOptionDodgeHint)
     }
@@ -940,38 +937,28 @@ final class EmptyHintState: ObservableObject {
     }
 }
 
-/// Non-interactive compact sticker pill shown right above the tucked empty cat to teach `⌥ + drag`.
+/// Non-interactive minimal translucent `⌥` keycap shown above the tucked empty cat.
 struct EmptyDodgeOptionHintPill: View {
-    let text: String
     let catStyle: VoidCatStyle
 
     private var isOrange: Bool { catStyle == .orangeTabby }
 
     var body: some View {
-        HStack(spacing: 3.5) {
-            Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(isOrange ? OrangeTabby.stripe : Color(red: 0.72, green: 0.64, blue: 1.0))
-            Text(text)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundStyle(isOrange ? OrangeTabby.ink : Color.white.opacity(0.96))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .padding(.horizontal, 7.5)
-        .padding(.vertical, 3.2)
-        .background(
-            Capsule()
-                .fill(isOrange ? OrangeTabby.cream.opacity(0.96) : Color(red: 0.06, green: 0.06, blue: 0.09).opacity(0.94))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(
-                            isOrange ? OrangeTabby.ink : VoidCatFullBodyArtist.blackOutlineColor.opacity(0.94),
-                            lineWidth: 1.35
-                        )
-                )
-        )
-        .shadow(color: Color.black.opacity(0.24), radius: 3.0, y: 1.4)
-        .allowsHitTesting(false)
+        Text("⌥")
+            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+            .foregroundStyle(isOrange ? OrangeTabby.ink.opacity(0.86) : Color.white.opacity(0.90))
+            .frame(width: 22, height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOrange ? OrangeTabby.cream.opacity(0.56) : Color(red: 0.08, green: 0.08, blue: 0.11).opacity(0.46))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(
+                                isOrange ? OrangeTabby.ink.opacity(0.34) : Color.white.opacity(0.36),
+                                lineWidth: 0.9
+                            )
+                    )
+            )
+            .allowsHitTesting(false)
     }
 }

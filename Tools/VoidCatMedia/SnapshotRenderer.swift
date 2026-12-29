@@ -658,14 +658,11 @@ enum SnapshotRenderer {
                                     VStack {
                                         HStack {
                                             if !isLeft { Spacer() }
-                                            EmptyDodgeOptionHintPill(
-                                                text: L10n.t(.emptyDodgeOptionHint, language: .zhHans),
-                                                catStyle: row.1
-                                            )
+                                            EmptyDodgeOptionHintPill(catStyle: row.1)
                                             if isLeft { Spacer() }
                                         }
-                                        .padding(.horizontal, 8)
-                                        .padding(.top, 4)
+                                        .padding(.horizontal, 6)
+                                        .padding(.top, 5)
                                         Spacer()
                                     }
                                 }
