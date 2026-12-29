@@ -22,11 +22,20 @@ jobs:
 
       - name: Run standalone assertion checks
         run: |
-          BIN_DIR="$(swift build --show-bin-path)"
-          swiftc -I "$BIN_DIR" scripts/check_petting_head.swift "$BIN_DIR/libVoidCatCore.a" -o /tmp/check_petting_head
-          /tmp/check_petting_head
-          swiftc -parse-as-library -I "$BIN_DIR" scripts/check_interaction_gif.swift "$BIN_DIR/libVoidCatCore.a" -o /tmp/check_interaction_gif
-          /tmp/check_interaction_gif
+          ARCH="$(uname -m)"
+          CORE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/voidcat-core.XXXXXX")"
+          trap 'rm -rf "$CORE_DIR"' EXIT
+          swiftc -O -target "${ARCH}-apple-macosx13.0" \
+            -emit-module -emit-library -static \
+            -module-name VoidCatCore \
+            -parse-as-library \
+            Sources/VoidCatCore/*.swift \
+            -emit-module-path "$CORE_DIR/VoidCatCore.swiftmodule" \
+            -o "$CORE_DIR/libVoidCatCore.a"
+          swiftc -target "${ARCH}-apple-macosx13.0" -I "$CORE_DIR" scripts/check_petting_head.swift "$CORE_DIR/libVoidCatCore.a" -o "$CORE_DIR/check_petting_head"
+          "$CORE_DIR/check_petting_head"
+          swiftc -target "${ARCH}-apple-macosx13.0" -parse-as-library -I "$CORE_DIR" scripts/check_interaction_gif.swift "$CORE_DIR/libVoidCatCore.a" -o "$CORE_DIR/check_interaction_gif"
+          "$CORE_DIR/check_interaction_gif"
 
       - name: Build release binary
         run: swift build -c release

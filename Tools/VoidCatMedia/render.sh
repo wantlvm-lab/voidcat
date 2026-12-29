@@ -28,10 +28,24 @@ case "$MODE" in
     ;;
 esac
 
-swift build
-BIN_DIR="$(swift build --show-bin-path)"
 TOOL_BIN="${TMPDIR:-/tmp}/voidcat-media-tool"
 ARCH="$(uname -m)"
+CORE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/voidcat-core.XXXXXX")"
+trap 'rm -rf "$CORE_DIR"' EXIT
+
+CORE_SOURCES=()
+while IFS= read -r file; do
+  CORE_SOURCES+=("$file")
+done < <(find "$ROOT_DIR/Sources/VoidCatCore" -maxdepth 1 -name '*.swift' | sort)
+
+echo "==> Compiling VoidCatCore module (${ARCH})..."
+swiftc -O -target "${ARCH}-apple-macosx13.0" \
+  -emit-module -emit-library -static \
+  -module-name VoidCatCore \
+  -parse-as-library \
+  "${CORE_SOURCES[@]}" \
+  -emit-module-path "$CORE_DIR/VoidCatCore.swiftmodule" \
+  -o "$CORE_DIR/libVoidCatCore.a"
 
 APP_SOURCES=()
 while IFS= read -r file; do
@@ -47,10 +61,12 @@ done < <(find "$ROOT_DIR/Tools/VoidCatMedia" -maxdepth 1 -name '*.swift' | sort)
 
 echo "==> Compiling standalone media tool (${TOOL_BIN}, ${ARCH})..."
 swiftc -O -target "${ARCH}-apple-macosx13.0" \
-  -I "$BIN_DIR" \
+  -I "$CORE_DIR" \
   "${APP_SOURCES[@]}" \
   "${MEDIA_SOURCES[@]}" \
-  "$BIN_DIR/libVoidCatCore.a" \
+  "$CORE_DIR/libVoidCatCore.a" \
   -o "$TOOL_BIN"
 
+rm -rf "$CORE_DIR"
+trap - EXIT
 exec "$TOOL_BIN" "$FLAG" "$OUT_DIR" "$@"
