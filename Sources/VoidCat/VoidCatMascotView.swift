@@ -50,7 +50,7 @@ enum CatPointerTracker {
     /// Current edge panel frame in AppKit screen coordinates (origin bottom-left).
     static var panelFrame: NSRect = .zero
     static var edgeSide: VoidEdgeSide = .right
-    /// True in --render-snapshots headless mode: no live mouse reads, deterministic poses.
+    /// True in headless snapshot/media rendering mode: no live mouse reads, deterministic poses.
     static var headless: Bool = false
     /// True while the user hid the desktop cat from the menu bar (reactively pauses rendering & timers).
     static var isPanelHidden: Bool {

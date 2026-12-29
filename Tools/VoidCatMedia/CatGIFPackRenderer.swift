@@ -3,7 +3,7 @@ import SwiftUI
 import VoidCatCore
 
 /// Programmatic high-craft animated GIF pack generator starring Classic Black VoidCat.
-/// Invoked via `VoidCat --render-gifs <outputDir>` to export 6 seamless looping 512×512 reaction GIFs
+/// Invoked via `Tools/VoidCatMedia/render.sh gifs <outputDir>` to export 6 seamless looping 512×512 reaction GIFs
 /// encoded with ffmpeg's adaptive 256-color `palettegen` + `paletteuse` pipeline.
 @MainActor
 enum CatGIFPackRenderer {

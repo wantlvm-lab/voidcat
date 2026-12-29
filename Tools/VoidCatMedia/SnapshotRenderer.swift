@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import VoidCatCore
 
-/// Headless macOS SwiftUI ImageRenderer snapshot utility invoked via `VoidCat --render-snapshots <dir>`.
+/// Headless macOS SwiftUI ImageRenderer snapshot utility invoked via `Tools/VoidCatMedia/render.sh snapshots <dir>`.
 /// Renders 4 states of EdgeShelfRootView at 2x scale onto a split Light + Dark macOS backdrop
 /// so CI visually verifies VoidCat visibility, positioning, and layout in every state.
 @MainActor

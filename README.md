@@ -16,6 +16,7 @@ Drag files, images, animated GIFs, URLs, or text snippets to the edge of your sc
   - **Scruff-Carry & Multi-Monitor Dragging**: Pull VoidCat out from the screen edge to reveal its full dangling body, carry it seamlessly across multi-monitor seams, turn smoothly near the opposite outer bezel, shake it mid-air for `@_@` dizzy stars, or release it in open air for a comedic vertical free-fall and side-edge re-emergence.
   - **Growing Belly, Burp & Synthesized Audio**: Its belly rounds out as items accumulate (fullest at 6 items, triggering a burp the first time it fills up) and plays a satisfied digest wiggle on clear—paired with gentle synthesized sounds (`AVAudioEngine`, auto-pauses after 2.5s of silence).
   - **Idle Sleep & Power Saving**: Gets drowsy after 18s of cursor stillness and curls into deep sleep at 25s (`◡ ◡` eyes, floating `Z z z`, drops to 20fps / 15Hz); completely pauses rendering and timers (0fps / 0Hz) when hidden, display asleep, screen locked, or system asleep.
+  - **Empty-Pocket Auto-Tuck & Click-Through**: When the pocket is empty, moving your cursor close tucks its paw in and ducks **solid (100% opaque)** into the edge with click-through and a minimal translucent `⌥` keycap (`⌥ Option` to interact; dragging files wakes it instantly). Configurable in Settings.
 
 ### Practical Cross-App Drop Shelf
 - **Frameless Orbiting Miniatures**: No toolbars or heavy card chrome—up to 6 miniature items float around the cat at once (scroll wheel rotates through more with a compact pager indicator), auto-collapsing on outside click or drag-out (configurable).
@@ -23,7 +24,7 @@ Drag files, images, animated GIFs, URLs, or text snippets to the edge of your sc
 - **Multi-Select & Native Batch Drag-Out**:
   - Native AppKit `NSDraggingSource` drag-out compatible with Finder, browsers, chat apps, and IDEs;
   - **`⌘ + Click` Multi-Select**: Select multiple floating items, then drag any selected item or the **Drag Selected / Drag All** pill to export them together with a real stacked miniature preview—or batch-delete them;
-  - **Quick Context Actions**: Native **Quick Look**, **Reveal in Finder**, offline Apple `Vision` OCR (Chinese + English), **Compress to JPEG**, Pin (keep after drag-out), and Remove.
+  - **Quick Context Actions**: Native **Quick Look**, **Reveal in Finder**, offline Apple `Vision` OCR (auto language detection), **Compress to JPEG**, Pin (keep after drag-out), and Remove.
 - **Optional Auto-Catch Screenshots**: Off by default; when enabled, captures both macOS screenshot files and clipboard screenshots (QQ, WeChat, Snipaste, system screenshot shortcuts).
 - **Menu Bar & 12 Languages**: Menu bar icon with live count, instant switching across Follow System + 12 languages (including RTL Arabic), Launch at Login (`SMAppService`), and temporary hide/show toggle.
 
@@ -55,8 +56,8 @@ To package a Universal `.dmg` disk image (`arm64` + `x86_64`):
 # Run XCTest suite
 swift test
 
-# Render offscreen verification snapshots to dist/snapshots
-./dist/VoidCat.app/Contents/MacOS/VoidCat --render-snapshots dist/snapshots
+# Render offscreen verification snapshots to dist/snapshots (standalone tool, excluded from release app)
+bash Tools/VoidCatMedia/render.sh snapshots dist/snapshots
 ```
 
 ## License
