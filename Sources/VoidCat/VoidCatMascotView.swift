@@ -9,14 +9,14 @@ enum VoidCatMascotState: Equatable {
 }
 
 /// Reactive power & sleep state shared between `EdgePanelController` (system/display/lock observers),
-/// `VoidCatRigController` (idle deep-sleep), and `VoidCatMascotView` (`TimelineView` pause/FPS control).
+/// `VoidCatRigController` (idle deep-sleep), and `VoidCatVectorLayerView` (display-link pause control).
 @MainActor
 final class CatPowerState: ObservableObject {
     static let shared = CatPowerState()
 
     /// True whenever rendering & pointer polling should be completely paused (0 fps, 0 timer wakeups).
     @Published private(set) var isRenderPaused: Bool = false
-    /// True while the cat is in deep idle sleep (allows pointer polling to drop from 60Hz to 15Hz).
+    /// True while the cat is in deep idle sleep (allows pointer polling to drop from 60Hz to 8Hz).
     @Published var isCatDeepSleeping: Bool = false
 
     var isPanelHidden: Bool = false { didSet { syncPaused() } }
@@ -272,19 +272,17 @@ struct VoidCatPose {
 
 /// 60fps physics controller for the single unified VoidCat rig.
 @MainActor
-final class VoidCatRigController: ObservableObject {
-    // Inputs (plain values written by the view; no publishing needed because TimelineView redraws every frame)
+final class VoidCatRigController {
+    // Inputs (plain values written directly by `VoidCatVectorLayerView` / headless preview)
     var shelfOpen = false
     var dragTargeted = false
     var swallowPulse = false
     var hovered = false
     var edgeSide: VoidEdgeSide = .right
     var itemCount: Int = 0
-    /// Published ONLY on awake ↔ deep-sleep transitions so EdgePanelController adapts pointer polling.
-    @Published private(set) var isDeepSleeping: Bool = false
-    /// Published ONLY on FPS tier transitions (60fps active / 10fps calm idle / 6fps dodge or deep sleep).
-    @Published private(set) var targetFrameInterval: Double = 1.0 / 60.0
-    /// Synchronous mirror read directly by `VoidCatVectorLayerView` without async SwiftUI publishing lag.
+    /// Edge-deduped sleep flag synced into `CatPowerState.shared.isCatDeepSleeping`.
+    private var lastDeepSleeping: Bool = false
+    /// Desired frame interval read synchronously by `VoidCatVectorLayerView` (60fps / 10fps / 6fps).
     var latestDesiredInterval: Double = 1.0 / 60.0
 
     private var emerge = RigSpring(0.36)
@@ -751,9 +749,9 @@ final class VoidCatRigController: ObservableObject {
         let justWokeUp = !headless && (clock - wakeUpAt) >= 0 && (clock - wakeUpAt) < 0.45
 
         let deepSleepNow = !headless && isSleeping && sleep.value > 0.96
-        if deepSleepNow != isDeepSleeping {
-            DispatchQueue.main.async { [weak self] in
-                self?.isDeepSleeping = deepSleepNow
+        if deepSleepNow != lastDeepSleeping {
+            lastDeepSleeping = deepSleepNow
+            DispatchQueue.main.async {
                 if CatPowerState.shared.isCatDeepSleeping != deepSleepNow {
                     CatPowerState.shared.isCatDeepSleeping = deepSleepNow
                 }
@@ -1530,14 +1528,6 @@ final class VoidCatRigController: ObservableObject {
             }
         }
         latestDesiredInterval = desiredInterval
-        if !headless && abs(desiredInterval - targetFrameInterval) > 0.0005 {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if abs(self.targetFrameInterval - desiredInterval) > 0.0005 {
-                    self.targetFrameInterval = desiredInterval
-                }
-            }
-        }
 
         var pose = VoidCatPose()
         pose.emerge = emerge.value
@@ -1689,7 +1679,7 @@ private struct VoidCatHeadlessMascotView: View {
     var catStyle: VoidCatStyle = .classicBlack
     var carried: Bool = false
 
-    @StateObject private var rig = VoidCatRigController()
+    private let rig = VoidCatRigController()
 
     var body: some View {
         ZStack(alignment: edgeSide == .right ? .topLeading : .topTrailing) {
