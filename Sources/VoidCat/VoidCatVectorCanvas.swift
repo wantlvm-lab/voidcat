@@ -122,6 +122,24 @@ struct VoidCatCanvasContext {
         }
     }
 
+    mutating func clip(to path: CGPath, options: GraphicsContext.ClipOptions = []) {
+        switch backend {
+        case .swiftUI(var ctx):
+            ctx.clip(to: Path(path), options: options)
+            backend = .swiftUI(ctx)
+        case .caLayer(let builder):
+            let id = builder.nextClipID()
+            clips.append(
+                VoidCatClipStep(
+                    id: id,
+                    path: path,
+                    transform: transform,
+                    isInverse: options.contains(.inverse)
+                )
+            )
+        }
+    }
+
     func fill(_ path: Path, with shading: VoidCatShading) {
         switch backend {
         case .swiftUI(var ctx):
@@ -130,6 +148,22 @@ struct VoidCatCanvasContext {
         case .caLayer(let builder):
             builder.recordFill(
                 path: path.cgPath,
+                color: shading.swiftUIColor,
+                transform: transform,
+                opacity: opacity,
+                clips: clips
+            )
+        }
+    }
+
+    func fill(_ path: CGPath, with shading: VoidCatShading) {
+        switch backend {
+        case .swiftUI(var ctx):
+            ctx.opacity = opacity
+            ctx.fill(Path(path), with: .color(shading.swiftUIColor))
+        case .caLayer(let builder):
+            builder.recordFill(
+                path: path,
                 color: shading.swiftUIColor,
                 transform: transform,
                 opacity: opacity,
@@ -152,6 +186,29 @@ struct VoidCatCanvasContext {
                 opacity: opacity,
                 clips: clips
             )
+        }
+    }
+
+    func stroke(_ path: CGPath, with shading: VoidCatShading, style: StrokeStyle) {
+        switch backend {
+        case .swiftUI(var ctx):
+            ctx.opacity = opacity
+            ctx.stroke(Path(path), with: .color(shading.swiftUIColor), style: style)
+        case .caLayer(let builder):
+            builder.recordStroke(
+                path: path,
+                color: shading.swiftUIColor,
+                style: style,
+                transform: transform,
+                opacity: opacity,
+                clips: clips
+            )
+        }
+    }
+
+    func recordShadowSilhouette(_ path: CGPath) {
+        if case .caLayer(let builder) = backend {
+            builder.recordShadowSilhouette(path: path, transform: transform)
         }
     }
 }
@@ -207,6 +264,7 @@ final class VoidCatLayerSceneBuilder {
     }
 
     private var commands: [DrawCommand] = []
+    private(set) var shadowPath = CGMutablePath()
     private var clipCounter: UInt64 = 0
     private var canvasSize: CGSize = .zero
     private var backingScale: CGFloat = 2.0
@@ -215,39 +273,73 @@ final class VoidCatLayerSceneBuilder {
     private var clipGroupPool: [ClipGroup] = []
     private var lastLayout: [LayoutEntry] = []
     private var lastTopLayerCount: Int = -1
+    private var scratchRuns: [(clips: [VoidCatClipStep], start: Int, count: Int)] = []
+    private var scratchLayout: [LayoutEntry] = []
+    private var scratchTopLayers: [CALayer] = []
 
-    /// Caches resolved plain sRGB `CGColor` values to match QuartzCore's working space and avoid ColorSync lookups.
+    /// Caches resolved `CGColor` values in the window's active `CGColorSpace` so QuartzCore's
+    /// `CA_CGColorGetRGBComponents` skips ColorSync / ICC profile matching on every commit.
     private var colorCache: [Color: CGColor] = [:]
-    static let sRGBSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    private(set) var targetColorSpace: CGColorSpace = VoidCatLayerSceneBuilder.defaultColorSpace
+    private var cachedBlack: CGColor = VoidCatLayerSceneBuilder.makeCGColor(.black, in: VoidCatLayerSceneBuilder.defaultColorSpace)
+    private var cachedWhite: CGColor = VoidCatLayerSceneBuilder.makeCGColor(.white, in: VoidCatLayerSceneBuilder.defaultColorSpace)
 
-    static func plainSRGB(_ color: Color) -> CGColor {
+    static let defaultColorSpace: CGColorSpace = NSScreen.main?.colorSpace?.cgColorSpace
+        ?? CGColorSpace(name: CGColorSpace.sRGB)
+        ?? CGColorSpaceCreateDeviceRGB()
+
+    static func makeCGColor(_ color: Color, in space: CGColorSpace) -> CGColor {
         if color == .black {
-            return cachedBlack
+            return CGColor(colorSpace: space, components: [0, 0, 0, 1]) ?? CGColor.black
         }
         if color == .white {
-            return cachedWhite
+            return CGColor(colorSpace: space, components: [1, 1, 1, 1]) ?? CGColor.white
         }
-        let ns = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color).usingColorSpace(.deviceRGB) ?? NSColor(color)
+        let targetNS = NSColorSpace(cgColorSpace: space) ?? .sRGB
+        let ns = NSColor(color).usingColorSpace(targetNS)
+            ?? NSColor(color).usingColorSpace(.sRGB)
+            ?? NSColor(color).usingColorSpace(.deviceRGB)
+            ?? NSColor(color)
         return CGColor(
-            colorSpace: sRGBSpace,
+            colorSpace: space,
             components: [ns.redComponent, ns.greenComponent, ns.blueComponent, ns.alphaComponent]
         ) ?? ns.cgColor
     }
 
-    private static let cachedBlack: CGColor = CGColor(
-        colorSpace: sRGBSpace,
-        components: [0, 0, 0, 1]
-    )!
-    private static let cachedWhite: CGColor = CGColor(
-        colorSpace: sRGBSpace,
-        components: [1, 1, 1, 1]
-    )!
+    static func plainSRGB(_ color: Color, in space: CGColorSpace = defaultColorSpace) -> CGColor {
+        makeCGColor(color, in: space)
+    }
+
+    func updateColorSpace(_ space: CGColorSpace) {
+        guard space != targetColorSpace else { return }
+        targetColorSpace = space
+        colorCache.removeAll(keepingCapacity: true)
+        cachedBlack = Self.makeCGColor(.black, in: space)
+        cachedWhite = Self.makeCGColor(.white, in: space)
+        for node in rootShapePool {
+            node.state.initialized = false
+        }
+        for group in clipGroupPool {
+            for node in group.shapes {
+                node.state.initialized = false
+            }
+        }
+    }
 
     func beginFrame(canvasSize: CGSize, backingScale: CGFloat) {
         self.canvasSize = canvasSize
         self.backingScale = backingScale
         commands.removeAll(keepingCapacity: true)
+        shadowPath = CGMutablePath()
         clipCounter = 0
+    }
+
+    func recordShadowSilhouette(path: CGPath, transform: CGAffineTransform) {
+        if transform.isIdentity {
+            shadowPath.addPath(path)
+        } else {
+            shadowPath.addPath(path, transform: transform)
+        }
     }
 
     func nextClipID() -> UInt64 {
@@ -299,8 +391,7 @@ final class VoidCatLayerSceneBuilder {
     func commit(into drawLayer: CALayer) {
         // Group consecutive commands sharing the exact same clip-ID stack to preserve Z-order
         // while keeping unclipped primitives flat under `drawLayer`.
-        var runs: [(clips: [VoidCatClipStep], start: Int, count: Int)] = []
-        runs.reserveCapacity(16)
+        scratchRuns.removeAll(keepingCapacity: true)
         var i = 0
         while i < commands.count {
             let start = i
@@ -309,41 +400,39 @@ final class VoidCatLayerSceneBuilder {
             while i < commands.count && sameClipStack(commands[i].clips, refClips) {
                 i += 1
             }
-            runs.append((clips: refClips, start: start, count: i - start))
+            scratchRuns.append((clips: refClips, start: start, count: i - start))
         }
 
-        var desiredLayout: [LayoutEntry] = []
-        desiredLayout.reserveCapacity(runs.count)
-        var desiredTopLayers: [CALayer] = []
-        desiredTopLayers.reserveCapacity(commands.count)
+        scratchLayout.removeAll(keepingCapacity: true)
+        scratchTopLayers.removeAll(keepingCapacity: true)
 
         var rootShapeIndex = 0
         var clipGroupIndex = 0
 
-        for run in runs {
+        for run in scratchRuns {
             if run.clips.isEmpty {
                 for j in run.start..<(run.start + run.count) {
                     let node = acquireRootShape(at: rootShapeIndex)
                     rootShapeIndex += 1
                     configure(node: node, with: commands[j])
-                    desiredTopLayers.append(node.layer)
+                    scratchTopLayers.append(node.layer)
                 }
-                desiredLayout.append(LayoutEntry(isClipped: false, clipDepth: 0, shapeCount: run.count))
+                scratchLayout.append(LayoutEntry(isClipped: false, clipDepth: 0, shapeCount: run.count))
             } else {
                 let group = acquireClipGroup(at: clipGroupIndex)
                 clipGroupIndex += 1
                 configure(clipGroup: group, clips: run.clips, commands: commands[run.start..<(run.start + run.count)])
-                desiredTopLayers.append(group.chain[0].host)
-                desiredLayout.append(LayoutEntry(isClipped: true, clipDepth: run.clips.count, shapeCount: run.count))
+                scratchTopLayers.append(group.chain[0].host)
+                scratchLayout.append(LayoutEntry(isClipped: true, clipDepth: run.clips.count, shapeCount: run.count))
             }
         }
 
         // Only replace `sublayers` when the topology actually changed; during steady animation
         // every layer stays mounted and updates in place.
-        if desiredLayout != lastLayout || lastTopLayerCount != desiredTopLayers.count {
-            drawLayer.sublayers = desiredTopLayers
-            lastLayout = desiredLayout
-            lastTopLayerCount = desiredTopLayers.count
+        if scratchLayout != lastLayout || lastTopLayerCount != scratchTopLayers.count {
+            drawLayer.sublayers = scratchTopLayers
+            lastLayout = scratchLayout
+            lastTopLayerCount = scratchTopLayers.count
         }
 
         // Hide unused pooled nodes (only touch setter when state changes).
@@ -370,12 +459,12 @@ final class VoidCatLayerSceneBuilder {
     }
 
     private func resolveCGColor(_ color: Color) -> CGColor {
-        if color == .black { return Self.cachedBlack }
-        if color == .white { return Self.cachedWhite }
+        if color == .black { return cachedBlack }
+        if color == .white { return cachedWhite }
         if let cached = colorCache[color] {
             return cached
         }
-        let cg = Self.plainSRGB(color)
+        let cg = Self.makeCGColor(color, in: targetColorSpace)
         if colorCache.count >= 512 {
             colorCache.removeAll(keepingCapacity: true)
         }
@@ -534,7 +623,7 @@ final class VoidCatLayerSceneBuilder {
         let st = node.state
         let first = !st.initialized
 
-        if first || st.path == nil || st.path! != cmd.path {
+        if first || st.path == nil || (st.path! !== cmd.path && st.path! != cmd.path) {
             shape.path = cmd.path
             st.path = cmd.path
         }
@@ -645,6 +734,7 @@ final class VoidCatVectorLayerView: NSView {
         let tip = CAShapeLayer()
         private var configuredStyle: VoidCatStyle?
         private var configuredScale: CGFloat = 0
+        private var configuredColorSpace: CGColorSpace?
         private var lastRootTransform: CGAffineTransform?
 
         init() {
@@ -684,39 +774,49 @@ final class VoidCatVectorLayerView: NSView {
             root.addSublayer(clipHost)
         }
 
-        func update(geom: VoidCatTailGeometry, style: VoidCatStyle, backingScale: CGFloat) {
+        func updateTransformOnly(baseTransform: CGAffineTransform, bodyOffset: CGPoint, pivot: CGPoint, swayAngle: CGFloat) {
+            var rootXf = baseTransform.translatedBy(x: bodyOffset.x, y: bodyOffset.y)
+            if abs(swayAngle) > 0.0001 {
+                rootXf = rootXf
+                    .translatedBy(x: pivot.x, y: pivot.y)
+                    .rotated(by: swayAngle)
+                    .translatedBy(x: -pivot.x, y: -pivot.y)
+            }
+            if lastRootTransform != rootXf {
+                root.setAffineTransform(rootXf)
+                lastRootTransform = rootXf
+            }
+        }
+
+        func updateGeometry(geom: VoidCatTailGeometry, style: VoidCatStyle, backingScale: CGFloat, colorSpace: CGColorSpace) {
             let orange = style == .orangeTabby
-            if configuredStyle != style || configuredScale != backingScale {
+            if configuredStyle != style || configuredScale != backingScale || configuredColorSpace != colorSpace {
                 configuredStyle = style
                 configuredScale = backingScale
+                configuredColorSpace = colorSpace
                 for l in [outline, fill, clipMask, stripes, tip] {
                     l.contentsScale = backingScale
                 }
                 clipHost.contentsScale = backingScale
+                clipMask.fillColor = VoidCatLayerSceneBuilder.plainSRGB(.black, in: colorSpace)
                 let tailWidth: CGFloat = 13.5
                 if orange {
-                    outline.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.ink)
+                    outline.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.ink, in: colorSpace)
                     outline.lineWidth = tailWidth + 3.6
-                    fill.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.fur)
+                    fill.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.fur, in: colorSpace)
                     fill.lineWidth = tailWidth
-                    stripes.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.stripe)
+                    stripes.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.stripe, in: colorSpace)
                     stripes.lineWidth = 3.4
-                    tip.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.cream)
+                    tip.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(OrangeTabby.cream, in: colorSpace)
                     tip.lineWidth = tailWidth
                     clipHost.isHidden = false
                 } else {
-                    outline.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(VoidCatFullBodyArtist.blackOutlineColor.opacity(0.92))
+                    outline.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(VoidCatFullBodyArtist.blackOutlineStrokeColor, in: colorSpace)
                     outline.lineWidth = tailWidth + VoidCatFullBodyArtist.blackOutlineWidth * 2.0
-                    fill.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(.black)
+                    fill.strokeColor = VoidCatLayerSceneBuilder.plainSRGB(.black, in: colorSpace)
                     fill.lineWidth = tailWidth
                     clipHost.isHidden = true
                 }
-            }
-
-            let rootXf = geom.baseTransform.translatedBy(x: geom.bodyOffset.x, y: geom.bodyOffset.y)
-            if lastRootTransform != rootXf {
-                root.setAffineTransform(rootXf)
-                lastRootTransform = rootXf
             }
 
             let path = CGMutablePath()
@@ -763,7 +863,7 @@ final class VoidCatVectorLayerView: NSView {
         private let items: [(group: CALayer, outer: CAShapeLayer, inner: CAShapeLayer)]
         private var configuredStyle: VoidCatStyle?
         private var configuredScale: CGFloat = 0
-        private var lastRootTransform: CGAffineTransform?
+        private var configuredColorSpace: CGColorSpace?
         private static let unitZPath: CGPath = {
             let p = CGMutablePath()
             p.move(to: CGPoint(x: -1, y: -1.08))
@@ -799,9 +899,12 @@ final class VoidCatVectorLayerView: NSView {
                     s.lineJoin = .round
                     s.path = Self.unitZPath
                 }
-                // Constant unit-space line widths avoid per-frame `CAShapeLayer._copyRenderLayer` during sleep.
+                // Constant unit-space widths & fixed child opacities: animating `group.opacity`
+                // keeps all 6 CAShapeLayers 100% clean (zero `_copyRenderLayer` during sleep!).
                 outer.lineWidth = 0.86
+                outer.opacity = 0.92
                 inner.lineWidth = 0.40
+                inner.opacity = 0.98
                 g.addSublayer(outer)
                 g.addSublayer(inner)
                 root.addSublayer(g)
@@ -810,7 +913,7 @@ final class VoidCatVectorLayerView: NSView {
             self.items = built
         }
 
-        func update(pose: VoidCatPose, origin: CGPoint, backingScale: CGFloat) {
+        func update(pose: VoidCatPose, origin: CGPoint, backingScale: CGFloat, colorSpace: CGColorSpace) {
             let sleep = CGFloat(min(max(pose.sleep, 0), 1))
             guard sleep > 0.15 else {
                 if !root.isHidden { root.isHidden = true }
@@ -818,9 +921,10 @@ final class VoidCatVectorLayerView: NSView {
             }
             if root.isHidden { root.isHidden = false }
 
-            if configuredStyle != pose.catStyle || configuredScale != backingScale {
+            if configuredStyle != pose.catStyle || configuredScale != backingScale || configuredColorSpace != colorSpace {
                 configuredStyle = pose.catStyle
                 configuredScale = backingScale
+                configuredColorSpace = colorSpace
                 let orange = pose.catStyle == .orangeTabby
                 let outerColor = orange
                     ? OrangeTabby.ink
@@ -828,8 +932,8 @@ final class VoidCatVectorLayerView: NSView {
                 let innerColor = orange
                     ? OrangeTabby.cream
                     : Color(red: 0.95, green: 0.92, blue: 1.00)
-                let outerCG = VoidCatLayerSceneBuilder.plainSRGB(outerColor)
-                let innerCG = VoidCatLayerSceneBuilder.plainSRGB(innerColor)
+                let outerCG = VoidCatLayerSceneBuilder.plainSRGB(outerColor, in: colorSpace)
+                let innerCG = VoidCatLayerSceneBuilder.plainSRGB(innerColor, in: colorSpace)
                 for item in items {
                     item.outer.strokeColor = outerCG
                     item.inner.strokeColor = innerCG
@@ -861,8 +965,7 @@ final class VoidCatVectorLayerView: NSView {
                 item.group.position = CGPoint(x: origin.x + driftX, y: origin.y + driftY)
                 let xf = CGAffineTransform(scaleX: flipSign * halfW, y: halfW).rotated(by: tiltRad)
                 item.group.setAffineTransform(xf)
-                item.outer.opacity = Float(0.92 * fade)
-                item.inner.opacity = Float(0.98 * fade)
+                item.group.opacity = Float(fade)
             }
         }
     }
@@ -873,6 +976,7 @@ final class VoidCatVectorLayerView: NSView {
     private let mirrorLayer = CALayer()
     private let bezelClipLayer = CALayer()
     private let drawLayer = CALayer()
+    private let bodyShadowLayer = CALayer()
     private let tailNodes = TailNodeSet()
     private let bodyLayer = CALayer()
     private let sleepGlyphs = SleepGlyphSet()
@@ -921,7 +1025,6 @@ final class VoidCatVectorLayerView: NSView {
         let pawWristCurl: Int
         let swatVFX: Int
         let stalkWiggle: Int
-        let tailHunting: Int
         let pawOpen: Int
         let playfulness: Int
         let strainPhase: Int
@@ -946,7 +1049,6 @@ final class VoidCatVectorLayerView: NSView {
         let hipSwing: Int
         let frontPawSwing: Int
         let hindLegSwing: Int
-        let tailSwing: Int
         let scruffStretch: Int
         let carryAnchorX: Int
         let carryAnchorY: Int
@@ -981,10 +1083,14 @@ final class VoidCatVectorLayerView: NSView {
             self.pawWristCurl = q(pose.pawWristCurl, 300)
             self.swatVFX = q(pose.swatVFX, 200)
             self.stalkWiggle = q(pose.stalkWiggle, 200)
-            self.tailHunting = q(pose.tailHunting, 200)
             self.pawOpen = q(pose.pawOpen, 200)
             self.playfulness = q(pose.playfulness, 200)
-            let phaseActive = pose.dizzy > 0.06 || pose.effort > 0.22 || pose.playfulness > 0.02 || pose.tailHunting > 0.02
+            // Exclude tail-only `tailHunting` so distant-cursor tail wagging never invalidates the 20+ body layers.
+            let phaseActive = pose.dizzy > 0.06
+                || pose.effort > 0.35
+                || pose.playfulness > 0.02
+                || pose.stalkWiggle > 0.01
+                || pose.freeFall > 0.01
             self.strainPhase = phaseActive ? q(pose.strainPhase, 60) : 0
             self.burpProgress = q(pose.burpProgress, 120)
             self.gulpProgress = q(pose.gulpProgress, 120)
@@ -1007,7 +1113,6 @@ final class VoidCatVectorLayerView: NSView {
             self.hipSwing = q(pose.hipSwing, 200)
             self.frontPawSwing = q(pose.frontPawSwing, 200)
             self.hindLegSwing = q(pose.hindLegSwing, 200)
-            self.tailSwing = q(pose.tailSwing, 200)
             self.scruffStretch = q(pose.scruffStretch, 300)
             self.carryAnchorX = carried ? q(pose.carryAnchorX, 2) : 0
             self.carryAnchorY = carried ? q(pose.carryAnchorY, 2) : 0
@@ -1026,7 +1131,7 @@ final class VoidCatVectorLayerView: NSView {
         }
     }
 
-    private struct TailRenderKey: Equatable {
+    private struct TailShapeKey: Equatable {
         let sizeW: Int
         let sizeH: Int
         let catStyle: VoidCatStyle
@@ -1037,6 +1142,8 @@ final class VoidCatVectorLayerView: NSView {
         let squashY: Int
         let edgeHide: Int
         let emptyDodge: Int
+        let headShiftX: Int
+        let headShiftY: Int
         let carry: Int
         let carryAnchorX: Int
         let carryAnchorY: Int
@@ -1049,7 +1156,7 @@ final class VoidCatVectorLayerView: NSView {
         let tailSway: Int
         let strainPhase: Int
 
-        init(pose: VoidCatPose, size: CGSize, carried: Bool) {
+        init(pose: VoidCatPose, size: CGSize, carried: Bool, useTransformSway: Bool) {
             func q(_ v: Double, _ step: Double) -> Int { Int((v * step).rounded()) }
             self.sizeW = q(Double(size.width), 2)
             self.sizeH = q(Double(size.height), 2)
@@ -1061,22 +1168,28 @@ final class VoidCatVectorLayerView: NSView {
             self.squashY = q(pose.squashY, 400)
             self.edgeHide = q(pose.edgeHide, 300)
             self.emptyDodge = q(pose.emptyDodge, 300)
+            self.headShiftX = q(pose.headShiftX, 10)
+            self.headShiftY = q(pose.headShiftY, 10)
             self.carry = q(pose.carry, 400)
             self.carryAnchorX = carried ? q(pose.carryAnchorX, 2) : 0
             self.carryAnchorY = carried ? q(pose.carryAnchorY, 2) : 0
             self.carrySwing = q(pose.carrySwing, 200)
             self.spineSwing = q(pose.spineSwing, 200)
             self.hipSwing = q(pose.hipSwing, 200)
-            self.tailSwing = q(pose.tailSwing, 200)
+            self.tailSwing = useTransformSway ? 0 : q(pose.tailSwing, 200)
             self.freeFall = q(pose.freeFall, 200)
-            self.tailHunting = q(pose.tailHunting, 200)
-            self.tailSway = q(pose.tailSway, 12)
-            self.strainPhase = pose.tailHunting > 0.02 ? q(pose.strainPhase, 60) : 0
+            // When docked, steady 60fps sway/hunt wag is driven purely via GPU `CALayer.transform`
+            // so zero CAShapeLayers rebuild or serialize paths on steady 60fps frames!
+            self.tailHunting = useTransformSway ? 0 : q(pose.tailHunting, 200)
+            self.tailSway = useTransformSway ? 0 : q(pose.tailSway, 12)
+            self.strainPhase = (!useTransformSway && pose.tailHunting > 0.02) ? q(pose.strainPhase, 60) : 0
         }
     }
 
     private var lastRenderKey: RenderPoseKey?
-    private var lastTailKey: TailRenderKey?
+    private var lastTailKey: TailShapeKey?
+    private var lastTailGeom: VoidCatTailGeometry?
+    private var lastTailSwayAngle: CGFloat = .nan
     private var lastSleepOrigin: CGPoint = .zero
     private var lastSleepPhase: Double = -1
     private var lastSleepLevel: Double = -1
@@ -1085,6 +1198,7 @@ final class VoidCatVectorLayerView: NSView {
     private var lastBadgeAlpha: Float = -1
     private var lastBadgePos: CGPoint = .zero
     private var lastBackingScale: CGFloat = 2.0
+    private var activeColorSpace: CGColorSpace = VoidCatLayerSceneBuilder.defaultColorSpace
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1115,10 +1229,29 @@ final class VoidCatVectorLayerView: NSView {
         nil
     }
 
+    private func syncDisplayColorSpace() {
+        let space = window?.colorSpace?.cgColorSpace
+            ?? window?.screen?.colorSpace?.cgColorSpace
+            ?? NSScreen.main?.colorSpace?.cgColorSpace
+            ?? VoidCatLayerSceneBuilder.defaultColorSpace
+        guard space != activeColorSpace else { return }
+        activeColorSpace = space
+        bodyBuilder.updateColorSpace(space)
+        let blackCG = VoidCatLayerSceneBuilder.plainSRGB(.black, in: space)
+        bodyShadowLayer.shadowColor = blackCG
+        badgeContainer.shadowColor = blackCG
+        lastRenderKey = nil
+        lastTailKey = nil
+        lastTailGeom = nil
+        lastTailSwayAngle = .nan
+        lastBadgeCount = -1
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         lastBackingScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         if window != nil {
+            syncDisplayColorSpace()
             updateLayerGeometry(for: canvasSize)
             renderFrame(at: Date())
             syncScheduler(paused: CatPowerState.shared.isRenderPaused)
@@ -1130,6 +1263,7 @@ final class VoidCatVectorLayerView: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         lastBackingScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        syncDisplayColorSpace()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         badgeContainer.contentsScale = lastBackingScale
@@ -1183,18 +1317,26 @@ final class VoidCatVectorLayerView: NSView {
         mirrorLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         mirrorLayer.isGeometryFlipped = true
         mirrorLayer.masksToBounds = false
-        mirrorLayer.shadowColor = VoidCatLayerSceneBuilder.plainSRGB(.black)
-        mirrorLayer.shadowOpacity = 0.18
-        mirrorLayer.shadowRadius = 2.8
-        mirrorLayer.shadowOffset = CGSize(width: 0, height: 1.5)
 
         bezelClipLayer.masksToBounds = true
         bezelClipLayer.anchorPoint = .zero
         drawLayer.masksToBounds = false
         drawLayer.anchorPoint = CGPoint(x: 0.5, y: 0.56)
+
+        // Explicit `shadowPath` layer behind tail & body eliminates per-frame offscreen alpha blur on `mirrorLayer`.
+        bodyShadowLayer.anchorPoint = .zero
+        bodyShadowLayer.bounds = .zero
+        bodyShadowLayer.position = .zero
+        bodyShadowLayer.masksToBounds = false
+        bodyShadowLayer.shadowColor = VoidCatLayerSceneBuilder.plainSRGB(.black)
+        bodyShadowLayer.shadowOpacity = 0.18
+        bodyShadowLayer.shadowRadius = 2.8
+        bodyShadowLayer.shadowOffset = CGSize(width: 0, height: 1.5)
+
         bodyLayer.masksToBounds = false
         bodyLayer.anchorPoint = .zero
 
+        drawLayer.addSublayer(bodyShadowLayer)
         drawLayer.addSublayer(tailNodes.root)
         drawLayer.addSublayer(bodyLayer)
         drawLayer.addSublayer(sleepGlyphs.root)
@@ -1237,6 +1379,8 @@ final class VoidCatVectorLayerView: NSView {
         bodyLayer.frame = CGRect(origin: .zero, size: size)
         lastRenderKey = nil
         lastTailKey = nil
+        lastTailGeom = nil
+        lastTailSwayAngle = .nan
         lastSleepPhase = -1
         lastSleepLevel = -1
         CATransaction.commit()
@@ -1287,6 +1431,13 @@ final class VoidCatVectorLayerView: NSView {
             pose.breath = 0
         }
 
+        let useTransformTailSway = !carried && size.width <= 300 && pose.carry < 0.01
+        let tailSwayAngle: CGFloat = {
+            guard useTransformTailSway else { return 0 }
+            let huntWag = CGFloat(pose.tailHunting) * sin(CGFloat(pose.strainPhase) * 14.0) * 7.5
+            return CGFloat(pose.tailSway) * 0.0046 + huntWag * 0.0110
+        }()
+
         let bodyKey = RenderPoseKey(
             pose: pose,
             size: size,
@@ -1296,9 +1447,10 @@ final class VoidCatVectorLayerView: NSView {
             carried: carried,
             visualScaleX: visualScaleX
         )
-        let tailKey = TailRenderKey(pose: pose, size: size, carried: carried)
+        let tailKey = TailShapeKey(pose: pose, size: size, carried: carried, useTransformSway: useTransformTailSway)
         let bodyChanged = sizeChanged || bodyKey != lastRenderKey
-        let tailChanged = sizeChanged || tailKey != lastTailKey
+        let tailShapeChanged = sizeChanged || tailKey != lastTailKey || lastTailGeom == nil
+        let tailAngleChanged = tailShapeChanged || abs(tailSwayAngle - lastTailSwayAngle) > 0.0005
         let breathChanged = abs(breathY - lastBreathY) > 0.0002
         let mirrorChanged = abs(visualScaleX - lastMirrorScaleX) > 0.0005
         let sleepActive = pose.sleep > 0.15
@@ -1307,7 +1459,7 @@ final class VoidCatVectorLayerView: NSView {
             || (sleepActive && (abs(pose.strainPhase - lastSleepPhase) > 0.008 || abs(pose.sleep - lastSleepLevel) > 0.002))
             || (!sleepActive && lastSleepLevel > 0.15)
 
-        if !bodyChanged && !tailChanged && !breathChanged && !mirrorChanged && !sleepChanged {
+        if !bodyChanged && !tailShapeChanged && !tailAngleChanged && !breathChanged && !mirrorChanged && !sleepChanged {
             return
         }
 
@@ -1321,22 +1473,39 @@ final class VoidCatVectorLayerView: NSView {
             drawLayer.transform = useLayerBreath ? CATransform3DMakeScale(1, breathY, 1) : CATransform3DIdentity
             lastBreathY = breathY
         }
-        if tailChanged {
-            let tailGeom = VoidCatArtist.tailGeometry(pose: pose, size: size)
-            tailNodes.update(geom: tailGeom, style: catStyle, backingScale: lastBackingScale)
+        if tailShapeChanged {
+            var neutralPose = pose
+            if useTransformTailSway {
+                neutralPose.tailSway = 0
+                neutralPose.tailHunting = 0
+            }
+            let tailGeom = VoidCatArtist.tailGeometry(pose: neutralPose, size: size)
+            tailNodes.updateGeometry(geom: tailGeom, style: catStyle, backingScale: lastBackingScale, colorSpace: activeColorSpace)
+            lastTailGeom = tailGeom
             lastTailKey = tailKey
+        }
+        if tailAngleChanged, let tailGeom = lastTailGeom {
+            let pivot = CGPoint(x: tailGeom.root.x - 22, y: tailGeom.root.y + 92)
+            tailNodes.updateTransformOnly(
+                baseTransform: tailGeom.baseTransform,
+                bodyOffset: tailGeom.bodyOffset,
+                pivot: pivot,
+                swayAngle: tailSwayAngle
+            )
+            lastTailSwayAngle = tailSwayAngle
         }
         if bodyChanged {
             bodyBuilder.beginFrame(canvasSize: size, backingScale: lastBackingScale)
             var bvc = VoidCatCanvasContext(caLayer: bodyBuilder)
             VoidCatArtist.draw(pose: pose, in: &bvc, size: size, layer: .bodyOnly)
             bodyBuilder.commit(into: bodyLayer)
+            bodyShadowLayer.shadowPath = bodyBuilder.shadowPath
             updateBadge(pose: pose, size: size)
             lastSleepOrigin = VoidCatArtist.sleepOrigin(pose: pose, size: size)
             lastRenderKey = bodyKey
         }
         if sleepChanged {
-            sleepGlyphs.update(pose: pose, origin: lastSleepOrigin, backingScale: lastBackingScale)
+            sleepGlyphs.update(pose: pose, origin: lastSleepOrigin, backingScale: lastBackingScale, colorSpace: activeColorSpace)
             lastSleepPhase = pose.strainPhase
             lastSleepLevel = pose.sleep
         }
@@ -1367,17 +1536,19 @@ final class VoidCatVectorLayerView: NSView {
             let isOrange = catStyle == .orangeTabby
             let text = "\(itemCount)"
             badgeText.string = text
-            badgeText.foregroundColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.cream : .white)
-            badgeContainer.backgroundColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.ink : Color.black.opacity(0.92))
-            badgeContainer.borderColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.cream : Color.white.opacity(0.95))
+            badgeText.foregroundColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.cream : .white, in: activeColorSpace)
+            badgeContainer.backgroundColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.ink : Color.black.opacity(0.92), in: activeColorSpace)
+            badgeContainer.borderColor = VoidCatLayerSceneBuilder.plainSRGB(isOrange ? OrangeTabby.cream : Color.white.opacity(0.95), in: activeColorSpace)
 
             let baseFont = NSFont.systemFont(ofSize: 11.5, weight: .bold)
             let font = baseFont.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 11.5) } ?? baseFont
             let measured = (text as NSString).size(withAttributes: [.font: font])
             let w = max(20, ceil(measured.width) + 12)
             let h: CGFloat = 18
-            badgeContainer.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            let badgeRect = CGRect(x: 0, y: 0, width: w, height: h)
+            badgeContainer.bounds = badgeRect
             badgeContainer.cornerRadius = h / 2
+            badgeContainer.shadowPath = CGPath(roundedRect: badgeRect, cornerWidth: h / 2, cornerHeight: h / 2, transform: nil)
             badgeText.frame = CGRect(x: 0, y: (h - ceil(measured.height)) / 2 - 0.5, width: w, height: ceil(measured.height) + 1)
         }
 

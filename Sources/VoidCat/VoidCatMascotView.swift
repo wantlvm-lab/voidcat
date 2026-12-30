@@ -1936,7 +1936,7 @@ enum VoidCatArtist {
         h: CGFloat,
         headCenter: CGPoint,
         sit: CGFloat,
-        whiskerPaw: Path? = nil
+        whiskerPaw: CGPath? = nil
     ) {
         let cx = headCenter.x
         let cy = headCenter.y
@@ -1945,7 +1945,7 @@ enum VoidCatArtist {
 
         // Soft organic cat head; lower jaw physically drops down as the cat opens its mouth wide to inhale!
         let jawDrop = smoothstep(0.42, 0.95, CGFloat(pose.mouthOpen)) * ry * 0.14
-        var skull = Path()
+        let skull = CGMutablePath()
         skull.move(to: CGPoint(x: cx, y: cy - ry))
         skull.addCurve(
             to: CGPoint(x: cx + rx, y: cy + ry * 0.12),
@@ -1976,7 +1976,7 @@ enum VoidCatArtist {
         let lBaseOuter = CGPoint(x: cx - rx * 0.86, y: cy - ry * 0.30)
         let lBaseInner = CGPoint(x: cx - rx * 0.14, y: cy - ry * 0.86)
         let lTip = CGPoint(x: cx - rx * 0.96 - twitch - CGFloat(pose.earPerk) * w * 0.01, y: cy - ry * 2.10 - perk)
-        var leftEar = Path()
+        let leftEar = CGMutablePath()
         leftEar.move(to: lBaseOuter)
         leftEar.addCurve(
             to: lTip,
@@ -1997,7 +1997,7 @@ enum VoidCatArtist {
         let rBaseInner = CGPoint(x: cx + rx * 0.14, y: cy - ry * 0.86)
         let rBaseOuter = CGPoint(x: cx + rx * 0.86, y: cy - ry * 0.30)
         let rTip = CGPoint(x: cx + rx * 0.94 + CGFloat(pose.earPerk) * w * 0.01, y: cy - ry * 2.12 - perk)
-        var rightEar = Path()
+        let rightEar = CGMutablePath()
         rightEar.move(to: rBaseInner)
         rightEar.addCurve(
             to: CGPoint(x: rTip.x - w * 0.055, y: rTip.y + h * 0.025),
@@ -2014,26 +2014,29 @@ enum VoidCatArtist {
             control2: CGPoint(x: cx + rx * 1.02, y: cy - ry * 1.05)
         )
         rightEar.closeSubpath()
+
+        ctx.recordShadowSilhouette(leftEar)
+        ctx.recordShadowSilhouette(rightEar)
+        ctx.recordShadowSilhouette(skull)
+
         if pose.catStyle == .orangeTabby {
             drawOrangeHead(
                 in: ctx, skull: skull, leftEar: leftEar, rightEar: rightEar,
                 lTip: lTip, rTip: rTip, w: w, h: h, headCenter: headCenter, jawDrop: jawDrop
             )
         } else {
-            // Stroke ears + skull BEFORE filling with pitch black so the outer contour wraps head,
-            // ears, and chin seamlessly (cleanly separating chin from neck/chest with zero inner ear seams!).
+            // Stroke ears + skull BEFORE filling with pitch black (batched into 2 layers instead of 6).
+            let headCombined = CGMutablePath()
+            headCombined.addPath(leftEar)
+            headCombined.addPath(rightEar)
+            headCombined.addPath(skull)
             let headOuter = StrokeStyle(
                 lineWidth: VoidCatFullBodyArtist.blackOutlineWidth * 2.0,
                 lineCap: .round,
                 lineJoin: .round
             )
-            let outlineCol = VoidCatFullBodyArtist.blackOutlineColor.opacity(0.92)
-            for part in [leftEar, rightEar, skull] {
-                ctx.stroke(part, with: .color(outlineCol), style: headOuter)
-            }
-            for part in [leftEar, rightEar, skull] {
-                ctx.fill(part, with: .color(.black))
-            }
+            ctx.stroke(headCombined, with: .color(VoidCatFullBodyArtist.blackOutlineStrokeColor), style: headOuter)
+            ctx.fill(headCombined, with: .color(.black))
         }
 
         drawEyes(pose: pose, in: ctx, w: w, h: h, headCenter: headCenter)
@@ -2046,44 +2049,49 @@ enum VoidCatArtist {
             if orangeWhiskers { return ctx }
             var c = ctx
             if let whiskerPaw = whiskerPaw, !whiskerPaw.isEmpty {
-                // Only pay for an inverse RenderBox clip when a visible paw actually crosses the whiskers.
+                // Fast C `boundingBoxOfPath` avoids RenderBox `Path.boundingRect`.
                 let whiskerBounds = CGRect(
                     x: cx - rx * 1.72 - 6,
                     y: cy + ry * 0.10 - 6,
                     width: rx * 3.38 + 12,
                     height: ry * 1.00 + abs(inhalePull) + 16
                 )
-                if whiskerPaw.boundingRect.intersects(whiskerBounds) {
+                if whiskerPaw.boundingBoxOfPath.intersects(whiskerBounds) {
                     // Keep the classic black paw's small markings clear of crossing whiskers.
                     c.clip(to: whiskerPaw, options: .inverse)
                 }
             }
             return c
         }()
-        let drawWhisker: (CGPoint, CGPoint, CGPoint) -> Void = { start, ctrl, end in
-            var p = Path()
-            p.move(to: start)
-            p.addQuadCurve(to: end, control: ctrl)
-            if orangeWhiskers {
-                ctx.stroke(p, with: .color(OrangeTabby.cream.opacity(0.75)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                ctx.stroke(p, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
-            } else {
-                blackWhiskerCtx.stroke(
-                    p,
-                    with: .color(VoidCatFullBodyArtist.blackOutlineColor.opacity(0.45)),
-                    style: StrokeStyle(lineWidth: 2.35, lineCap: .round)
-                )
-                blackWhiskerCtx.stroke(p, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
-            }
-        }
+
+        // Batch all 6 non-overlapping whiskers into ONE path (12 CAShapeLayers → 2 CAShapeLayers!).
+        let whiskers = CGMutablePath()
         // Inner (left) cheek whiskers
-        drawWhisker(CGPoint(x: cx - rx * 0.78, y: cy + ry * 0.26), CGPoint(x: cx - rx * 1.24, y: cy + ry * 0.18 + inhalePull * 0.2), CGPoint(x: cx - rx * 1.66, y: cy + ry * 0.26 + inhalePull * 0.4))
-        drawWhisker(CGPoint(x: cx - rx * 0.76, y: cy + ry * 0.45), CGPoint(x: cx - rx * 1.22, y: cy + ry * 0.47 + inhalePull * 0.15), CGPoint(x: cx - rx * 1.62, y: cy + ry * 0.64 + inhalePull * 0.3))
-        drawWhisker(CGPoint(x: cx - rx * 0.68, y: cy + ry * 0.63), CGPoint(x: cx - rx * 1.08, y: cy + ry * 0.76), CGPoint(x: cx - rx * 1.42, y: cy + ry * 1.02))
+        whiskers.move(to: CGPoint(x: cx - rx * 0.78, y: cy + ry * 0.26))
+        whiskers.addQuadCurve(to: CGPoint(x: cx - rx * 1.66, y: cy + ry * 0.26 + inhalePull * 0.4), control: CGPoint(x: cx - rx * 1.24, y: cy + ry * 0.18 + inhalePull * 0.2))
+        whiskers.move(to: CGPoint(x: cx - rx * 0.76, y: cy + ry * 0.45))
+        whiskers.addQuadCurve(to: CGPoint(x: cx - rx * 1.62, y: cy + ry * 0.64 + inhalePull * 0.3), control: CGPoint(x: cx - rx * 1.22, y: cy + ry * 0.47 + inhalePull * 0.15))
+        whiskers.move(to: CGPoint(x: cx - rx * 0.68, y: cy + ry * 0.63))
+        whiskers.addQuadCurve(to: CGPoint(x: cx - rx * 1.42, y: cy + ry * 1.02), control: CGPoint(x: cx - rx * 1.08, y: cy + ry * 0.76))
         // Outer (right) cheek whiskers
-        drawWhisker(CGPoint(x: cx + rx * 0.78, y: cy + ry * 0.26), CGPoint(x: cx + rx * 1.20, y: cy + ry * 0.18), CGPoint(x: cx + rx * 1.56, y: cy + ry * 0.26))
-        drawWhisker(CGPoint(x: cx + rx * 0.76, y: cy + ry * 0.45), CGPoint(x: cx + rx * 1.18, y: cy + ry * 0.47), CGPoint(x: cx + rx * 1.54, y: cy + ry * 0.63))
-        drawWhisker(CGPoint(x: cx + rx * 0.68, y: cy + ry * 0.63), CGPoint(x: cx + rx * 1.06, y: cy + ry * 0.76), CGPoint(x: cx + rx * 1.38, y: cy + ry * 0.98))
+        whiskers.move(to: CGPoint(x: cx + rx * 0.78, y: cy + ry * 0.26))
+        whiskers.addQuadCurve(to: CGPoint(x: cx + rx * 1.56, y: cy + ry * 0.26), control: CGPoint(x: cx + rx * 1.20, y: cy + ry * 0.18))
+        whiskers.move(to: CGPoint(x: cx + rx * 0.76, y: cy + ry * 0.45))
+        whiskers.addQuadCurve(to: CGPoint(x: cx + rx * 1.54, y: cy + ry * 0.63), control: CGPoint(x: cx + rx * 1.18, y: cy + ry * 0.47))
+        whiskers.move(to: CGPoint(x: cx + rx * 0.68, y: cy + ry * 0.63))
+        whiskers.addQuadCurve(to: CGPoint(x: cx + rx * 1.38, y: cy + ry * 0.98), control: CGPoint(x: cx + rx * 1.06, y: cy + ry * 0.76))
+
+        if orangeWhiskers {
+            ctx.stroke(whiskers, with: .color(OrangeTabby.cream75), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            ctx.stroke(whiskers, with: .color(OrangeTabby.ink), style: StrokeStyle(lineWidth: 1.15, lineCap: .round))
+        } else {
+            blackWhiskerCtx.stroke(
+                whiskers,
+                with: .color(VoidCatFullBodyArtist.blackWhiskerHaloColor),
+                style: StrokeStyle(lineWidth: 2.35, lineCap: .round)
+            )
+            blackWhiskerCtx.stroke(whiskers, with: .color(.black), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+        }
     }
 
     private static func drawEyes(
@@ -2108,15 +2116,15 @@ enum VoidCatArtist {
         ]
 
         if pose.purr > 0.5 {
+            let arcs = CGMutablePath()
             for c in centers {
-                var arc = Path()
-                arc.move(to: CGPoint(x: c.x - w * 0.062, y: c.y + h * 0.015))
-                arc.addQuadCurve(
+                arcs.move(to: CGPoint(x: c.x - w * 0.062, y: c.y + h * 0.015))
+                arcs.addQuadCurve(
                     to: CGPoint(x: c.x + w * 0.062, y: c.y + h * 0.015),
                     control: CGPoint(x: c.x, y: c.y - h * 0.040)
                 )
-                ctx.stroke(arc, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
             }
+            ctx.stroke(arcs, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
             return
         }
 
@@ -2181,42 +2189,39 @@ enum VoidCatArtist {
         // Peaceful closed sleeping eyelids (gentle downward-curving ◡ ◡ arcs, distinct from happy ^ ^ purr!)
         if pose.sleep > 0.35 {
             let sleepAlpha = Double(smoothstep(0.35, 0.72, CGFloat(pose.sleep)))
-            let lidCtx = ctx.withOpacity(0.95 * sleepAlpha)
-            let lashCtx = ctx.withOpacity(0.75 * sleepAlpha)
+            let arcs = CGMutablePath()
+            let lashes = CGMutablePath()
             for (idx, c) in centers.enumerated() {
-                var arc = Path()
-                arc.move(to: CGPoint(x: c.x - w * 0.060, y: c.y - h * 0.004))
-                arc.addQuadCurve(
+                arcs.move(to: CGPoint(x: c.x - w * 0.060, y: c.y - h * 0.004))
+                arcs.addQuadCurve(
                     to: CGPoint(x: c.x + w * 0.060, y: c.y - h * 0.004),
                     control: CGPoint(x: c.x, y: c.y + h * 0.036)
                 )
-                lidCtx.stroke(
-                    arc,
-                    with: .color(eyeInk),
-                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
-                )
-                // Tiny soft outer sleep-lash tick for extra cozy readability
                 let outerSign: CGFloat = idx == 0 ? -1 : 1
-                var lash = Path()
-                lash.move(to: CGPoint(x: c.x + outerSign * w * 0.056, y: c.y + h * 0.002))
-                lash.addLine(to: CGPoint(x: c.x + outerSign * w * 0.072, y: c.y + h * 0.014))
-                lashCtx.stroke(
-                    lash,
-                    with: .color(eyeInk),
-                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
-                )
+                lashes.move(to: CGPoint(x: c.x + outerSign * w * 0.056, y: c.y + h * 0.002))
+                lashes.addLine(to: CGPoint(x: c.x + outerSign * w * 0.072, y: c.y + h * 0.014))
             }
+            ctx.withOpacity(0.95 * sleepAlpha).stroke(
+                arcs,
+                with: .color(eyeInk),
+                style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
+            )
+            ctx.withOpacity(0.75 * sleepAlpha).stroke(
+                lashes,
+                with: .color(eyeInk),
+                style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+            )
             return
         }
 
         let blink = CGFloat(pose.blink)
         if blink > 0.85 {
+            let lines = CGMutablePath()
             for c in centers {
-                var line = Path()
-                line.move(to: CGPoint(x: c.x - w * 0.062, y: c.y))
-                line.addLine(to: CGPoint(x: c.x + w * 0.062, y: c.y))
-                ctx.stroke(line, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                lines.move(to: CGPoint(x: c.x - w * 0.062, y: c.y))
+                lines.addLine(to: CGPoint(x: c.x + w * 0.062, y: c.y))
             }
+            ctx.stroke(lines, with: .color(eyeInk), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
             return
         }
 
@@ -2225,14 +2230,15 @@ enum VoidCatArtist {
 
         for (idx, c) in centers.enumerated() {
             let rect = CGRect(x: c.x - eyeW / 2, y: c.y - eyeH / 2, width: eyeW, height: eyeH)
+            let eyeEllipse = CGPath(ellipseIn: rect, transform: nil)
             var eyeCtx = ctx
             let slantDeg = (idx == 0 ? 4.5 : -4.5) * Double(1 - wide)
             eyeCtx.translateBy(x: c.x, y: c.y)
             eyeCtx.rotate(by: .degrees(slantDeg))
             eyeCtx.translateBy(x: -c.x, y: -c.y)
 
-            eyeCtx.clip(to: Path(ellipseIn: rect))
-            eyeCtx.fill(Path(ellipseIn: rect), with: .color(orange ? OrangeTabby.cream : .white))
+            eyeCtx.clip(to: eyeEllipse)
+            eyeCtx.fill(eyeEllipse, with: .color(orange ? OrangeTabby.cream : .white))
 
             let pW = lerp(w * 0.056, w * 0.052, wide)
             let pH = lerp(h * 0.044, h * 0.052, wide)
@@ -2242,17 +2248,17 @@ enum VoidCatArtist {
                 let ow = pW * 1.30
                 let oh = pH * 1.38
                 eyeCtx.fill(
-                    Path(ellipseIn: CGRect(x: px - ow / 2, y: py - oh / 2, width: ow, height: oh)),
+                    CGPath(ellipseIn: CGRect(x: px - ow / 2, y: py - oh / 2, width: ow, height: oh), transform: nil),
                     with: .color(OrangeTabby.ink)
                 )
                 let hr = ow * 0.17
                 eyeCtx.fill(
-                    Path(ellipseIn: CGRect(x: px - ow * 0.20 - hr, y: py - oh * 0.22 - hr, width: hr * 2, height: hr * 2)),
+                    CGPath(ellipseIn: CGRect(x: px - ow * 0.20 - hr, y: py - oh * 0.22 - hr, width: hr * 2, height: hr * 2), transform: nil),
                     with: .color(.white)
                 )
             } else {
                 eyeCtx.fill(
-                    Path(ellipseIn: CGRect(x: px - pW / 2, y: py - pH / 2, width: pW, height: pH)),
+                    CGPath(ellipseIn: CGRect(x: px - pW / 2, y: py - pH / 2, width: pW, height: pH), transform: nil),
                     with: .color(.black)
                 )
             }
@@ -2261,7 +2267,7 @@ enum VoidCatArtist {
                 let hlR = pW * 0.19
                 let hlAlpha = Double(smoothstep(0.55, 0.90, wide)) * 0.92
                 eyeCtx.withOpacity(hlAlpha).fill(
-                    Path(ellipseIn: CGRect(x: px - pW * 0.24 - hlR, y: py - pH * 0.24 - hlR, width: hlR * 2, height: hlR * 2)),
+                    CGPath(ellipseIn: CGRect(x: px - pW * 0.24 - hlR, y: py - pH * 0.24 - hlR, width: hlR * 2, height: hlR * 2), transform: nil),
                     with: .color(.white)
                 )
             }
@@ -2272,7 +2278,7 @@ enum VoidCatArtist {
                 let eAmt = smoothstep(0.12, 0.88, effort)
                 let innerDrop = eyeH * (0.14 + 0.38 * eAmt)
                 let outerDrop = eyeH * (0.04 + 0.12 * eAmt)
-                var brow = Path()
+                let brow = CGMutablePath()
                 brow.move(to: CGPoint(x: rect.minX - 3, y: rect.minY - 3))
                 brow.addLine(to: CGPoint(x: rect.maxX + 3, y: rect.minY - 3))
                 if idx == 0 {
@@ -2291,7 +2297,7 @@ enum VoidCatArtist {
                 let lowerSqueeze = smoothstep(0.42, 1.0, effort) * eyeH * 0.22
                 if lowerSqueeze > 0.3 {
                     eyeCtx.fill(
-                        Path(CGRect(x: rect.minX - 2, y: rect.maxY - lowerSqueeze, width: rect.width + 4, height: lowerSqueeze + 3)),
+                        CGPath(rect: CGRect(x: rect.minX - 2, y: rect.maxY - lowerSqueeze, width: rect.width + 4, height: lowerSqueeze + 3), transform: nil),
                         with: .color(lid)
                     )
                 }
@@ -2300,7 +2306,7 @@ enum VoidCatArtist {
                 let lidDrop = min(eyeH * 0.72, (1 - wide) * eyeH * (orange ? 0.28 : 0.46) + drowsyLid)
                 if lidDrop > 0.3 {
                     eyeCtx.fill(
-                        Path(CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2)),
+                        CGPath(rect: CGRect(x: rect.minX - 2, y: rect.minY - 2, width: rect.width + 4, height: lidDrop + 2), transform: nil),
                         with: .color(lid)
                     )
                 }
@@ -2330,7 +2336,7 @@ enum VoidCatArtist {
                 let slope = (rightDrop - leftDrop) / rect.width
                 func lidY(_ x: CGFloat) -> CGFloat { rect.minY + leftDrop + slope * (x - rect.minX) }
                 let hasLid = leftDrop > 0.3 || rightDrop > 0.3
-                var visible = Path()
+                let visible = CGMutablePath()
                 visible.move(to: CGPoint(x: rect.minX - 3, y: hasLid ? lidY(rect.minX - 3) : rect.minY - 3))
                 visible.addLine(to: CGPoint(x: rect.maxX + 3, y: hasLid ? lidY(rect.maxX + 3) : rect.minY - 3))
                 visible.addLine(to: CGPoint(x: rect.maxX + 3, y: lower > 0.3 ? rect.maxY - lower : rect.maxY + 3))
@@ -2339,21 +2345,21 @@ enum VoidCatArtist {
 
                 var outline = rim
                 outline.clip(to: visible)
-                outline.stroke(Path(ellipseIn: rect), with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.25))
+                outline.stroke(eyeEllipse, with: .color(OrangeTabby.ink88), style: StrokeStyle(lineWidth: 1.25))
 
                 var lids = rim
-                lids.clip(to: Path(ellipseIn: rect.insetBy(dx: -0.5, dy: -0.5)))
+                lids.clip(to: CGPath(ellipseIn: rect.insetBy(dx: -0.5, dy: -0.5), transform: nil))
                 if hasLid {
-                    var line = Path()
+                    let line = CGMutablePath()
                     line.move(to: CGPoint(x: rect.minX - 2, y: lidY(rect.minX - 2)))
                     line.addLine(to: CGPoint(x: rect.maxX + 2, y: lidY(rect.maxX + 2)))
-                    lids.stroke(line, with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
+                    lids.stroke(line, with: .color(OrangeTabby.ink88), style: StrokeStyle(lineWidth: 1.35, lineCap: .round))
                 }
                 if lower > 0.3 {
-                    var line = Path()
+                    let line = CGMutablePath()
                     line.move(to: CGPoint(x: rect.minX - 2, y: rect.maxY - lower))
                     line.addLine(to: CGPoint(x: rect.maxX + 2, y: rect.maxY - lower))
-                    lids.stroke(line, with: .color(OrangeTabby.ink.opacity(0.88)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    lids.stroke(line, with: .color(OrangeTabby.ink88), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                 }
             }
         }
@@ -2656,7 +2662,7 @@ enum VoidCatArtist {
             let alpha = Double(smoothstep(0.22, 0.65, effort)) * Double(1 - smoothstep(0.08, 0.20, m))
             let my = cy + h * 0.068
             let mx = cx - w * 0.022
-            var grit = Path()
+            let grit = CGMutablePath()
             // Tight little strained wavy/clenched comic cat mouth ("hnnng almost got it!")
             grit.move(to: CGPoint(x: mx - w * 0.044, y: my + h * 0.004))
             grit.addQuadCurve(
@@ -2692,7 +2698,7 @@ enum VoidCatArtist {
             let halfW = w * lerp(lerp(0.043, 0.048, happyBoost), 0.036, carryDeadpan)
             let dipY = h * lerp(lerp(0.017, 0.023, happyBoost), 0.011, carryDeadpan)
             let cornerLift = h * lerp(0.001, 0.004, happyBoost)
-            var smile = Path()
+            let smile = CGMutablePath()
             smile.move(to: CGPoint(x: mx - halfW, y: my - cornerLift))
             smile.addQuadCurve(
                 to: CGPoint(x: mx, y: my - h * 0.002),

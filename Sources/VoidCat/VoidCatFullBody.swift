@@ -142,20 +142,20 @@ struct VoidCatLimb {
         let right: [CGPoint]
         let steps: Int
 
-        var silhouettePath: Path {
-            var p = Path()
+        var silhouettePath: CGPath {
+            let p = CGMutablePath()
             p.move(to: left[0])
-            for q in left.dropFirst() { p.addLine(to: q) }
+            for i in 1..<left.count { p.addLine(to: left[i]) }
             for q in cap { p.addLine(to: q) }
-            for q in right.reversed() { p.addLine(to: q) }
+            for i in stride(from: right.count - 1, through: 0, by: -1) { p.addLine(to: right[i]) }
             p.closeSubpath()
             return p
         }
 
-        func openContourPath(leftStart: CGFloat, rightStart: CGFloat) -> Path {
+        func openContourPath(leftStart: CGFloat, rightStart: CGFloat) -> CGPath {
             let lIdx = min(steps - 1, max(0, Int((leftStart * CGFloat(steps)).rounded())))
             let rIdx = min(steps - 1, max(0, Int((rightStart * CGFloat(steps)).rounded())))
-            var p = Path()
+            let p = CGMutablePath()
             p.move(to: left[lIdx])
             for i in (lIdx + 1)...steps { p.addLine(to: left[i]) }
             for q in cap { p.addLine(to: q) }
@@ -197,15 +197,15 @@ struct VoidCatLimb {
         return SampledLimb(left: left, cap: cap, right: right, steps: steps)
     }
 
-    var silhouettePath: Path {
+    var silhouettePath: CGPath {
         sampled().silhouettePath
     }
 
-    func openContourPath(leftStart: CGFloat? = nil, rightStart: CGFloat? = nil) -> Path {
+    func openContourPath(leftStart: CGFloat? = nil, rightStart: CGFloat? = nil) -> CGPath {
         sampled().openContourPath(leftStart: leftStart ?? leftStrokeStartT, rightStart: rightStart ?? rightStrokeStartT)
     }
 
-    var sockPath: Path {
+    var sockPath: CGPath {
         let c0 = center(sockStartT)
         let n0 = normal(sockStartT)
         let tg0 = tangent(sockStartT)
@@ -220,7 +220,7 @@ struct VoidCatLimb {
         )
         let r = pawHalfWidth * 1.6
 
-        var p = Path()
+        let p = CGMutablePath()
         let startL = CGPoint(x: c0.x + n0.x * hw0, y: c0.y + n0.y * hw0)
         let startR = CGPoint(x: c0.x - n0.x * hw0, y: c0.y - n0.y * hw0)
         let archCtrl = CGPoint(x: c0.x - tg0.x * 3.0, y: c0.y - tg0.y * 3.0)
@@ -274,7 +274,7 @@ struct VoidCatBodySkeleton {
     var backMid: CGPoint
     var backUpper: CGPoint
 
-    var torsoPath: Path
+    var torsoPath: CGPath
 
     var farFrontLeg: VoidCatLimb
     var nearFrontLeg: VoidCatLimb
@@ -491,7 +491,7 @@ struct VoidCatBodySkeleton {
             y: shoulder.y + d1.y * upperBackR - lerp(0, 4, s)
         )
 
-        var torso = Path()
+        let torso = CGMutablePath()
         torso.move(to: throat)
         torso.addCurve(
             to: bellyMid,
@@ -846,6 +846,11 @@ enum VoidCatFullBodyArtist {
     /// Sleek moonlit-silver contour ink wrapping Classic Black VoidCat's head, torso, limbs, and tail
     /// so every arm, paw, leg, and chin separation reads clearly on BOTH dark wallpapers and white windows!
     static let blackOutlineColor = Color(red: 0.74, green: 0.77, blue: 0.84)
+    static let blackOutlineStrokeColor = blackOutlineColor.opacity(0.92)
+    static let blackOutlineFarColor = blackOutlineColor.opacity(0.90)
+    static let blackWhiskerHaloColor = blackOutlineColor.opacity(0.45)
+    static let blackPawToeColor = Color(red: 0.96, green: 0.95, blue: 0.92)
+    static let blackPawPadColor = Color(red: 0.91, green: 0.66, blue: 0.68)
     static let blackOutlineWidth: CGFloat = 1.55
 
     static func draw(
@@ -905,15 +910,31 @@ enum VoidCatFullBodyArtist {
 
         // Far hind leg behind torso.
         if skel.farHindLeg.visibility > 0.02 {
-            drawLimb(skel.farHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+            let farHindSampled = skel.farHindLeg.sampled()
+            let farHindShape = farHindSampled.silhouettePath
+            g.recordShadowSilhouette(farHindShape)
+            drawLimb(
+                skel.farHindLeg,
+                orange: orange,
+                torsoPath: skel.torsoPath,
+                precomputedSampled: farHindSampled,
+                precomputedShape: farHindShape,
+                in: g
+            )
+        }
+        g.recordShadowSilhouette(skel.torsoPath)
+        if let farFrontShape {
+            g.recordShadowSilhouette(farFrontShape)
         }
         if unionBlackDockedArm, let farFrontSampled, let farFrontShape {
             // Classic stroke-then-fill union (same technique as head + ears): fuses torso and reaching arm
             // silhouettes seamlessly with zero `.inverse` RenderBox clip and zero root-seam gaps at any belly size!
             let unionStyle = StrokeStyle(lineWidth: Self.blackOutlineWidth * 2.0, lineCap: .round, lineJoin: .round)
-            let outlineCol = Self.blackOutlineColor.opacity(0.92)
-            g.stroke(skel.torsoPath, with: .color(outlineCol), style: unionStyle)
-            g.stroke(farFrontShape, with: .color(outlineCol), style: unionStyle)
+            let outlineCol = Self.blackOutlineStrokeColor
+            let unionOutline = CGMutablePath()
+            unionOutline.addPath(skel.torsoPath)
+            unionOutline.addPath(farFrontShape)
+            g.stroke(unionOutline, with: .color(outlineCol), style: unionStyle)
             g.fill(skel.torsoPath, with: .color(.black))
             g.fill(farFrontShape, with: .color(.black))
             drawBlackPawDetails(skel.farFrontLeg, silhouette: farFrontShape, in: g)
@@ -931,13 +952,26 @@ enum VoidCatFullBodyArtist {
                 )
                 drawSwatVFX(pose: pose, limb: skel.farFrontLeg, orange: orange, in: g)
             }
-            let orangeDockedMaskShape: Path? = (orange && isDockedFarArm) ? farFrontShape : nil
+            let orangeDockedMaskShape: CGPath? = (orange && isDockedFarArm) ? farFrontShape : nil
             drawTorso(skel: skel, orange: orange, armMaskShape: orangeDockedMaskShape, in: g)
         }
 
         // 4. Near limbs on viewer-facing near shoulder & haunch (fade in smoothly on pull-out!).
-        drawLimb(skel.nearHindLeg, orange: orange, torsoPath: skel.torsoPath, in: g)
+        let nearHindSampled = skel.nearHindLeg.sampled()
+        let nearHindShape = nearHindSampled.silhouettePath
+        g.recordShadowSilhouette(nearHindShape)
+        drawLimb(
+            skel.nearHindLeg,
+            orange: orange,
+            torsoPath: skel.torsoPath,
+            precomputedSampled: nearHindSampled,
+            precomputedShape: nearHindShape,
+            in: g
+        )
         if let nearFrontSampled, let nearFrontShape {
+            if skel.nearFrontLeg.visibility > 0.35 {
+                g.recordShadowSilhouette(nearFrontShape)
+            }
             var nearCtx = g
             nearCtx.opacity = Double(skel.nearFrontLeg.visibility)
             drawLimb(
@@ -968,18 +1002,18 @@ enum VoidCatFullBodyArtist {
 
         let headPose = pose
 
-        var whiskerPaw: Path? = nil
+        var whiskerPaw: CGPath? = nil
         if !orange {
-            var combined = Path()
             let addNear = skel.nearFrontLeg.visibility > 0.05 ? nearFrontShape : nil
             let addFar = skel.farFrontLeg.visibility > 0.05 ? farFrontShape : nil
             if addNear != nil || addFar != nil {
                 let mapping = g.transform.concatenating(headCtx.transform.inverted())
+                let combined = CGMutablePath()
                 if let addNear {
-                    combined.addPath(addNear.applying(mapping))
+                    combined.addPath(addNear, transform: mapping)
                 }
                 if let addFar {
-                    combined.addPath(addFar.applying(mapping))
+                    combined.addPath(addFar, transform: mapping)
                 }
                 if !combined.isEmpty {
                     whiskerPaw = combined
@@ -1029,7 +1063,7 @@ enum VoidCatFullBodyArtist {
     private static func drawTorso(
         skel: VoidCatBodySkeleton,
         orange: Bool,
-        armMaskShape: Path?,
+        armMaskShape: CGPath?,
         in ctx: VoidCatCanvasContext
     ) {
         let body = skel.torsoPath
@@ -1037,7 +1071,7 @@ enum VoidCatFullBodyArtist {
             ctx.fill(body, with: .color(.black))
             ctx.stroke(
                 body,
-                with: .color(Self.blackOutlineColor.opacity(0.92)),
+                with: .color(Self.blackOutlineStrokeColor),
                 style: StrokeStyle(lineWidth: Self.blackOutlineWidth, lineCap: .round, lineJoin: .round)
             )
             return
@@ -1048,7 +1082,7 @@ enum VoidCatFullBodyArtist {
         var clipped = ctx
         clipped.clip(to: body)
 
-        // Spine-anchored dorsal & flank tabby stripes.
+        // Spine-anchored dorsal & flank tabby stripes batched into 2 compound paths (8 layers → 2 layers).
         let dorsalStations: [(CGPoint, CGPoint, CGFloat, CGFloat)] = [
             (skel.backUpper, skel.shoulder, 0.54, 11.0),
             (lerpPoint(skel.backUpper, skel.backMid, 0.52), lerpPoint(skel.shoulder, skel.midTorso, 0.52), 0.70, 12.2),
@@ -1057,24 +1091,26 @@ enum VoidCatFullBodyArtist {
             (skel.backLower, skel.lowerBelly, 0.58, 11.5),
             (lerpPoint(skel.backLower, skel.rumpBack, 0.55), skel.hip, 0.50, 10.5),
         ]
+        let dorsalMarks = CGMutablePath()
         for (idx, (outer, inner, depth, width)) in dorsalStations.enumerated() {
             let dirX = inner.x - outer.x
             let dirY = inner.y - outer.y
             let root = CGPoint(x: outer.x - dirX * 0.14, y: outer.y - dirY * 0.14)
             let tip = CGPoint(x: outer.x + dirX * depth, y: outer.y + dirY * depth)
             let bend: CGFloat = idx % 2 == 0 ? 3.2 : -2.2
-            let mark = VoidCatArtist.tabbyMark(from: root, to: tip, width: width, bend: bend)
-            clipped.fill(mark, with: .color(OrangeTabby.stripe))
+            VoidCatArtist.addTabbyMark(to: dorsalMarks, from: root, to: tip, width: width, bend: bend)
         }
+        clipped.fill(dorsalMarks, with: .color(OrangeTabby.stripe))
 
         let flankStations: [(CGPoint, CGPoint, CGFloat)] = [
             (lerpPoint(skel.midTorso, skel.backMid, 0.35), lerpPoint(skel.midTorso, skel.bellyMid, 0.22), 8.6),
             (lerpPoint(skel.lowerBelly, skel.backLower, 0.35), lerpPoint(skel.lowerBelly, skel.bellyLower, 0.25), 9.0),
         ]
+        let flankMarks = CGMutablePath()
         for (start, end, width) in flankStations {
-            let mark = VoidCatArtist.tabbyMark(from: start, to: end, width: width, bend: 1.8)
-            clipped.fill(mark, with: .color(OrangeTabby.stripe.opacity(0.88)))
+            VoidCatArtist.addTabbyMark(to: flankMarks, from: start, to: end, width: width, bend: 1.8)
         }
+        clipped.fill(flankMarks, with: .color(OrangeTabby.stripe88))
 
         // Spine-anchored cream chest bib & soft rounded cream belly (smooth U-rounded bottom, no sharp V!).
         let bellyWidthFactor: CGFloat = 0.45 + 0.18 * min(skel.belly, 1.2)
@@ -1096,7 +1132,7 @@ enum VoidCatFullBodyArtist {
             y: skel.chestOuter.y + (skel.chestOuter.y - skel.shoulder.y) * 0.45
         )
 
-        var cream = Path()
+        let cream = CGMutablePath()
         cream.move(to: CGPoint(x: skel.throat.x - 10, y: skel.throat.y - 6))
         cream.addLine(to: CGPoint(x: skel.headCenter.x + 14, y: skel.throat.y - 6))
         cream.addCurve(
@@ -1136,9 +1172,9 @@ enum VoidCatFullBodyArtist {
     private static func drawLimb(
         _ limb: VoidCatLimb,
         orange: Bool,
-        torsoPath: Path,
+        torsoPath: CGPath,
         precomputedSampled: VoidCatLimb.SampledLimb? = nil,
-        precomputedShape: Path? = nil,
+        precomputedShape: CGPath? = nil,
         in ctx: VoidCatCanvasContext
     ) {
         let sampled = precomputedSampled ?? limb.sampled()
@@ -1148,12 +1184,12 @@ enum VoidCatFullBodyArtist {
             ctx.fill(shape, with: .color(.black))
             let blackStyle = StrokeStyle(lineWidth: Self.blackOutlineWidth, lineCap: .round, lineJoin: .round)
             if limb.isFar {
-                ctx.stroke(shape, with: .color(Self.blackOutlineColor.opacity(0.90)), style: blackStyle)
+                ctx.stroke(shape, with: .color(Self.blackOutlineFarColor), style: blackStyle)
             } else {
                 // Full continuous anatomical open-root contour (matching Orange Tabby's clear arm/leg separation!)
                 ctx.stroke(
                     sampled.openContourPath(leftStart: limb.leftStrokeStartT, rightStart: limb.rightStrokeStartT),
-                    with: .color(Self.blackOutlineColor.opacity(0.92)),
+                    with: .color(Self.blackOutlineStrokeColor),
                     style: blackStyle
                 )
             }
@@ -1166,25 +1202,35 @@ enum VoidCatFullBodyArtist {
         var limbClip = ctx
         limbClip.clip(to: shape)
 
-        let stripeStops: [(CGFloat, CGFloat)] = limb.stripeCount >= 2
-            ? [(0.36, 0.54), (0.58, 0.46)]
-            : [(0.42, 0.46)]
-        for (t, depth) in stripeStops {
+        let limbMarks = CGMutablePath()
+        if limb.stripeCount >= 2 {
+            for (t, depth) in [(CGFloat(0.36), CGFloat(0.54)), (CGFloat(0.58), CGFloat(0.46))] {
+                let c = limb.center(t)
+                let n = limb.normal(t)
+                let hw = limb.halfWidth(t)
+                let side: CGFloat = abs(limb.tangent(t).y) > abs(limb.tangent(t).x) ? -1 : 1
+                let root = CGPoint(x: c.x + side * n.x * (hw + 1.5), y: c.y + side * n.y * (hw + 1.5))
+                let tip = CGPoint(x: c.x + side * n.x * hw * (1 - 2 * depth), y: c.y + side * n.y * hw * (1 - 2 * depth))
+                VoidCatArtist.addTabbyMark(to: limbMarks, from: root, to: tip, width: 4.2, bend: -0.6)
+            }
+        } else {
+            let t: CGFloat = 0.42
+            let depth: CGFloat = 0.46
             let c = limb.center(t)
             let n = limb.normal(t)
             let hw = limb.halfWidth(t)
             let side: CGFloat = abs(limb.tangent(t).y) > abs(limb.tangent(t).x) ? -1 : 1
             let root = CGPoint(x: c.x + side * n.x * (hw + 1.5), y: c.y + side * n.y * (hw + 1.5))
             let tip = CGPoint(x: c.x + side * n.x * hw * (1 - 2 * depth), y: c.y + side * n.y * hw * (1 - 2 * depth))
-            let mark = VoidCatArtist.tabbyMark(from: root, to: tip, width: 4.2, bend: -0.6)
-            limbClip.fill(mark, with: .color(OrangeTabby.stripe.opacity(0.92)))
+            VoidCatArtist.addTabbyMark(to: limbMarks, from: root, to: tip, width: 4.2, bend: -0.6)
         }
+        limbClip.fill(limbMarks, with: .color(OrangeTabby.stripe92))
 
         limbClip.fill(limb.sockPath, with: .color(OrangeTabby.cream))
         drawOrangePawDetails(limb, in: limbClip)
 
         if limb.isFar {
-            limbClip.fill(shape, with: .color(OrangeTabby.stripe.opacity(0.15)))
+            limbClip.fill(shape, with: .color(OrangeTabby.stripe15))
         }
 
         let outlineStyle = StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
@@ -1253,7 +1299,7 @@ enum VoidCatFullBodyArtist {
         }
     }
 
-    private static func drawBlackPawDetails(_ limb: VoidCatLimb, silhouette: Path, in ctx: VoidCatCanvasContext) {
+    private static func drawBlackPawDetails(_ limb: VoidCatLimb, silhouette: CGPath, in ctx: VoidCatCanvasContext) {
         let vis = limb.detailVisibility
         guard vis > 0.05 else { return }
         let angle = limb.tipAngle
@@ -1269,7 +1315,7 @@ enum VoidCatFullBodyArtist {
         let toeFade = 1 - palm
 
         if toeFade > 0.02 {
-            var toes = Path()
+            let toes = CGMutablePath()
             let tipX = r * limb.pawTipStretch * 0.90
             let innerX = r * 0.24
             toes.move(to: CGPoint(x: tipX, y: -r * 0.34))
@@ -1284,25 +1330,19 @@ enum VoidCatFullBodyArtist {
             )
             local.withOpacity(Double(0.74 * toeFade * vis * (limb.isFar ? 0.68 : 1.0))).stroke(
                 toes,
-                with: .color(Color(red: 0.96, green: 0.95, blue: 0.92)),
+                with: .color(Self.blackPawToeColor),
                 style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
             )
         }
 
         if palm > 0.02 {
-            let color = Color(red: 0.91, green: 0.66, blue: 0.68)
-            let palmCtx = local.withOpacity(Double(0.94 * palm))
-            palmCtx.fill(
-                Path(ellipseIn: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68)),
-                with: .color(color)
-            )
-            for (ox, oy) in [(CGFloat(0.42), CGFloat(-0.42)), (CGFloat(0.60), CGFloat(0.0)), (CGFloat(0.42), CGFloat(0.42))] {
-                let tr = r * 0.19
-                palmCtx.fill(
-                    Path(ellipseIn: CGRect(x: ox * r - tr, y: oy * r - tr, width: tr * 2, height: tr * 2)),
-                    with: .color(color)
-                )
-            }
+            let pads = CGMutablePath()
+            pads.addEllipse(in: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68))
+            let tr = r * 0.19
+            pads.addEllipse(in: CGRect(x: 0.42 * r - tr, y: -0.42 * r - tr, width: tr * 2, height: tr * 2))
+            pads.addEllipse(in: CGRect(x: 0.60 * r - tr, y: -tr, width: tr * 2, height: tr * 2))
+            pads.addEllipse(in: CGRect(x: 0.42 * r - tr, y: 0.42 * r - tr, width: tr * 2, height: tr * 2))
+            local.withOpacity(Double(0.94 * palm)).fill(pads, with: .color(Self.blackPawPadColor))
         }
     }
 
@@ -1316,29 +1356,24 @@ enum VoidCatFullBodyArtist {
         local.rotate(by: .radians(Double(angle)))
 
         if limb.effort > 0.18 {
-            let color = OrangeTabby.nose.opacity(0.88)
-            local.fill(
-                Path(ellipseIn: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68)),
-                with: .color(color)
-            )
-            for (ox, oy) in [(CGFloat(0.42), CGFloat(-0.42)), (CGFloat(0.60), CGFloat(0.0)), (CGFloat(0.42), CGFloat(0.42))] {
-                let tr = r * 0.18
-                local.fill(
-                    Path(ellipseIn: CGRect(x: ox * r - tr, y: oy * r - tr, width: tr * 2, height: tr * 2)),
-                    with: .color(color)
-                )
-            }
+            let pads = CGMutablePath()
+            pads.addEllipse(in: CGRect(x: -r * 0.35, y: -r * 0.34, width: r * 0.68, height: r * 0.68))
+            let tr = r * 0.18
+            pads.addEllipse(in: CGRect(x: 0.42 * r - tr, y: -0.42 * r - tr, width: tr * 2, height: tr * 2))
+            pads.addEllipse(in: CGRect(x: 0.60 * r - tr, y: -tr, width: tr * 2, height: tr * 2))
+            pads.addEllipse(in: CGRect(x: 0.42 * r - tr, y: 0.42 * r - tr, width: tr * 2, height: tr * 2))
+            local.fill(pads, with: .color(OrangeTabby.nose88))
         } else {
-            var toes = Path()
+            let toes = CGMutablePath()
             let tipX = r * limb.pawTipStretch * 0.92
             let innerX = r * 0.34
-            for side in [CGFloat(-1), CGFloat(1)] {
-                toes.move(to: CGPoint(x: tipX, y: side * r * 0.32))
-                toes.addLine(to: CGPoint(x: innerX, y: side * r * 0.24))
-            }
+            toes.move(to: CGPoint(x: tipX, y: -r * 0.32))
+            toes.addLine(to: CGPoint(x: innerX, y: -r * 0.24))
+            toes.move(to: CGPoint(x: tipX, y: r * 0.32))
+            toes.addLine(to: CGPoint(x: innerX, y: r * 0.24))
             local.stroke(
                 toes,
-                with: .color(OrangeTabby.ink.opacity(0.72)),
+                with: .color(OrangeTabby.ink72),
                 style: StrokeStyle(lineWidth: 1.05, lineCap: .round)
             )
         }
